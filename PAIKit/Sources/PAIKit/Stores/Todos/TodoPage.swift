@@ -46,9 +46,22 @@ public final class TodosPlace {
     /// Set by "Open the Desk"; the page that shows next, or the one on screen, takes it.
     public private(set) var fullDeskWanted = false
 
+    static let viewOffersKey = "todos.viewOffers"
+
+    /// The defaults the server proposed for a view saved without any, by the view's id: offered
+    /// on the view's page until the person takes or declines them, and kept on this phone.
+    public private(set) var viewOffers: [String: TodoViewDefaults]
+
     /// `storage` nil keeps nothing between launches (tests, fixture runs).
     public init(storage: (any SettingsKeyValueStore)?) {
         self.storage = storage
+        self.viewOffers = storage?.value(forKey: Self.viewOffersKey) ?? [:]
+    }
+
+    /// Keeps the offer for a view, or ends it with nil.
+    public func setViewOffer(_ offer: TodoViewDefaults?, for viewId: String) {
+        viewOffers[viewId] = offer
+        storage?.setValue(viewOffers, forKey: Self.viewOffersKey)
     }
 
     /// The page last shown; nil before any, which opens Todos' home.

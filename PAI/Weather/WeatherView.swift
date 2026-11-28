@@ -6,7 +6,8 @@ import UIKit
 /// pants are needed for the next hour (radar), "Later" whether to pack them for the next twelve
 /// hours. Around them the forecast: the sky and the temperature above, then the twelve hours'
 /// temperature and UV index and the next days. The footer says where, how fresh the location is,
-/// and whose data this is.
+/// and whose data this is. An answer a refresh could not replace stays under a line saying since
+/// when, and goes once it is too old to decide by.
 struct WeatherView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(ToastCenter.self) private var toasts
@@ -41,6 +42,16 @@ struct WeatherView: View {
         .onChange(of: store?.errorMessage) { _, message in
             if let message { toasts.show(message, kind: .error) }
         }
+        // An answer on screen is asked again when it reaches the age a failure may keep it to,
+        // so a screen left open never shows an older one.
+        .task(id: store?.keptUntil) {
+            guard let store, let until = store.keptUntil else { return }
+            let wait: TimeInterval = until.timeIntervalSinceNow
+            guard wait > 0 else { return }
+            do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+            if scenePhase == .active { await store.load() }
+        }
+        .fixtureFact("weatherStale", store?.staleSince == nil ? "no" : "yes")
         .fixtureFact("weatherNowVerdict", "\(store?.weather?.now.verdict.factName ?? "none")")
         .fixtureFact("weatherLaterVerdict", "\(store?.weather?.later.verdict.factName ?? "none")")
     }
@@ -51,6 +62,7 @@ struct WeatherView: View {
             let presenter = WeatherPresenter()
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
+                    if let since = store.staleSince { StaleNote(text: presenter.staleNote(since: since)) }
                     if let summary = presenter.summary(weather.conditions) {
                         SummaryRow(summary: summary)
                     } else if let note = presenter.forecastNote(weather.conditions) {
@@ -83,13 +95,30 @@ struct WeatherView: View {
         } else if store.isLoading {
             ProgressView()
         } else {
-            Text("The weather could not be loaded. Pull down to try again.")
-                .font(PaiTypography.body.font)
-                .foregroundStyle(PaiPalette.Semantic.textMuted)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(32)
+            VStack(spacing: 12) {
+                if let since = store.staleSince { StaleNote(text: WeatherPresenter().staleNote(since: since)) }
+                Text("The weather could not be loaded.")
+                    .font(PaiTypography.body.font)
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+                    .multilineTextAlignment(.center)
+                Button("Try again") { Task { await store.load() } }
+                    .accessibilityIdentifier("weather-retry")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(32)
         }
+    }
+}
+
+/// The line over an answer a refresh could not replace.
+private struct StaleNote: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(PaiTypography.captionEmphasized.font)
+            .foregroundStyle(PaiPalette.Semantic.warningText)
+            .accessibilityIdentifier("weather-stale")
     }
 }
 

@@ -161,6 +161,12 @@
         /// Whether `-PaiFixtureOpenPdf` was passed — the same route as ``opensImageAutomatically``,
         /// presenting a generated PDF in the viewer instead of the fixture image, so the PDF path
         /// (`PDFPreviewView`) is drawn by a screenshot run.
+        /// `-PaiFixtureSessionActions`: the session screen opens its actions sheet, which a
+        /// screenshot run cannot tap open.
+        public static func opensSessionActions(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains("-PaiFixtureSessionActions")
+        }
+
         public static func opensPdfAutomatically(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
             arguments.contains(openPdfFlag)
         }

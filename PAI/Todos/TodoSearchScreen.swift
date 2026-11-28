@@ -89,7 +89,8 @@ struct TodoSearchScreen: View {
             }
         }
         jumps(answer)
-        ForEach(answer.offers.filter { $0.kind == "create" }, id: \.label) { offer in
+        // Only for the answer to the text on screen: the row adds the words its answer was for.
+        ForEach(creates(answer), id: \.label) { offer in
             Button {
                 add(offer.q ?? text)
             } label: {
@@ -104,6 +105,13 @@ struct TodoSearchScreen: View {
             }
         }
         if text.isEmpty { zeroState(answer) }
+    }
+
+    /// The add rows of an answer that is for the text on screen; an answer still on its way
+    /// offers none, so a tap never adds the words of an earlier text.
+    private func creates(_ answer: TodosSearchAnswer) -> [TodosSearchAnswer.Offer] {
+        if let raw = answer.query.raw, raw != text { return [] }
+        return answer.offers.filter { (offer: TodosSearchAnswer.Offer) in offer.kind == "create" }
     }
 
     /// Adds the words as a todo and says how that went, as the add sheet does: added with Undo,

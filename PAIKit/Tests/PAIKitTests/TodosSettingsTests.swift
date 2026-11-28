@@ -167,14 +167,25 @@ final class TodosPlacesTests: XCTestCase {
         XCTAssertFalse(place.takeSwitcher())
     }
 
+    /// A view's proposed defaults wait on the phone until they are answered, a restart included.
+    func testAViewsOfferedDefaultsAreKeptUntilAnswered() async throws {
+        let storage = SettingsInMemoryKeyValueStore()
+        let offer = try JSONDecoder().decode(TodoViewDefaults.self, from: Data(#"{"tags": ["home"]}"#.utf8))
+        TodosPlace(storage: storage).setViewOffer(offer, for: "V1")
+        let later = TodosPlace(storage: storage)
+        XCTAssertEqual(later.viewOffers["V1"], offer)
+        later.setViewOffer(nil, for: "V1")
+        XCTAssertNil(TodosPlace(storage: storage).viewOffers["V1"])
+    }
+
     /// A view dragged in the settings list is placed before the row it was dropped above, or
     /// after the last one; a drop where it already stands sends nothing.
     func testASearchIsKeptAsAViewOnlyWhenTheAnswerIsForTheTextAndReadsAsASearch() async throws {
-        func answer(_ query: TodosSearchAnswer.Query) -> TodosSearchAnswer {
+        func answer(_ query: TodosSearchAnswer.Query, offers: [TodosSearchAnswer.Offer] = []) -> TodosSearchAnswer {
             TodosSearchAnswer(
                 query: query, top: nil, todos: [], fewer: [],
                 counts: .init(open: 0, closed: 0, deleted: 0, capped: false), tags: [], views: [], lists: [],
-                offers: [], nextCursor: nil, recents: nil, repeated: nil, examples: nil)
+                offers: offers, nextCursor: nil, recents: nil, repeated: nil, examples: nil)
         }
         let read = TodosSearchAnswer.Query(
             corrections: [], raw: " Tag:Home oven ", normalized: "tag:home oven", tokens: [.init(kind: "atom")],
@@ -188,6 +199,16 @@ final class TodosPlacesTests: XCTestCase {
         var halfTyped = read
         halfTyped.pending = .object(["field": .string("tag")])
         XCTAssertNil(TodoSearchSave.proposal(answer(halfTyped), text: " Tag:Home oven "))
+        // A filter alone ends inside itself for as long as the caret stands behind it; the
+        // server offers to keep it all the same, and its offer is what is kept.
+        let filter = TodosSearchAnswer.Query(
+            corrections: [], raw: "tag:home", normalized: "tag:home", tokens: [.init(kind: "atom")], issues: [],
+            pending: .object(["field": .string("tag")]))
+        let offer = TodosSearchAnswer.Offer(kind: "save_view", label: "Save as a view", q: "tag:home")
+        XCTAssertEqual(
+            TodoSearchSave.proposal(answer(filter, offers: [offer]), text: "tag:home"),
+            TodoSearchSave(name: "tag:home", query: "tag:home"))
+        XCTAssertNil(TodoSearchSave.proposal(answer(filter, offers: [offer]), text: "tag:home o"))
         var unread = read
         unread.issues = [.object(["message": .string("unknown filter")])]
         XCTAssertNil(TodoSearchSave.proposal(answer(unread), text: " Tag:Home oven "))

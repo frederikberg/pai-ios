@@ -27,7 +27,8 @@ struct AppsHomeSheet: View {
                 if !environment.router.isAsleep {
                     Section {
                         Button {
-                            environment.router.replace(with: [.apps])
+                            environment.router.replace(
+                                with: environment.appPlaces.pathToStart(from: environment.router.path))
                             dismiss()
                         } label: {
                             Label("Start screen", systemImage: "square.grid.2x2")

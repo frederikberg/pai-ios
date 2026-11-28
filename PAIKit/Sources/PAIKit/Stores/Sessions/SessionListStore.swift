@@ -537,6 +537,10 @@ public final class SessionListStore {
 
     // MARK: - Source A: bootstrap, poll, page
 
+    /// Whether the synced list has been read at least once, by the list's own first load or by a
+    /// sync that ran before the list was on screen.
+    public var hasLoadedSessions: Bool { lastSessionSync != nil }
+
     /// The first load — `GET /api/sessions?kind=conversation`, page one. Await this once before
     /// showing the list; `startPolling()` covers everything after.
     public func loadInitialSessions() async {

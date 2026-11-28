@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Every action the web's `SessionActionsMenu` offers, in one sheet — reached from the session
 /// list row (long-press) and from the chat header ("…"), matching the web's own claim that a
-/// session behaves the same however the menu was reached.
+/// session behaves the same however the menu was reached. Opened from a session's own screen it
+/// starts with that screen's two: Search this session and Terminal.
 ///
 /// SwiftUI's `.sheet` already gives the bottom-sheet-on-phone shape the web builds by hand
 /// (`isCompact` + a portalled `fixed inset-x-0 bottom-0` panel); a `NavigationStack` inside it is
@@ -11,6 +12,11 @@ import SwiftUI
 /// hand-rolled back button.
 struct SessionActionsSheet: View {
     let sessionId: String
+    /// Asked to search the transcript, once this sheet has left. Nil where no transcript is on
+    /// screen.
+    var onSearch: (() -> Void)?
+    /// Opens the session's terminal. Nil where the sheet is not over the session's screen.
+    var onOpenTerminal: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var environment
@@ -29,7 +35,7 @@ struct SessionActionsSheet: View {
                 if let actions {
                     RootActionsList(
                         actions: actions, isOwner: me.isOwner, machines: machines.machines, toasts: toasts,
-                        path: $path
+                        path: $path, onSearch: searchAction, onOpenTerminal: terminalAction
                     ) {
                         actions.deleteNow()
                         // This is the one moment a deleted session's staged attachments can be
@@ -107,6 +113,23 @@ struct SessionActionsSheet: View {
         }
     }
 
+    private var searchAction: (() -> Void)? {
+        guard let onSearch else { return nil }
+        return {
+            onSearch()
+            dismiss()
+        }
+    }
+
+    /// Pushed before this sheet dismisses: a push made while a sheet is dismissing is dropped.
+    private var terminalAction: (() -> Void)? {
+        guard let onOpenTerminal else { return nil }
+        return {
+            onOpenTerminal()
+            dismiss()
+        }
+    }
+
     @ViewBuilder
     private func destination(for route: ActionsRoute, actions: SessionActionsStore) -> some View {
         switch route {
@@ -145,6 +168,8 @@ private struct RootActionsList: View {
     let machines: [Machine]
     let toasts: ToastCenter
     @Binding var path: [ActionsRoute]
+    let onSearch: (() -> Void)?
+    let onOpenTerminal: (() -> Void)?
     let onDelete: () -> Void
     let onClose: () -> Void
     let onOpenSubagents: () -> Void
@@ -158,6 +183,19 @@ private struct RootActionsList: View {
     var body: some View {
         List {
             if let session = actions.session {
+                if let onSearch {
+                    Button(action: onSearch) {
+                        Label("Search this session", systemImage: "magnifyingglass")
+                    }
+                    .accessibilityIdentifier("open-transcript-search")
+                }
+                if let onOpenTerminal {
+                    Button(action: onOpenTerminal) {
+                        Label("Terminal", systemImage: "terminal")
+                    }
+                    .accessibilityIdentifier("open-terminal")
+                }
+
                 if isOwner {
                     Button {
                         path.append(.rename)
@@ -311,6 +349,7 @@ private struct RootActionsList: View {
             }
         }
         .accessibilityIdentifier("session-actions-list")
+        .fixtureFact("sessionActionsFirst", onSearch == nil ? "rename" : "search")
         .confirmationDialog(
             SessionCompactAndClose.closeAndDeleteTitle, isPresented: $confirmingCloseAndDelete,
             titleVisibility: .visible

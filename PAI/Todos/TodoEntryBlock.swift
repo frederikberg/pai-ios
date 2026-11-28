@@ -250,7 +250,7 @@ struct TodoFieldRail<Trailing: View>: View {
         Image(systemName: systemImage)
             .font(.system(size: 18, weight: .medium))
             .foregroundStyle(active ? Color.white : (set ? PaiPalette.primary500 : PaiPalette.Semantic.textMuted))
-            .frame(width: 40, height: 40)
+            .frame(minWidth: TodoRailFace.minWidth, maxWidth: TodoRailFace.width, minHeight: 40, maxHeight: 40)
             .background(
                 RoundedRectangle(cornerRadius: 10)
                     .fill(active ? PaiPalette.primary500 : (set ? PaiPalette.primary500.opacity(0.14) : Color.clear))
@@ -268,6 +268,14 @@ extension TodoFieldRail where Trailing == EmptyView {
     }
 }
 
+/// How wide a control of the rail is. With the keyboard up the rail holds nine, which at full
+/// width is wider than a phone's sheet: they narrow together instead, since a row wider than the
+/// sheet pushes the whole sheet past both edges.
+enum TodoRailFace {
+    static let width: CGFloat = 40
+    static let minWidth: CGFloat = 30
+}
+
 /// A round control of the rail's right side.
 struct TodoRailButton: View {
     let systemImage: String
@@ -281,7 +289,7 @@ struct TodoRailButton: View {
             Image(systemName: systemImage)
                 .font(.system(size: prominent ? 17 : 18, weight: prominent ? .bold : .medium))
                 .foregroundStyle(prominent ? Color.white : PaiPalette.Semantic.textMuted)
-                .frame(width: 40, height: 40)
+                .frame(minWidth: TodoRailFace.minWidth, maxWidth: TodoRailFace.width, minHeight: 40, maxHeight: 40)
                 .background(
                     Circle().fill(
                         prominent

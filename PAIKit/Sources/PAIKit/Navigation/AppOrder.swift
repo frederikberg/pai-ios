@@ -66,8 +66,8 @@ public final class AppPlaces {
     /// The path once the person picked `entry` while on `path`.
     ///
     /// The screens of the app being left are kept for its next visit. Every app but the sessions
-    /// sits on the start screen, so Back from its first screen leads there; the sessions sit on
-    /// the session list, which is the root. `start` is where the app opens when it has no screens
+    /// sits on the start screen, so Back from its first screen leads there; the sessions' path
+    /// starts empty, which is the session list. `start` is where the app opens when it has no screens
     /// kept, for an app that remembers a place of its own. While asleep nothing is put back that
     /// sleep mode puts away, and the root is the sleep screen.
     public func path(switchingTo entry: AppEntry, start: Route? = nil, from path: [Route], asleep: Bool) -> [Route] {
@@ -84,11 +84,48 @@ public final class AppPlaces {
         return asleep ? stack : [.apps] + stack
     }
 
+    /// The path once the person asked for the start screen while on `path`: the app being left
+    /// keeps its screens for its next visit, like on a switch to another app.
+    public func pathToStart(from path: [Route]) -> [Route] {
+        if let current = AppRegistry.appID(of: path) { stacks[current] = Self.kept(path) }
+        return [.apps]
+    }
+
+    /// Back out of an app onto the start screen: the app was left on its first screen, so its next
+    /// opening starts there and none of the screens kept from an earlier switch come back.
+    public func backedOut(from path: [Route], to newPath: [Route]) {
+        guard !newPath.isEmpty, newPath.allSatisfy({ $0 == .apps }), let left = AppRegistry.appID(of: path) else {
+            return
+        }
+        stacks[left] = nil
+    }
+
     /// The screens worth coming back to: the path without the start screen under it, up to the
     /// first screen that is a moment rather than a place.
     static func kept(_ path: [Route]) -> [Route] {
         let screens = path.drop { $0 == .apps }
         return Array(screens.prefix { !$0.isMomentary })
+    }
+}
+
+/// What the navigation stack shows for a path. The stack's root is the start screen (the sleep
+/// screen while asleep), and ``Router/path`` keeps the session list as its empty path, so the
+/// two differ by their first entry: the session list and everything opened from it sit on
+/// ``Route/sessions``, and an app's screens sit directly on the root.
+public enum StackPath {
+    /// The stack's entries for `path`.
+    public static func shown(for path: [Route], asleep: Bool) -> [Route] {
+        if path.first == .apps { return Array(path.dropFirst()) }
+        // While asleep the root is the sleep screen and the session list is not shown at all.
+        if asleep { return path }
+        if let app = path.first?.appID, app != AppRegistry.sessionsID { return path }
+        return [.sessions] + path
+    }
+
+    /// The path for what the stack shows, after a Back the person made.
+    public static func path(from shown: [Route], asleep: Bool) -> [Route] {
+        if shown.first == .sessions { return Array(shown.dropFirst()) }
+        return asleep ? shown : [.apps] + shown
     }
 }
 
@@ -106,7 +143,7 @@ extension Route {
     /// An exhaustive switch with no default, so a route cannot be added without deciding.
     public var appID: String? {
         switch self {
-        case .session, .terminal, .createSession, .subagents, .recordings: AppRegistry.sessionsID
+        case .session, .terminal, .createSession, .subagents, .recordings, .sessions: AppRegistry.sessionsID
         case .notes, .note, .noteContainers, .notePreview: "notes"
         case .arcSpec, .arcSpecList, .arcReport, .arcOverview: "arc"
         case .schedulerList, .schedulerTask, .reminder: "scheduler"
