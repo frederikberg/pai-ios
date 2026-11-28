@@ -2,7 +2,8 @@
 # Boot a simulator without waiting for it, then wait for it separately, so the boot can overlap
 # the build. Started and waited on across two steps, or one after the other on a Mac.
 #
-#   boot.sh start        pick a device, boot it, print its udid
+#   boot.sh start        pick a phone-shaped device (creating one when the image has none), boot it,
+#                        print its udid; the image's runtimes, device types and devices go to the log
 #   boot.sh wait <udid>  wait until usable; a hung boot is shut down and retried
 set -o pipefail
 # shellcheck source=lib.sh
@@ -13,8 +14,13 @@ attempt_seconds=${SIM_BOOT_TIMEOUT:-480}
 
 case "${1:-}" in
   start)
+    # Checked before anything slow runs: a wrong device or a missing helper costs this step, not
+    # the build and the sweep after it.
+    type sim_screenshot > /dev/null 2>&1 || { echo '::error::sim_screenshot is not defined by lib.sh' >&2; exit 1; }
+    sim_describe
     udid=$(sim_pick_device)
-    [ -n "$udid" ] || { echo 'no iPhone simulator available' >&2; exit 1; }
+    [ -n "$udid" ] || udid=$(sim_create_phone)
+    [ -n "$udid" ] || { echo '::error::no phone-shaped simulator exists and none could be created, see the device types above' >&2; exit 1; }
     xcrun simctl boot "$udid" >&2 || true
     echo "$udid"
     ;;
