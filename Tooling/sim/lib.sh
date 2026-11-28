@@ -7,33 +7,32 @@ SIM_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 BRIDGE=http://127.0.0.1:8765
 
 # Chosen from what the machine actually has: device lists change between images, and a hardcoded
-# name fails late and confusingly.
+# name fails late and confusingly. The app is drawn for a phone, so a folding or dual-screen model
+# (its first display is a wide one) comes last; among the rest the newest "Pro" wins, then the
+# newest plain model, then whatever is left. The candidates go to stderr, so a log shows what the
+# choice was made from.
 sim_pick_device() {
   xcrun simctl list devices available -j | python3 -c "
-import json, sys
+import json, re, sys
 devices = json.load(sys.stdin)['devices']
+wide = re.compile(r'Duo|Fold|Flip', re.I)
+def rank(name):
+    m = re.fullmatch(r'iPhone (\d+)( Pro)?', name)
+    if wide.search(name): return (0, 0)
+    if m: return (3 if m.group(2) else 2, int(m.group(1)))
+    return (1, 0)
+found = []
 for runtime in sorted(devices, reverse=True):
     if 'iOS' not in runtime: continue
     for d in devices[runtime]:
         if d.get('isAvailable') and 'iPhone' in d['name']:
-            print(d['udid']); raise SystemExit
+            found.append((rank(d['name']), runtime, d['name'], d['udid']))
+    if found: break
+for rk, runtime, name, udid in found:
+    print('candidate:', runtime, name, rk, file=sys.stderr)
+if found:
+    print(max(found, key=lambda f: f[0])[3])
 "
-}
-
-# `simctl io screenshot` refuses a device with more than one display (a foldable's two panels) and
-# lists them as `--display=<id>  <name> (<role>) <w>x<h>`. Photograph the one marked `(primary)`;
-# a device with a single display needs no flag, so the plain call comes first. The simulator's
-# own listing goes to the log so the chosen display can be checked against it.
-sim_screenshot() {
-  local udid=$1 file=$2 out display
-  out=$(xcrun simctl io "$udid" screenshot "$file" 2>&1) && return 0
-  display=$(printf '%s\n' "$out" | sed -n 's/^ *--display=\([0-9][0-9]*\)  *.*(primary) [0-9x]*$/\1/p' | head -1)
-  if [ -z "$display" ]; then
-    printf '%s\n' "$out" >&2
-    return 1
-  fi
-  echo "screenshot: $udid has several displays, using --display=$display" >&2
-  xcrun simctl io "$udid" screenshot --display="$display" "$file" > /dev/null
 }
 
 # `bootstatus -b` can wait forever on a simulator that hung during boot, so it runs in the
