@@ -230,6 +230,17 @@ public struct TodoSearchSave: Hashable, Sendable {
     }
 }
 
+/// Search's rows that add the text as a todo.
+public enum TodoSearchAdd {
+    /// The add rows an answer offers for the text on screen: none while nothing is typed, and
+    /// none from an answer to an earlier text, whose row would add those earlier words.
+    public static func offers(_ answer: TodosSearchAnswer, text: String) -> [TodosSearchAnswer.Offer] {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        if let raw = answer.query.raw, raw != text { return [] }
+        return answer.offers.filter { $0.kind == "create" }
+    }
+}
+
 /// Who may do what to a list's settings and people, the web's `manage/people.ts` and the
 /// `ListRow` rules.
 public enum TodoListRules {

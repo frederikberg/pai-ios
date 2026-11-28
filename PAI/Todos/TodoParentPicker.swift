@@ -37,16 +37,22 @@ struct TodoParentPicker: View {
         return allowed
     }
 
-    private var prompt: String { "Type to find the todo to put \u{201C}\(todo.title)\u{201D} under." }
+    /// Stands on top whatever is typed: which todo is moving, and what a tap on a hit does.
+    private var moving: String { "Moving \u{201C}\(todo.title)\u{201D}. Tap the todo it goes under." }
 
     var body: some View {
         let hits = hits
         return NavigationStack {
             List {
+                Text(moving)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(PaiPalette.Semantic.textSecondary)
+                    .listRowSeparator(.hidden)
+                    .accessibilityIdentifier("todo-move-what")
                 if failed {
                     Text("Search could not be reached.").foregroundStyle(PaiPalette.Semantic.textMuted)
                 } else if text.isEmpty {
-                    Text(prompt).foregroundStyle(PaiPalette.Semantic.textMuted)
+                    Text("Type to find it.").foregroundStyle(PaiPalette.Semantic.textMuted)
                 } else if answered == text, hits.isEmpty {
                     Text("No open todo found that it can go under.").foregroundStyle(PaiPalette.Semantic.textMuted)
                 }
