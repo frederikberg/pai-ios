@@ -178,7 +178,12 @@ struct TodoDayChoices: View {
     let today: String
     let onPick: (String) -> Void
 
-    @State private var other = Date()
+    /// The field shows the day that is picked, and the person's today while none is.
+    private var otherDay: Binding<Date> {
+        Binding(
+            get: { TodoDayPickerScreen.date(picked ?? today) ?? Date() },
+            set: { (date: Date) in onPick(TodoDayPickerScreen.iso(date)) })
+    }
 
     private static let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
     private static let weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -222,11 +227,10 @@ struct TodoDayChoices: View {
                     dayCell(day)
                 }
             }
-            DatePicker("Another day", selection: $other, displayedComponents: .date)
+            DatePicker("Another day", selection: otherDay, displayedComponents: .date)
                 .font(.subheadline)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
-                .onChange(of: other) { _, date in onPick(TodoDayPickerScreen.iso(date)) }
         }
     }
 

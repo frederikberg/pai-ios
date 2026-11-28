@@ -156,6 +156,10 @@ public enum Route: Hashable, Sendable {
     case todosPage(TodoPage)
     /// Todos' one search.
     case todosSearch
+    /// The session list as the navigation stack shows it: pushed on the start screen, so Back
+    /// from it leads there. It never enters ``Router/path``, where the session list is the empty
+    /// path (``StackPath``).
+    case sessions
 
     /// Ignores `session`'s `messageID` and `notePreview`'s `heading` — see those cases. Everything else is a plain
     /// per-case comparison, same as the synthesized version this replaces.
@@ -197,6 +201,7 @@ public enum Route: Hashable, Sendable {
         case (.todosBrowse, .todosBrowse): return true
         case (.todosPage(let a), .todosPage(let b)): return a == b
         case (.todosSearch, .todosSearch): return true
+        case (.sessions, .sessions): return true
         default: return false
         }
     }
@@ -291,6 +296,8 @@ public enum Route: Hashable, Sendable {
             hasher.combine(page)
         case .todosSearch:
             hasher.combine(34)
+        case .sessions:
+            hasher.combine(37)
         }
     }
 }
@@ -305,7 +312,7 @@ extension Route {
         switch self {
         case .session, .terminal, .createSession, .subagents, .notifications, .recordings, .arcSpec, .arcSpecList,
             .arcReport, .arcOverview, .schedulerList, .schedulerTask, .reminder, .computerCall, .usage,
-            .decisions, .browserList, .browser, .reports, .report:
+            .decisions, .browserList, .browser, .reports, .report, .sessions:
             true
         case .settings, .notes, .note, .noteContainers, .notePreview, .apps, .quickActions, .canteen, .alarm,
             .weather, .cameraImport, .me, .todos, .todosBrowse, .todosPage, .todosSearch:
@@ -601,7 +608,7 @@ public final class Router {
                 .schedulerList, .schedulerTask, .reminder, .quickActions, .computerCall, .canteen, .usage,
                 .decisions, .browserList, .browser, .reports, .report, .alarm, .weather, .cameraImport, .me, .todos,
                 .todosBrowse,
-                .todosPage, .todosSearch:
+                .todosPage, .todosSearch, .sessions:
                 continue
             }
         }
@@ -619,7 +626,7 @@ public final class Router {
                 .schedulerList, .schedulerTask, .reminder, .quickActions, .computerCall, .canteen, .usage,
                 .decisions, .browserList, .browser, .reports, .report, .alarm, .weather, .cameraImport, .me, .todos,
                 .todosBrowse,
-                .todosPage, .todosSearch:
+                .todosPage, .todosSearch, .sessions:
                 continue
             }
         }

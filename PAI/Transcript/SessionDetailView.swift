@@ -20,6 +20,9 @@ struct SessionDetailView: View {
     @Environment(ToastCenter.self) private var toasts
     @State private var searchState = TranscriptSearchState()
     @State private var isPresentingActionsSheet = false
+    /// Search this session was picked in the actions sheet: the search opens once the sheet has
+    /// left, since a field focused behind a sheet that is still leaving gets no keyboard.
+    @State private var searchesAfterActions = false
     @State private var isPresentingArcMenu = false
     @State private var arcSpecTarget: ArcSpecResolution?
     @State private var modelSwitch: SessionModelSwitchStore?
@@ -121,30 +124,24 @@ struct SessionDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("session-detail")
         .toolbar {
-            // Search and the terminal open the menu, so the bar keeps room for the title; the
-            // rest of a session's actions are one entry further, in their sheet.
+            // The Apps button first, then the one way into everything a session can do: search,
+            // the terminal and the session's actions are one list in one sheet.
+            ToolbarItem(placement: .topBarTrailing) { AppsButton() }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Search this session", systemImage: "magnifyingglass") { searchState.open() }
-                        .accessibilityIdentifier("open-transcript-search")
-                    Button("Terminal", systemImage: "terminal") {
-                        environment.router.push(.terminal(sessionID: sessionID))
-                    }
-                    .accessibilityIdentifier("open-terminal")
-                    Divider()
-                    Button("More actions\u{2026}", systemImage: "ellipsis.circle") { isPresentingActionsSheet = true }
-                        .accessibilityIdentifier("open-session-actions")
+                Button {
+                    isPresentingActionsSheet = true
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
-                .menuOrder(.fixed)
-                .accessibilityLabel("Session menu")
+                .accessibilityLabel("Session actions")
                 .accessibilityIdentifier("session-actions-button")
             }
-            ToolbarItem(placement: .topBarTrailing) { AppsButton() }
         }
-        .sheet(isPresented: $isPresentingActionsSheet) {
-            SessionActionsSheet(sessionId: sessionID)
+        .sheet(isPresented: $isPresentingActionsSheet, onDismiss: { openSearchAfterActions() }) {
+            SessionActionsSheet(
+                sessionId: sessionID,
+                onSearch: { searchesAfterActions = true },
+                onOpenTerminal: { environment.router.push(.terminal(sessionID: sessionID)) })
         }
         .sheet(isPresented: $isPresentingModelPicker) {
             if let modelSwitch, let session = currentSession {
@@ -214,6 +211,10 @@ struct SessionDetailView: View {
                     case .ok(let data, _) = result
                 else { return }
                 fixtureImageTarget = FilePreviewTarget(data: data, filename: "reconcile-diff.png", kind: .image)
+            }
+            .task {
+                guard PaiFixtureLaunch.isEnabled(), PaiFixtureLaunch.opensSessionActions() else { return }
+                isPresentingActionsSheet = true
             }
             .task {
                 // `-PaiFixtureOpenPdf` — the viewer on a generated PDF; no fetch involved.
@@ -457,6 +458,12 @@ struct SessionDetailView: View {
     /// session's own last-known counts until then.
     private func currentActivityCounts(_ session: Session) -> ActivityCounts? {
         transcript.liveStatus[sessionID]?.activityCounts ?? session.activityCounts
+    }
+
+    private func openSearchAfterActions() {
+        guard searchesAfterActions else { return }
+        searchesAfterActions = false
+        searchState.open()
     }
 
     private var currentSession: Session? {

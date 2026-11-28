@@ -226,7 +226,8 @@ struct TodoGeneralSettings: View {
         }
         .navigationTitle("General")
         .navigationBarTitleDisplayMode(.inline)
-        .task { if let prefs { rollover = TodoClock.date(prefs.dayRollover) } }
+        // Keyed on the value: settings read after the page opened, or changed elsewhere, show.
+        .task(id: prefs?.dayRollover) { if let prefs { rollover = TodoClock.date(prefs.dayRollover) } }
         .fixtureFact("todosSettingsZone", prefs?.timezone ?? "")
     }
 
@@ -901,7 +902,7 @@ struct TodoViewsSettings: View {
 ///
 /// It also says what a todo added in the view starts with. A view without such defaults can take
 /// the ones the server reads from its query (`tag:home` gives the tag): offered in a toast after
-/// a save, and by a button here.
+/// a save and on the view's own page until answered, and by a button here.
 struct TodoViewSettingsScreen: View {
     let viewId: String?
     /// A search being kept as a view: the name and the query a new view's form starts with.
@@ -1045,8 +1046,13 @@ struct TodoViewSettingsScreen: View {
     /// After a save the server may suggest defaults for a view that has none: offered, not applied.
     private func offerDefaults(_ proposed: TodoViewDefaults, for op: TodoOp) {
         let viewName = op.string("name") ?? ""
+        let viewId: String = op.string("id") ?? ""
+        let place: TodosPlace = environment.todosPlace
+        // The toast passes; the offer stays on the view's page until it is answered.
+        place.setViewOffer(proposed, for: viewId)
         let take = ToastMessage.Action(label: "Use that") { [store] in
             Task { @MainActor in
+                place.setViewOffer(nil, for: viewId)
                 _ = await store.applySettings([
                     TodoSettingsOps.viewSave(
                         id: op.string("id") ?? "", name: viewName, query: op.string("query") ?? "",

@@ -6,7 +6,7 @@ public struct AppEntry: Sendable, Identifiable {
     public let id: String
     public let title: String
     public let systemImage: String
-    /// The app's first screen; `nil` for the sessions, whose first screen is the root.
+    /// The app's first screen; `nil` for the sessions, whose first screen is the empty path.
     public let route: Route?
     /// Whether this person may open it.
     public let isAvailable: @Sendable (Capabilities) -> Bool
@@ -96,7 +96,7 @@ public enum AppRegistry {
     }
 
     /// The app the person is in on `path`: the app of its first screen above the start screen.
-    /// The root is the sessions; the start screen alone, or a screen of no app, is `nil`.
+    /// The empty path is the sessions; the start screen alone, or a screen of no app, is `nil`.
     public static func appID(of path: [Route]) -> String? {
         guard let first = path.first(where: { $0 != .apps }) else { return path.isEmpty ? sessionsID : nil }
         return first.appID

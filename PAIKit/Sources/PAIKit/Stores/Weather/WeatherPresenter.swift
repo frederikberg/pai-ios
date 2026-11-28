@@ -265,6 +265,10 @@ public struct WeatherPresenter: Sendable {
         return parts.joined(separator: " · ")
     }
 
+    /// The line over an answer a read could not replace, and over the gap an older one left:
+    /// "Not updated since 14:05".
+    public func staleNote(since date: Date) -> String { "Not updated since \(clock(date))" }
+
     /// How long ago a moment was, in the coarsest unit that is honest.
     public func age(of date: Date) -> String {
         let seconds = max(0, now.timeIntervalSince(date))

@@ -84,6 +84,54 @@ final class AppOrderTests: XCTestCase {
         XCTAssertFalse(back.contains(where: \.isSessionSurface))
     }
 
+    /// The stack's root is the start screen: the session list and what is opened from it sit on
+    /// the sessions entry, an app sits on the root, and Back from either leads to the start.
+    func testTheStackPutsTheSessionsOnTheStartScreenAndBackLeadsThere() {
+        let session = Route.session(id: "s")
+        XCTAssertEqual(StackPath.shown(for: [], asleep: false), [.sessions])
+        XCTAssertEqual(StackPath.shown(for: [session], asleep: false), [.sessions, session])
+        XCTAssertEqual(StackPath.shown(for: [.notifications], asleep: false), [.sessions, .notifications])
+        XCTAssertEqual(StackPath.shown(for: [.apps], asleep: false), [])
+        XCTAssertEqual(StackPath.shown(for: [.apps, .weather], asleep: false), [.weather])
+        // A link into an app carries no start screen; Back from it leads there all the same.
+        XCTAssertEqual(StackPath.shown(for: [.notes, .note(id: "n")], asleep: false), [.notes, .note(id: "n")])
+        // The sleep screen is the root while asleep, with no session list on it.
+        XCTAssertEqual(StackPath.shown(for: [], asleep: true), [])
+        XCTAssertEqual(StackPath.shown(for: [.apps, .weather], asleep: true), [.weather])
+
+        // Back from a session is the session list, Back from that the start screen.
+        XCTAssertEqual(StackPath.path(from: [.sessions], asleep: false), [])
+        XCTAssertEqual(StackPath.path(from: [], asleep: false), [.apps])
+        XCTAssertEqual(StackPath.path(from: [.notes], asleep: false), [.apps, .notes])
+        XCTAssertEqual(StackPath.path(from: [], asleep: true), [])
+        // What Back leaves is what the stack shows again.
+        for path: [Route] in [[], [session], [.apps], [.apps, .weather], [.settings]] {
+            let shown = StackPath.shown(for: path, asleep: false)
+            XCTAssertEqual(StackPath.shown(for: StackPath.path(from: shown, asleep: false), asleep: false), shown)
+        }
+    }
+
+    /// Back out of the sessions onto the start screen, and their tile opens the list, not the
+    /// session an earlier switch had kept.
+    func testAnAppBackedOutOfOpensOnItsFirstScreen() throws {
+        let places = AppPlaces()
+        let inSession: [Route] = [.session(id: "s")]
+        let weather = places.path(switchingTo: try app("weather"), from: inSession, asleep: false)
+        let back = places.path(switchingTo: try app(AppRegistry.sessionsID), from: weather, asleep: false)
+        XCTAssertEqual(back, inSession)
+
+        places.backedOut(from: [], to: [.apps])
+        XCTAssertEqual(places.path(switchingTo: try app(AppRegistry.sessionsID), from: [.apps], asleep: false), [])
+        // Asked for from inside a session, the start screen leaves the sessions where they were.
+        XCTAssertEqual(places.pathToStart(from: inSession), [.apps])
+        XCTAssertEqual(
+            places.path(switchingTo: try app(AppRegistry.sessionsID), from: [.apps], asleep: false), inSession)
+        // A Back inside an app forgets nothing.
+        places.backedOut(from: [.apps, .weather, .settings], to: [.apps, .weather])
+        XCTAssertEqual(
+            places.path(switchingTo: try app("weather"), from: [.apps], asleep: false), [.apps, .weather])
+    }
+
     func testTheAppOfAPathIsTheAppOfItsFirstScreen() {
         XCTAssertEqual(AppRegistry.appID(of: []), AppRegistry.sessionsID)
         XCTAssertNil(AppRegistry.appID(of: [.apps]))

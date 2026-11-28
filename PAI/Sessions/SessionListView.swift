@@ -1,7 +1,8 @@
 import PAIKit
 import SwiftUI
 
-/// The app's first screen: the machine chips, the session list, and the system search field.
+/// The sessions' first screen, opened from the start screen: the machine chips, the session list,
+/// and the system search field.
 ///
 /// The search field is `.searchable`, not a hand-rolled one — the platform gives scroll-to-reveal
 /// and a Cancel button for free, which is exactly what the web has to build by hand because it
@@ -17,7 +18,8 @@ struct SessionListView: View {
     /// The synced list (source A) has no loading state of its own in the store — it starts life
     /// already loaded via `loadInitialSessions()`. This tracks the one gap that leaves: the
     /// moment between the view appearing and that first await returning, when `rows` is
-    /// genuinely empty but showing "No sessions yet" would be a false claim.
+    /// genuinely empty but showing "No sessions yet" would be a false claim. A list the store
+    /// read before this screen was opened is shown at once (`hasLoadedSessions`).
     @State private var hasLoadedInitialSessions = false
     @State private var isPresentingCreateSession = false
     @State private var isSearching = false
@@ -44,6 +46,8 @@ struct SessionListView: View {
             "\(sessions.scope.rawValue) hideClosed=\(sessions.hideClosed) machine=\(sessions.machineFilter ?? "-")"
         )
         .navigationTitle("Sessions")
+        // Asked for, since a pushed screen takes its title's size from the screen under it.
+        .navigationBarTitleDisplayMode(.large)
         // The system search field: scroll-to-reveal and a Cancel button for free, rather than
         // the hand-rolled field the web needs (it has no such control to reach for).
         .searchable(text: filterTextBinding, isPresented: $isSearching, prompt: filterPlaceholder)
@@ -113,7 +117,13 @@ struct SessionListView: View {
             #if DEBUG
                 applyFixtureFilters()
             #endif
-            await sessions.loadInitialSessions()
+            // A list the store already holds is brought up to date, never read from the top
+            // again: that would drop the pages scrolled to on an earlier visit.
+            if sessions.hasLoadedSessions {
+                await sessions.pollSyncedSessions()
+            } else {
+                await sessions.loadInitialSessions()
+            }
             hasLoadedInitialSessions = true
         }
         .task(id: machines.allMachines.map(\.slug)) {
@@ -172,7 +182,7 @@ struct SessionListView: View {
 
     @ViewBuilder
     private var content: some View {
-        if !hasLoadedInitialSessions && !sessions.isServerFiltered {
+        if !hasLoadedInitialSessions && !sessions.hasLoadedSessions && !sessions.isServerFiltered {
             centeredRow { ProgressView() }
         } else {
             switch sessions.emptyState {

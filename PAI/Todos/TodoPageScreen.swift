@@ -6,8 +6,9 @@ import SwiftUI
 /// go on the desk with a swipe right, and open their subtasks from the chevron. Every write is a
 /// change in the outbox, so ticking works without a connection.
 ///
-/// A long press on a row offers Select: the rows then carry a selection mark, a tap switches it,
-/// and a bar on the bottom changes everything selected in one change with one Undo.
+/// Select in the page's heading, or a long press on a row, starts selecting: the rows then carry
+/// a selection mark, a tap switches it, and a bar on the bottom changes everything selected in
+/// one change with one Undo.
 struct TodoPageScreen: View {
     let page: TodoPage?
 
@@ -202,6 +203,7 @@ struct TodoPageScreen: View {
         .task(id: rows.count) { tickForFixture() }
         .task(id: fixtureSelectKey) { selectForFixture() }
         .fixtureFact("todosSelected", selectedFact)
+        .fixtureFact("todosSelectOffered", selectOfferedFact)
         .fixtureFact("todosPage", title)
         .fixtureFact("todosDeskMode", deskMode.rawValue)
         .fixtureFact("todosRows", String(rows.count))
@@ -224,6 +226,8 @@ struct TodoPageScreen: View {
         ScrollViewReader { proxy in
             List {
                 header
+                    .listRowSeparator(.hidden)
+                defaultsOffer
                     .listRowSeparator(.hidden)
                 if let dayLayout {
                     TodoDayRows(
@@ -271,8 +275,51 @@ struct TodoPageScreen: View {
                 Text("\(count)").font(.title3).monospacedDigit().foregroundStyle(PaiPalette.Semantic.textFaint)
             }
             Spacer()
+            if offersSelect {
+                // Borderless, so the tap is the button's own and not the whole heading row's.
+                Button("Select") { selection = [] }
+                    .font(.subheadline)
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("todos-select")
+            }
         }
         .padding(.top, 4)
+    }
+
+    /// The defaults the server proposed for this view when it was saved without any, until the
+    /// person takes or declines them: without them a todo added here does not match the view.
+    @ViewBuilder private var defaultsOffer: some View {
+        if let view, view.defaults.isEmpty, let offer = environment.todosPlace.viewOffers[view.id] {
+            let words: String = TodoSettingsOps.defaultsWords(offer)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("A todo added here only shows in \(view.name) when it has \(words).")
+                    .font(.footnote)
+                    .foregroundStyle(PaiPalette.Semantic.textSecondary)
+                HStack(spacing: 18) {
+                    Button("Give it to new todos") { takeDefaults(offer, for: view) }
+                    Button("No thanks") { environment.todosPlace.setViewOffer(nil, for: view.id) }
+                }
+                .font(.footnote.weight(.semibold))
+                .buttonStyle(.borderless)
+            }
+            .accessibilityIdentifier("todos-view-defaults-offer")
+        }
+    }
+
+    private func takeDefaults(_ offer: TodoViewDefaults, for view: TodoView) {
+        let place: TodosPlace = environment.todosPlace
+        Task {
+            let settlement: TodosSettlement = await store.applySettings([
+                TodoSettingsOps.viewSave(
+                    id: view.id, name: view.name, query: view.query, layout: view.layout, defaults: offer)
+            ])
+            // Answered once the server took it; a refusal leaves the offer where it is.
+            if case .applied = settlement {
+                place.setViewOffer(nil, for: view.id)
+            } else {
+                toasts.show("The defaults of \(view.name) could not be set.", kind: .error)
+            }
+        }
     }
 
     @ViewBuilder private func rowView(_ row: TodoListRow) -> some View {
@@ -418,6 +465,11 @@ struct TodoPageScreen: View {
             onAction: { (action: TodoBulk.Action) in runBulk(action, keepsSelection: false) },
             onPick: { (next: TodoPicker?) in bulkPicker = next })
     }
+
+    /// Select stands in the heading while nothing is being selected and the page has todos to pick.
+    private var offersSelect: Bool { selection == nil && !visibleIds.isEmpty }
+
+    private var selectOfferedFact: String { offersSelect ? "yes" : "no" }
 
     private var selectedFact: String {
         guard let selection else { return "" }

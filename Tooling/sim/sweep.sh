@@ -22,7 +22,7 @@ new-session-landing notes-filtering notifications-filter scheduler-task-push set
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
 camera-import-result me-screens session-filters new-session-usage quick-actions apps settings-owner settings-guest sleep-mode
-reminders-feed reminders-scheduler me-where todos-screens report-bar"
+reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions"
 
 mkdir -p artifacts
 udid="${SIM_UDID:?SIM_UDID is required}"
@@ -943,6 +943,25 @@ if want apps; then
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot app-order -PaiFixtureRoute settings -PaiFixtureSettingsCategory appearance -PaiFixtureAppOrder
   fact_assert app-order appOrder "sessions,notes,todos,me,---,quick-actions,arc,scheduler,alarm,weather,canteen,camera-import,usage,decisions,reports,browser"
+  xcrun simctl terminate "$udid" "$bundle" || true
+fi
+
+# The start screen is the root: a launch with no route shows the session list on it, with Back
+# leading there, and the start screen's own route shows it with nothing on top.
+if want start-root; then
+  screenshot sessions-on-start
+  fact_assert sessions-on-start stackFirst sessions
+  xcrun simctl terminate "$udid" "$bundle" || true
+  screenshot start-is-root -PaiFixtureRoute apps
+  fact_assert start-is-root stackFirst start
+  xcrun simctl terminate "$udid" "$bundle" || true
+fi
+
+# A session's actions as its top bar opens them: Search this session and Terminal lead one list
+# with Rename, Pin and the rest. Read the picture for the bar's order too: Apps, then the actions.
+if want session-actions; then
+  screenshot session-actions -PaiFixtureRoute session -PaiFixtureSessionActions
+  fact_assert session-actions sessionActionsFirst search
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 

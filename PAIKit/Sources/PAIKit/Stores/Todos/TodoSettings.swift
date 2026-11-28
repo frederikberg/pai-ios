@@ -211,13 +211,18 @@ public struct TodoSearchSave: Hashable, Sendable {
     public let name: String
     public let query: String
 
-    /// What saving the search on screen would make, or nil when it is not worth keeping: the
-    /// answer is for an earlier text, the server could not read all of it or it ends inside a
-    /// filter, or it is a bare reference, which names one todo and not a search.
+    /// What saving the search on screen would make, or nil when it is not worth keeping. What the
+    /// server offers to keep as a view is kept as it says: a filter search, also while its last
+    /// filter is the one still being typed. Words alone it does not offer; those are kept once
+    /// the whole line reads, and never for a bare reference, which names one todo and not a
+    /// search. An answer for an earlier text offers nothing.
     public static func proposal(_ answer: TodosSearchAnswer?, text: String) -> TodoSearchSave? {
         let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let info = answer?.query, !name.isEmpty, info.raw == text,
-            let query = info.normalized?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty,
+        guard let answer, !name.isEmpty, answer.query.raw == text else { return nil }
+        let offered = answer.offers.first { $0.kind == "save_view" && $0.q?.isEmpty == false }?.q
+        if let offered { return TodoSearchSave(name: name, query: offered) }
+        let info = answer.query
+        guard let query = info.normalized?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty,
             info.issues?.isEmpty != false, info.pending == nil,
             info.tokens?.contains(where: { $0.kind == "ref" }) != true
         else { return nil }

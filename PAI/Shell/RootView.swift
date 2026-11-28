@@ -90,6 +90,7 @@ struct RootView: View {
             // What a screenshot run checks first: behind the sign-in gate, every screen it asks for
             // is the sign-in screen.
             .fixtureFact("gate", String(describing: environment.router.gate))
+            .fixtureFact("stackFirst", stackFirstFact)
             // Two triggers, because a link and a usable app arrive in either order: tapped while
             // the app is open, the link is last; tapped from cold, the gate opening is last.
             .onChange(of: deepLinks.pending) { _, _ in consumeDeepLink() }
@@ -349,13 +350,13 @@ struct RootView: View {
         }
     }
 
-    /// The sleep screen while the sessions are put away, the session list otherwise.
+    /// The sleep screen while the sessions are put away, the start screen otherwise.
     @ViewBuilder
     private var rootScreen: some View {
         if environment.router.isAsleep {
             SleepScreen()
         } else {
-            SessionListView()
+            AppsHomeScreen()
         }
     }
 
@@ -466,6 +467,8 @@ struct RootView: View {
             ArcSpecView(specUuid: specUuid, sessionID: environment.router.openSessionID)
         case .apps:
             AppsHomeScreen()
+        case .sessions:
+            SessionListView()
         case .arcSpecList:
             ArcSpecListView()
                 .appsButton()
@@ -535,30 +538,30 @@ struct RootView: View {
         }
     }
 
-    /// Act on a parked deep link, but only once there is a signed-in app to act on it in.
-    ///
-    /// Left in the inbox otherwise rather than dropped: a notification tapped from cold arrives
-    /// well before the token has been read and the connection built, and discarding it there is
-    /// exactly the case this whole mechanism exists for.
-    /// A start of the app that nothing else steers opens the start screen, the apps as tiles in
-    /// the person's order; the session list is behind it. A link that brought the app up, a
-    /// restored place and sleep time keep their own screen.
     private var appsListBinding: Binding<Bool> {
         Binding(
             get: { environment.appPlaces.isShowingApps }, set: { environment.appPlaces.isShowingApps = $0 })
     }
 
+    /// A start of the app that nothing else steers stays on the start screen, the apps as tiles
+    /// in the person's order. A link that brought the app up, a fixture's route and sleep time
+    /// keep their own screen.
     private func landAtLaunch() {
         guard !landedAtLaunch, environment.router.gate == .ready else { return }
         landedAtLaunch = true
         guard deepLinks.pending == nil, environment.router.path.isEmpty, !environment.router.isAsleep else { return }
         #if DEBUG
-            // A fixture run photographs the screen its route names, the root list included.
+            // A fixture run photographs the screen its route names, the session list included.
             if PaiFixtureLaunch.isEnabled() { return }
         #endif
         environment.router.push(.apps)
     }
 
+    /// Act on a parked deep link, but only once there is a signed-in app to act on it in.
+    ///
+    /// Left in the inbox otherwise rather than dropped: a notification tapped from cold arrives
+    /// well before the token has been read and the connection built, and discarding it there is
+    /// exactly the case this whole mechanism exists for.
     private func consumeDeepLink() {
         guard environment.router.gate == .ready, let connection = environment.connection else { return }
         guard let link = deepLinks.consume() else { return }
@@ -775,14 +778,36 @@ struct RootView: View {
     /// the push landed on an empty path (the create screen is a sheet with nothing on it), so an
     /// interactive pop simply empties the path back out, which is what reveals the plain session
     /// list underneath. There is nothing to correct.
+    ///
+    /// The stack's own entries differ from the router's path by their first one (`StackPath`):
+    /// the start screen is the stack's root, and the session list sits on it.
     private var navigationPath: Binding<[Route]> {
         Binding(
-            get: { environment.router.path },
-            set: { newValue in
-                let corrected = Route.pathAfterLeavingSubagents(from: environment.router.path, to: newValue)
+            get: { shownPath },
+            set: { (shown: [Route]) in
+                guard shown != shownPath else { return }
+                let asleep: Bool = environment.router.isAsleep
+                let old: [Route] = environment.router.path
+                let corrected: [Route] = Route.pathAfterLeavingSubagents(
+                    from: old, to: StackPath.path(from: shown, asleep: asleep))
+                environment.appPlaces.backedOut(from: old, to: corrected)
                 environment.router.replace(with: corrected)
             }
         )
+    }
+
+    /// What sits on the start screen: the session list, another screen, or nothing.
+    private var stackFirstFact: String {
+        guard let first = shownPath.first else { return "start" }
+        return first == .sessions ? "sessions" : "other"
+    }
+
+    /// What the stack shows. Until the launch has landed an empty path is the start screen
+    /// already, so the session list is not drawn for the moment before it does.
+    private var shownPath: [Route] {
+        let path: [Route] = environment.router.path
+        if !landedAtLaunch, path.isEmpty { return [] }
+        return StackPath.shown(for: path, asleep: environment.router.isAsleep)
     }
 }
 

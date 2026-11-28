@@ -110,7 +110,9 @@ struct PlaybackBar: View {
             Text(notice)
                 .font(PaiTypography.caption.font)
                 .foregroundStyle(PaiPalette.Semantic.warningText)
-                .lineLimit(2)
+                // A notice ends in what to do or when it passes, so it is never cut short.
+                .lineLimit(4)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
             Text(
                 current.status == .loading && current.durationMs == 0

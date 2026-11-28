@@ -1,8 +1,8 @@
 import PAIKit
 import SwiftUI
 
-/// The screen the app starts on: every app as a tile, in the person's order. Back leads to the
-/// session list; an app opened from here returns here.
+/// The screen the app starts on and the navigation stack's root: every app as a tile, in the
+/// person's order. An app opened from here returns here with Back, the sessions included.
 struct AppsHomeScreen: View {
     @Environment(AppEnvironment.self) private var environment
 
