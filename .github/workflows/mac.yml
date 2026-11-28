@@ -64,7 +64,10 @@ jobs:
       - name: Start a simulator
         id: sim
         if: inputs.run_app != false
-        run: echo "udid=$(Tooling/sim/boot.sh start)" >> "$GITHUB_OUTPUT"
+        run: |
+          udid=$(Tooling/sim/boot.sh start) || exit 1
+          [ -n "$udid" ] || exit 1
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
       # Everything else in the package is already green from free-checks, so this builds only the
       # app target — the part that needs an iOS SDK.
