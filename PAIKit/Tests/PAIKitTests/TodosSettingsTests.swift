@@ -209,6 +209,14 @@ final class TodosPlacesTests: XCTestCase {
             TodoSearchSave.proposal(answer(filter, offers: [offer]), text: "tag:home"),
             TodoSearchSave(name: "tag:home", query: "tag:home"))
         XCTAssertNil(TodoSearchSave.proposal(answer(filter, offers: [offer]), text: "tag:home o"))
+
+        // The row that adds the text as a todo: for the text on screen, never for none.
+        let add = TodosSearchAnswer.Offer(kind: "create", label: "Add", q: "tag:home")
+        XCTAssertEqual(TodoSearchAdd.offers(answer(filter, offers: [add]), text: "tag:home"), [add])
+        XCTAssertEqual(TodoSearchAdd.offers(answer(filter, offers: [add]), text: "tag:home o"), [])
+        let nothing = TodosSearchAnswer.Query(
+            corrections: [], raw: "", normalized: "", tokens: [], issues: [], pending: nil)
+        XCTAssertEqual(TodoSearchAdd.offers(answer(nothing, offers: [add]), text: ""), [])
         var unread = read
         unread.issues = [.object(["message": .string("unknown filter")])]
         XCTAssertNil(TodoSearchSave.proposal(answer(unread), text: " Tag:Home oven "))
