@@ -226,7 +226,7 @@ public enum TodoHelp {
             lead: "A scope narrows everything at once.",
             paragraphs: [
                 "A scope is a saved query laid over every view, every list and the desk, with their numbers. Work and Private are the usual two.",
-                "Switch scopes at the top of the page; a badge reminds you while one is on. Create them in Settings → Scopes, which appears once “Show scopes, views and the Changes screen” is on in General.",
+                "Scopes are made and switched in Todos on the web; this app has no screen for them. The one that is on there narrows the views, lists and tags you open here as well.",
             ]),
         Topic(
             id: "desk", title: "Desk and Today", symbol: "rectangle.stack", color: .rose,
