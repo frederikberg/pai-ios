@@ -62,6 +62,7 @@
         static let todosSubtaskFlag = "-PaiFixtureTodosSubtask"
         static let todosSwitchFlag = "-PaiFixtureTodosSwitch"
         static let todosSettingsFlag = "-PaiFixtureTodosSettings"
+        static let feedbackFlag = "-PaiFixtureFeedback"
 
         /// What the debug bridge can change while the app runs: the offline switch, and whether
         /// the one-shot conflict has been served.
@@ -327,6 +328,12 @@
         /// view (`view-new`), or the section list for `all`.
         public static func requestedTodosSettings(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
             value(for: todosSettingsFlag, in: arguments)
+        }
+
+        /// `-PaiFixtureFeedback <words>`: a session screen opens its feedback sheet with these words
+        /// already written as the draft.
+        public static func requestedFeedback(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
+            value(for: feedbackFlag, in: arguments)
         }
 
         /// `-PaiFixtureMe <state>`: which of `PaiFixtures.meStates` the Me routes answer. Absent is the full one.

@@ -127,6 +127,7 @@ struct SessionDetailView: View {
             // The Apps button first, then the one way into everything a session can do: search,
             // the terminal and the session's actions are one list in one sheet.
             ToolbarItem(placement: .topBarTrailing) { AppsButton() }
+            ToolbarItem(placement: .topBarTrailing) { FeedbackButton(sessionID: sessionID) }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     isPresentingActionsSheet = true

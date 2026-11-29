@@ -6,6 +6,15 @@ import Foundation
 public enum OutboxTarget: Codable, Sendable, Equatable {
     case session(sessionId: String)
     case newSession(agent: String?, sessionType: String?, workingDir: String?, model: String?, thinking: String?)
+    /// A feedback report filed from this session: it goes to the feedback route, never into the
+    /// session's own conversation.
+    case feedback(sessionId: String)
+
+    /// The session a feedback report was filed from.
+    var feedbackSessionId: String? {
+        if case let .feedback(sessionId) = self { return sessionId }
+        return nil
+    }
 
     var sessionId: String? {
         if case let .session(sessionId) = self { return sessionId }
@@ -39,6 +48,7 @@ public enum OutboxTarget: Codable, Sendable, Equatable {
         switch self {
         case let .session(sessionId): return "session:\(sessionId)"
         case .newSession: return "new"
+        case let .feedback(sessionId): return "feedback:\(sessionId)"
         }
     }
 }
@@ -95,7 +105,10 @@ public struct OutboxEntry: Codable, Sendable, Equatable, Identifiable {
     /// The `DraftStore` key this send came from — `target`'s own session id, or
     /// `DraftKey.newSession` for a not-yet-created session. What "Put back in composer" writes
     /// the text back onto.
-    public var draftKey: String { target.sessionId ?? DraftKey.newSession }
+    public var draftKey: String {
+        if let feedback = target.feedbackSessionId { return FeedbackWords.draftKey(sessionId: feedback) }
+        return target.sessionId ?? DraftKey.newSession
+    }
     public let clientMessageId: String
     public var target: OutboxTarget
     public var text: String

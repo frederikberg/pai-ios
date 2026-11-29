@@ -21,7 +21,7 @@ SECTIONS="none routes measure note-bench auth-rejected fullscreen-image fullscre
 new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
-camera-import-result me-screens session-filters new-session-usage usage-guest quick-actions apps settings-owner settings-guest sleep-mode
+camera-import-result me-screens session-filters new-session-usage usage-guest feedback quick-actions apps settings-owner settings-guest sleep-mode
 reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions app-switch"
 
 mkdir -p artifacts
@@ -1027,6 +1027,18 @@ fi
 if want session-actions; then
   screenshot session-actions -PaiFixtureRoute session -PaiFixtureSessionActions
   fact_assert session-actions sessionActionsFirst search
+  xcrun simctl terminate "$udid" "$bundle" || true
+fi
+
+if want feedback; then
+  # The feedback sheet over a session, with a draft written, as the owner and as a guest: the
+  # explanation is each one's own, the composer is the session's.
+  screenshot feedback-owner -PaiFixtureRoute session -PaiFixtureFeedback "The answers were quick, but too long"
+  fact_assert feedback-owner feedbackSheet owner
+  xcrun simctl terminate "$udid" "$bundle" || true
+  screenshot feedback-guest -PaiFixtureRoute session -PaiFixtureRole guest \
+    -PaiFixtureFeedback "The answers were quick, but too long"
+  fact_assert feedback-guest feedbackSheet guest
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 

@@ -45,7 +45,12 @@ struct ComposerBar: View {
     @Environment(SecretGrantRunStore.self) private var grantRuns
     @Environment(\.scenePhase) private var scenePhase
 
+    /// The `DraftStore` key the composer writes to: a session's id, or the device-only key of a
+    /// feedback report.
     let sessionID: String
+    /// Set when this composer writes a feedback report about that session: the same composer, with
+    /// the session-only parts left out and the send going to the feedback route.
+    var feedbackSessionID: String?
     var rider: ComposerRider?
     /// Runs once a message is in the outbox.
     var onSent: (() -> Void)?
@@ -78,8 +83,12 @@ struct ComposerBar: View {
     @State private var showingRecordingsSheet = false
     @State private var showingSentMessagesSheet = false
 
-    init(sessionID: String, rider: ComposerRider? = nil, onSent: (() -> Void)? = nil) {
+    init(
+        sessionID: String, feedbackSessionID: String? = nil, rider: ComposerRider? = nil,
+        onSent: (() -> Void)? = nil
+    ) {
         self.sessionID = sessionID
+        self.feedbackSessionID = feedbackSessionID
         self.rider = rider
         self.onSent = onSent
     }
@@ -135,11 +144,12 @@ struct ComposerBar: View {
             }
         }
         .onDisappear {
-            grantRuns.composerDisappeared(sessionId: sessionID)
+            if !isFeedback { grantRuns.composerDisappeared(sessionId: sessionID) }
             guard let draftStore else { return }
             Task { await draftStore.flush(key: sessionID) }
         }
         .onAppear {
+            guard !isFeedback else { return }
             grantRuns.composerAppeared(sessionId: sessionID)
             presentSecretPromptIfNeeded()
             presentGrantFailureIfNeeded()
@@ -176,7 +186,15 @@ struct ComposerBar: View {
         }
     }
 
+    private var isFeedback: Bool { feedbackSessionID != nil }
+
+    private var sendTarget: OutboxTarget {
+        if let feedbackSessionID { return .feedback(sessionId: feedbackSessionID) }
+        return .session(sessionId: sessionID)
+    }
+
     private func refreshGrantWaiting() async {
+        guard !isFeedback else { return }
         guard let client = environment.connection?.apiClient, let status = try? await client.getSecretPregrant()
         else { return }
         grantWaiting = status.sessionIds.contains(sessionID)
@@ -258,7 +276,7 @@ struct ComposerBar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            PlaybackBar(sessionId: sessionID)
+            if !isFeedback { PlaybackBar(sessionId: sessionID) }
 
             if grantWaiting { waitingGrantChip }
 
@@ -317,7 +335,7 @@ struct ComposerBar: View {
             HStack(alignment: .bottom, spacing: 8) {
                 ComposerTextEditor(
                     text: textBinding(draftStore: draftStore, voiceController: voiceController), height: $textHeight,
-                    placeholder: "Message PAI...",
+                    placeholder: isFeedback ? FeedbackWords.placeholder : "Message PAI...",
                     scrollToTailOnNextUpdate: $scrollToTailOnNextUpdate,
                     onPasteImages: { images in stagePastedImages(images, voiceController: voiceController) },
                     skillNames: skillNames,
@@ -330,10 +348,10 @@ struct ComposerBar: View {
                 .clipShape(RoundedRectangle(cornerRadius: 18))
 
                 ComposerActionMenu(
-                    hasSession: true,
+                    hasSession: !isFeedback,
                     canGrantSecretAccess: currentSecretGrantable ?? false,
                     canRestorePreviousText: canRestorePreviousText(draftStore: draftStore),
-                    offersComputer: true,
+                    offersComputer: !isFeedback,
                     isOnTheCall: callIsInThisSession,
                     isCallLive: environment.connection?.computerCall.isLive ?? false,
                     onComputer: { ComputerCallEntry.open(environment) },
@@ -366,8 +384,9 @@ struct ComposerBar: View {
                     onUndoSend: { Task { await undoSend() } },
                     onSendNow: { Task { await sendNow() } },
                     onMoveToBackground: { Task { await moveToBackground() } },
-                    offersProcessActions: currentSession?.kind.map(sessionKindsPodResident.contains) != true,
-                    playbackOn: PlaybackController.shared.store.isOn(sessionID),
+                    offersProcessActions: !isFeedback
+                        && currentSession?.kind.map(sessionKindsPodResident.contains) != true,
+                    playbackOn: isFeedback ? nil : PlaybackController.shared.store.isOn(sessionID),
                     onTogglePlayback: {
                         PlaybackController.shared.setSessionPlayback(
                             sessionID, on: !PlaybackController.shared.store.isOn(sessionID))
@@ -420,13 +439,19 @@ struct ComposerBar: View {
                 try? await Task.sleep(for: .milliseconds(150))
             }
         }
-        .task(id: sessionID) { await environment.connection?.skills.load(.session(sessionID)) }
+        .task(id: sessionID) {
+            if !isFeedback { await environment.connection?.skills.load(.session(sessionID)) }
+        }
         .retriesFailedUploads(in: sessionID)
         #if DEBUG
-            .task(id: sessionID) { await PlaybackController.shared.applyFixtureLaunch(sessionId: sessionID) }
+            .task(id: sessionID) {
+                if !isFeedback { await PlaybackController.shared.applyFixtureLaunch(sessionId: sessionID) }
+            }
         #endif
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await environment.connection?.skills.load(.session(sessionID)) } }
+            if phase == .active, !isFeedback {
+                Task { await environment.connection?.skills.load(.session(sessionID)) }
+            }
         }
         // Leaving mid-drain must not leave the wait running unattended behind a screen nobody is
         // looking at — the same escape a tap or typing gives the user while they are still looking.
@@ -537,7 +562,7 @@ struct ComposerBar: View {
     // MARK: - Skill mentions
 
     private var skillNames: [String] {
-        environment.connection?.skills.names(for: .session(sessionID)) ?? []
+        isFeedback ? [] : environment.connection?.skills.names(for: .session(sessionID)) ?? []
     }
 
     /// A live take rewrites the text continuously and the call writes its turns into it: neither
@@ -672,7 +697,7 @@ struct ComposerBar: View {
                 if case .uploaded = attachment.uploadState { return false }
                 return true
             }
-            if !messageText.isEmpty { settings.saveSentMessage(messageText) }
+            if !messageText.isEmpty, !isFeedback { settings.saveSentMessage(messageText) }
 
             let inlineFiles = inlineAttachments.map { attachment in
                 OutboxInlineFile(
@@ -681,7 +706,9 @@ struct ComposerBar: View {
             let inlineFileData = Dictionary(
                 uniqueKeysWithValues: zip(inlineFiles.map(\.localId), inlineAttachments.map(\.data)))
             let entry = OutboxEntry(
-                clientMessageId: clientMessageId, target: .session(sessionId: sessionID), text: messageText,
+                clientMessageId: clientMessageId,
+                target: sendTarget,
+                text: messageText,
                 draftAttachmentIds: uploadedAttachmentIds, inlineFiles: inlineFiles,
                 supersededUploadIds: supersededUploadIds, clientMode: playbackClientMode, heldTake: held?.heldTake)
 

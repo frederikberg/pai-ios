@@ -734,7 +734,7 @@ public struct PaiApiClient: Sendable {
         body.append("\r\n".data(using: .utf8)!)
     }
 
-    private static func appendFormFile(_ body: inout Data, boundary: String, name: String, file: PaiFileUpload) {
+    static func appendFormFile(_ body: inout Data, boundary: String, name: String, file: PaiFileUpload) {
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         let filename = Self.escapeContentDispositionValue(file.filename)
         body.append(

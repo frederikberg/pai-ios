@@ -360,7 +360,15 @@ public final class OutboxStore {
     /// The sends composed before the session they will create exists — the new-session screen's
     /// own pending-bubble list, and the only place they are visible at all.
     public func newSessionEntries() -> [OutboxEntry] {
-        entries.filter { $0.target.sessionId == nil }
+        entries.filter { entry in
+            if case .newSession = entry.target { return true }
+            return false
+        }
+    }
+
+    /// The reports filed from one session that have not reached the server, failed ones included.
+    public func feedbackEntries(for sessionId: String) -> [OutboxEntry] {
+        entries.filter { $0.target.feedbackSessionId == sessionId }
     }
 
     /// Writes the entry to disk **before** returning — the composer clears itself only after this
@@ -442,6 +450,11 @@ public final class OutboxStore {
             return PaiFileUpload(filename: file.filename, mimeType: file.mimeType, data: data)
         }
 
+        if let feedbackSession = entry.target.feedbackSessionId {
+            await attemptFeedback(entry, in: feedbackSession, files: files)
+            return
+        }
+
         do {
             let response = try await api.postMessage(
                 sessionId: entry.target.sessionId, message: entry.text, clientMessageId: entry.clientMessageId,
@@ -488,6 +501,40 @@ public final class OutboxStore {
                 entries[current].lastError = Self.describe(error)
                 persist()
             }
+        }
+    }
+
+    /// A feedback report: one post to the feedback route, whose answer carries nothing to hand over,
+    /// so a landed report is simply retired. Retries under the same `clientMessageId` land on the
+    /// same row server-side.
+    private func attemptFeedback(_ entry: OutboxEntry, in sessionId: String, files: [PaiFileUpload]) async {
+        do {
+            guard let sender = api as? any FeedbackSending else { throw PaiError.decoding("no feedback route") }
+            _ = try await sender.postFeedback(
+                sessionId: sessionId, text: entry.text, clientMessageId: entry.clientMessageId, files: files)
+            guard let current = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+            entries[current].state = .sent
+            storage.removeInlineFiles(localIds: entry.inlineFiles.map(\.localId))
+            persist()
+            onSent?(entries[current])
+            discard(id: entry.id)
+        } catch {
+            guard let current = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+            entries[current].lastError = Self.describe(error)
+            guard Self.isRetryable(error) else {
+                entries[current].state = .failed
+                persist()
+                return
+            }
+            entries[current].state = .queued
+            entries[current].attempts += 1
+            persist()
+            let delay = min(Self.retryBaseSeconds * pow(2, Double(entries[current].attempts - 1)), Self.retryMaxSeconds)
+            let id = entry.id
+            let sleepTask = Task { [scheduler] in _ = try? await scheduler.sleep(seconds: delay) }
+            backoffTasks[id] = sleepTask
+            await sleepTask.value
+            backoffTasks[id] = nil
         }
     }
 
