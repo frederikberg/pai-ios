@@ -36,17 +36,22 @@ public enum ReportSandbox {
     /// is the window itself and the page's message arrives as a `message` event on it; this
     /// listener hands those of this protocol to the native handler, as JSON. The page's own
     /// `message` listener gets the host's `init` the same way, and sees its own outgoing messages
-    /// as events too, which carry a `type` it does not handle.
+    /// as events too, which carry a `type` it does not handle. Every type a page may post is
+    /// forwarded; the host's own `init` and `saved`, which arrive on the same window, are not.
     public static let bridgeScript = """
         window.addEventListener('message', function (event) {
           var data = event.data;
           if (event.source !== window || !data || data.protocol !== '\(ReportProtocol.name)') return;
-          if (data.type !== 'ready' && data.type !== 'answers' && data.type !== 'add-to-message') return;
+          if ([\(forwardedTypes)].indexOf(data.type) < 0) return;
           try {
             window.webkit.messageHandlers.\(messageHandlerName).postMessage(JSON.stringify(data));
           } catch (e) {}
         });
         """
+
+    /// The page's message types as the elements of a JavaScript array literal.
+    private static let forwardedTypes = ReportProtocol.PageMessageType.allCases
+        .map { "'\($0.rawValue)'" }.joined(separator: ", ")
 
     /// The script that delivers a host message to the page: an ordinary `message` event on its
     /// window, whose `source` is the window (its `parent`).
