@@ -55,7 +55,7 @@ struct TodoSettingsScreen: View {
 
 /// The sections, in the web's order.
 enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
-    case general, nudges, lists, tags, views
+    case general, nudges, lists, tags, views, help
 
     var id: String { rawValue }
 
@@ -66,6 +66,7 @@ enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lists: "Lists"
         case .tags: "Tags"
         case .views: "Views"
+        case .help: "Help"
         }
     }
 
@@ -76,6 +77,7 @@ enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lists: "Where todos live, and who shares them"
         case .tags: "Colours, quiet tags, merging and deleting"
         case .views: "New views, their names, order and favourites"
+        case .help: "Fields, asleep and awake, searching, subtasks, scopes, the desk"
         }
     }
 
@@ -86,6 +88,7 @@ enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lists: "list.bullet"
         case .tags: "number"
         case .views: "star"
+        case .help: "questionmark.circle"
         }
     }
 
@@ -96,6 +99,7 @@ enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lists: .blue
         case .tags: .violet
         case .views: .amber
+        case .help: .green
         }
     }
 
@@ -112,6 +116,7 @@ enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lists: TodoListsSettings()
         case .tags: TodoTagsSettings()
         case .views: TodoViewsSettings()
+        case .help: TodoHelpScreen()
         }
     }
 }

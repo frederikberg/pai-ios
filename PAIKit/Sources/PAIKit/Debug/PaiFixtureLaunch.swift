@@ -323,7 +323,7 @@
         }
 
         /// `-PaiFixtureTodosSettings <section>`: a Todos page opens Todos' settings, at the
-        /// section named (`general`, `nudges`, `lists`, `tags`, `views`), at the form for a new
+        /// section named (`general`, `nudges`, `lists`, `tags`, `views`, `help`), at the form for a new
         /// view (`view-new`), or the section list for `all`.
         public static func requestedTodosSettings(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
             value(for: todosSettingsFlag, in: arguments)
