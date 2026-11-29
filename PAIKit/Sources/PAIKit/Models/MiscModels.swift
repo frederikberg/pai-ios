@@ -260,16 +260,21 @@ public protocol PacedWindow {
     var pace: UsagePace? { get }
 }
 
-extension PacedWindow {
-    public var paceTone: UsagePaceTone {
-        switch pace?.level {
+extension UsagePaceLevel {
+    /// The colour a level is painted as.
+    public var tone: UsagePaceTone {
+        switch self {
         case .onPace: return .green
         case .slightlyOver: return .yellow
         case .over: return .orange
         case .farOver: return .red
-        case .unrecognized, .none: return .neutral
+        case .unrecognized: return .neutral
         }
     }
+}
+
+extension PacedWindow {
+    public var paceTone: UsagePaceTone { pace?.level.tone ?? .neutral }
 
     /// "4 points over a steady pace of 14%" for accessibility and tooltips; `nil` when unknown.
     public var paceDescription: String? {
@@ -325,6 +330,95 @@ public struct ScopedUsageWindow: Codable, Sendable, Equatable, PacedWindow {
     }
 }
 
+/// A window of the plan that is nearly full, as the server names it. A name this client does not
+/// know still counts as a warning.
+public enum GuestPlanAlert: Sendable, Hashable {
+    case fiveHour, sevenDay
+    case unrecognized(String)
+
+    /// The words that say which window is nearly full.
+    public var words: String {
+        switch self {
+        case .fiveHour: "its 5-hour window"
+        case .sevenDay: "its week"
+        case .unrecognized: "one of its limits"
+        }
+    }
+}
+
+extension GuestPlanAlert: Codable {
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        switch raw {
+        case "five_hour": self = .fiveHour
+        case "seven_day": self = .sevenDay
+        default: self = .unrecognized(raw)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .fiveHour: try container.encode("five_hour")
+        case .sevenDay: try container.encode("seven_day")
+        case let .unrecognized(raw): try container.encode(raw)
+        }
+    }
+}
+
+/// The part of the plan's week that every guest shares, and how much of it is used.
+public struct GuestShare: Codable, Sendable, Equatable {
+    /// Percent of the guests' common part used; can pass 100.
+    public let percent: Double
+    /// The same use as percent of the plan's whole week.
+    public let usedPercent: Double
+    /// The common part as percent of the plan's week.
+    public let limitPercent: Double
+    /// Where the use is heading by the reset; `nil` early in the week.
+    public let forecastPercent: Double?
+    public let level: UsagePaceLevel
+    public let resetsAt: String
+    public let source: String?
+
+    enum CodingKeys: String, CodingKey {
+        case percent, level, source
+        case usedPercent = "used_percent"
+        case limitPercent = "limit_percent"
+        case forecastPercent = "forecast_percent"
+        case resetsAt = "resets_at"
+    }
+
+    public init(
+        percent: Double, usedPercent: Double, limitPercent: Double, forecastPercent: Double?,
+        level: UsagePaceLevel, resetsAt: String, source: String? = nil
+    ) {
+        self.percent = percent
+        self.usedPercent = usedPercent
+        self.limitPercent = limitPercent
+        self.forecastPercent = forecastPercent
+        self.level = level
+        self.resetsAt = resetsAt
+        self.source = source
+    }
+}
+
+/// What a guest's usage answer adds: the guests' share (unknown when `share` is nil) and the
+/// windows of the plan itself that are nearly full.
+public struct GuestUsage: Codable, Sendable, Equatable {
+    public let share: GuestShare?
+    public let planAlert: [GuestPlanAlert]
+
+    enum CodingKeys: String, CodingKey {
+        case share
+        case planAlert = "plan_alert"
+    }
+
+    public init(share: GuestShare?, planAlert: [GuestPlanAlert]) {
+        self.share = share
+        self.planAlert = planAlert
+    }
+}
+
 /// Windows are absent when the agent has not reported recently.
 public struct Usage: Codable, Sendable, Equatable {
     public let fiveHour: UsageWindow?
@@ -332,8 +426,11 @@ public struct Usage: Codable, Sendable, Equatable {
     /// Missing from an agent too old to report per-model caps.
     public let sevenDayModels: [ScopedUsageWindow]?
     public let reportedAt: String?
+    /// Present only in a guest's answer.
+    public let guest: GuestUsage?
 
     enum CodingKeys: String, CodingKey {
+        case guest
         case fiveHour = "five_hour"
         case sevenDay = "seven_day"
         case sevenDayModels = "seven_day_models"
@@ -341,8 +438,10 @@ public struct Usage: Codable, Sendable, Equatable {
     }
 
     public init(
-        fiveHour: UsageWindow?, sevenDay: UsageWindow?, sevenDayModels: [ScopedUsageWindow]?, reportedAt: String?
+        fiveHour: UsageWindow?, sevenDay: UsageWindow?, sevenDayModels: [ScopedUsageWindow]?, reportedAt: String?,
+        guest: GuestUsage? = nil
     ) {
+        self.guest = guest
         self.fiveHour = fiveHour
         self.sevenDay = sevenDay
         self.sevenDayModels = sevenDayModels

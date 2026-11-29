@@ -15,7 +15,9 @@ struct PlanUsageBadge: View {
     let usage: Usage
 
     var body: some View {
-        if usage.fiveHour != nil || usage.sevenDay != nil {
+        if let guest = usage.guest {
+            GuestUsageBadge(display: GuestUsageDisplay(guest))
+        } else if usage.fiveHour != nil || usage.sevenDay != nil {
             HStack(spacing: 4) {
                 Image(systemName: "hourglass")
                     .foregroundStyle(PaiPalette.surface500)
@@ -63,5 +65,31 @@ struct PlanUsageBadge: View {
 
     private func color(_ window: UsageWindow?) -> Color {
         (window?.paceTone ?? .neutral).color
+    }
+}
+
+/// A guest's badge: the guests' share of the week as one number in the colour of its forecast, and
+/// a red triangle beside it when the plan itself is nearly full. Draws nothing when it has neither.
+struct GuestUsageBadge: View {
+    let display: GuestUsageDisplay
+
+    var body: some View {
+        if !display.isEmpty {
+            HStack(spacing: 4) {
+                Image(systemName: "hourglass")
+                    .foregroundStyle(PaiPalette.surface500)
+                if let percent = display.percentText {
+                    Text(percent).foregroundStyle(display.tone.color)
+                }
+                if display.showsPlanAlert {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(PaiPalette.red500)
+                }
+            }
+            .monospacedDigit()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(display.summary)
+            .accessibilityIdentifier("plan-usage-badge")
+        }
     }
 }

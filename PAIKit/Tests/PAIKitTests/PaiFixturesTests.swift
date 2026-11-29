@@ -64,6 +64,7 @@ final class PaiFixturesTests: XCTestCase {
 
         let objects: [String] = [
             PaiFixtures.me, PaiFixtures.healthOk, PaiFixtures.healthDegraded, PaiFixtures.usage,
+            PaiFixtures.usageGuest,
             PaiFixtures.usageEmpty, PaiFixtures.secretStatuses,
             PaiFixtures.claudeAuthHealthy, PaiFixtures.claudeAuthUnknown, PaiFixtures.claudeAuthSignedOut,
             PaiFixtures.claudeAuthLoginInProgress, PaiFixtures.recordingClean, PaiFixtures.recordingDegraded,

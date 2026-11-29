@@ -43,6 +43,62 @@ public enum UsageDisplay {
     }
 }
 
+/// What a guest's usage screens say, in the words of the web's: one number in the colour of its
+/// forecast, a warning sign when the plan itself is nearly full, and the panel's sentences.
+public struct GuestUsageDisplay: Equatable, Sendable {
+    public let guest: GuestUsage
+
+    public init(_ guest: GuestUsage) { self.guest = guest }
+
+    /// Neither a number nor a warning: the badge draws nothing.
+    public var isEmpty: Bool { guest.share == nil && guest.planAlert.isEmpty }
+
+    public var showsPlanAlert: Bool { !guest.planAlert.isEmpty }
+
+    public var percentText: String? { guest.share.map { "\(Int($0.percent.rounded()))%" } }
+
+    public var tone: UsagePaceTone { guest.share?.level.tone ?? .neutral }
+
+    private var warning: String { guest.planAlert.map(\.words).joined(separator: " and ") }
+
+    /// The badge's spoken form and tooltip.
+    public var summary: String {
+        var used = ""
+        if let share = guest.share {
+            used = "Guests have used \(Int(share.percent.rounded()))% of their shared part of the week"
+            if let forecast = share.forecastPercent {
+                used += ", heading for \(Int(forecast.rounded()))% by the reset"
+            }
+        }
+        guard showsPlanAlert else { return used }
+        return (used.isEmpty ? "" : used + ". ") + "The plan itself is nearly full: \(warning)"
+    }
+
+    public static let shareTitle = "Guests’ share of the week"
+    public static let unknownShare = "The guests’ share is unknown for now."
+    public static let underneathTitle = "The plan underneath"
+    public static let underneathNote = "Everyone who works on it shares these limits."
+    public static let alertHint =
+        "A warning sign appears beside the number when the plan itself is nearly full, whatever the guests’ share says."
+
+    public func explanation(of share: GuestShare) -> String {
+        "All guests together may use \(Int(share.limitPercent.rounded()))% of the plan’s week. This bar is how much of that is used, by every guest together, you included. Nothing stops when it is full; the bar turns red."
+    }
+
+    public func forecastLine(of share: GuestShare) -> String {
+        guard let forecast = share.forecastPercent else { return "Too early in the week to say where it is heading." }
+        return "At this pace the guests will have used about \(Int(forecast.rounded()))% of it by the reset."
+    }
+
+    /// What the colour means; the reset time is put after it by the screen.
+    public static let colourLegend =
+        "The number’s colour is that forecast: green is on track, yellow and orange are heading for the limit, red is over it."
+
+    public var alertNote: String {
+        "The plan itself is nearly full: \(warning). Even if the guests’ share has room left, work may slow down or stop for everybody until it resets."
+    }
+}
+
 /// The account's plan usage, app-wide: the Usage app, the session header's badge and the
 /// new-session screen's badge all read this one store. Swift port of `UsageApp.tsx`.
 @MainActor
@@ -53,6 +109,9 @@ public final class UsageStore {
     public private(set) var errorMessage: String?
 
     public var rows: [UsageRow] { usage.map(UsageDisplay.rows) ?? [] }
+
+    /// Set only while the signed-in person is a guest.
+    public var guestDisplay: GuestUsageDisplay? { usage?.guest.map(GuestUsageDisplay.init) }
 
     private let api: UsageApiClient
 
