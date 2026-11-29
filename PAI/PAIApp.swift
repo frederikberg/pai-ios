@@ -135,6 +135,36 @@ struct PAIApp: App {
                 return .encoding(report)
             }
 
+            // One step a person takes between apps (`AppSwitchBench.step`), answered with which
+            // app is open and the one before: the Apps list's marker without a screenshot.
+            router.register("POST", "/apps/step") { request in
+                let name = request.query["do"] ?? ""
+                return DispatchQueue.main.sync {
+                    MainActor.assumeIsolated {
+                        guard let state = AppSwitchBench.step(name) else {
+                            return .message("unknown step \(name)", status: 400)
+                        }
+                        return .encoding(state)
+                    }
+                }
+            }
+            router.register("GET", "/apps/state") { _ in
+                DispatchQueue.main.sync { MainActor.assumeIsolated { .encoding(AppSwitchBench.state()) } }
+            }
+
+            // How long a switch between two apps takes to draw, through the Apps list's own call.
+            router.register("POST", "/apps/switch-bench") { request in
+                let rounds = request.query["rounds"].flatMap(Int.init) ?? 10
+                let from = request.query["from"] ?? AppRegistry.sessionsID
+                let to = request.query["to"] ?? "todos"
+                guard let report = awaitOnMain({ await AppSwitchBench.run(rounds: rounds, from: from, to: to) }),
+                    let report
+                else {
+                    return .message("bench did not finish, or an app is not open to this person", status: 504)
+                }
+                return .encoding(report)
+            }
+
             // Does a whole ROW's laid-out height agree with what it draws? `/markdown/measure`
             // answers that for one markdown block; this answers it for the row around it, where
             // the register's chrome, the visual clamp and the trailer live. Empty when no

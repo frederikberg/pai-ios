@@ -5,7 +5,7 @@ import PAIKit
 @MainActor
 enum NewSessionLaunch {
     /// Records the launch choice where `CreateSessionView` already looks for one, arms hands-free
-    /// dictation or the camera if the caller asks for it, and replaces the path.
+    /// dictation or the camera if the caller asks for it, and opens the screen in the Sessions.
     ///
     /// The draft is written locally and pushed to the server without being waited on. A local
     /// write is what the screen about to appear actually reads, and holding the navigation for a
@@ -35,6 +35,6 @@ enum NewSessionLaunch {
         } else {
             CameraLaunchRequest.shared.cancel()
         }
-        environment.router.replace(with: [.createSession])
+        environment.router.enter([.createSession])
     }
 }

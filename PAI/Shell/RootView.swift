@@ -123,6 +123,12 @@ struct RootView: View {
                     else { return }
                     Task { await store.markSessionRead(held) }
                 }
+                // A second tap on the Apps button lands on the Apps list rising over it, so it is
+                // recognised here, from the window's touches, rather than by the button.
+                UserActivityRecognizer.onTouchDown = { [environment] (point: CGPoint) in
+                    let time: TimeInterval = ProcessInfo.processInfo.systemUptime
+                    if environment.appsButtonTaps.touchDown(at: point, time: time) { environment.openAppBefore() }
+                }
                 UserActivityRecognizer.installOnAllWindows()
             }
             // The URL half — a shortcut or widget that opens the app by URL rather than through
@@ -191,14 +197,14 @@ struct RootView: View {
                         NavigationStack(path: navigationPath) {
                             rootScreen
                                 .navigationDestination(for: Route.self) { route in
-                                    destination(for: route)
+                                    destination(for: route).benchAppearance(route)
                                 }
                         }
                     }
                     ToastOverlay(toasts: connection.toasts, clearsBottomBars: true)
                 }
                 .overlay(alignment: .top) {
-                    ArrivalBannerView(store: arrivals) { environment.router.surface(.notifications) }
+                    ArrivalBannerView(store: arrivals) { environment.router.surfaceInItsApp(.notifications) }
                 }
                 // The one page ground for every screen the stack pushes — none of them paint
                 // their own, so this is what stops each one falling through to pure black. See
@@ -393,7 +399,7 @@ struct RootView: View {
         case .session(let id, let messageID):
             // Explicit identity, keyed on the session id alone (never `messageID` — see
             // `Route.session`'s own doc comment on why that stays out of equality). Without this,
-            // `Router.replace(with:)` swapping a `.session(id: "A")` destination for a
+            // `Router.enter(_:)` swapping a `.session(id: "A")` destination for a
             // `.session(id: "B")` one at the same stack depth can leave `NavigationStack` treating
             // it as the same destination updated in place rather than a new one pushed — a
             // documented `NavigationStack` bug when a path is replaced wholesale with a
@@ -423,7 +429,7 @@ struct RootView: View {
         case .note(let id):
             // Same reasoning and the same fix as `.session` above — `Router.openNote(id:)` is the
             // one path that replaces a `.note(id:)` destination for a *different* note at the same
-            // stack depth (`replace(with: [.notes, .note(id: id)])`), reached from a deep link or a
+            // stack depth (`enter([.notes, .note(id: id)])`), reached from a deep link or a
             // home-screen shortcut. `MarkdownSourceTextView`'s own `updateUIView` is not a no-op —
             // unlike the transcript's, it genuinely detects and applies a changed `text` — so a
             // reused destination would still end up showing the right note body. What it would not
@@ -445,7 +451,7 @@ struct RootView: View {
             NoteContainersScreen()
         case .notePreview(let id, let heading):
             // Reached by an ordinary `push`, from `NoteBodyView` and from the fixture screenshot
-            // workflow — never through `replace(with:)`, so this never hits the *same-depth*
+            // workflow — never through `enter(_:)`, so this never hits the *same-depth*
             // reuse the two cases above guard against. Identity forced anyway, for the same
             // reason `.note` is: free, and it keeps every note-scoped destination consistent
             // rather than leaving one exception someone has to remember.
@@ -577,14 +583,14 @@ struct RootView: View {
         // A todo by its number: the page the link names, then the todo's own sheet over it.
         if case .todos(_, let number?) = link {
             OverlayDismissal.dismissAll {
-                environment.router.replace(with: link.routes)
+                environment.router.enter(link.routes)
                 Task { await openTodo(number: number, toasts: connection.toasts) }
             }
             return
         }
         // `.notification` is the one case `DeepLink.routes` cannot answer on its own — see its
         // doc comment. Resolving it needs a network round trip, so it gets its own path instead
-        // of the synchronous `replace(with: link.routes)` every other case uses.
+        // of the synchronous `enter(link.routes)` every other case uses.
         if case .notification(let id) = link {
             Task { await resolveAndOpenNotification(id: id, connection: connection) }
             return
@@ -602,11 +608,11 @@ struct RootView: View {
             }
         }
         guard link.dismissesOverlays else {
-            environment.router.replace(with: link.routes)
+            environment.router.enter(link.routes)
             return
         }
         // Routed only once the overlays are gone — see `OverlayDismissal`.
-        OverlayDismissal.dismissAll { environment.router.replace(with: link.routes) }
+        OverlayDismissal.dismissAll { environment.router.enter(link.routes) }
     }
 
     /// Opens the todo numbered `number`, read from the server when the phone does not hold it.
@@ -661,28 +667,28 @@ struct RootView: View {
     /// so Back there returns to the list rather than wherever the reader was before the push.
     private func resolveAndOpenNotification(id: String, connection: AppEnvironment.Connection) async {
         guard let notification = try? await connection.apiClient.getNotification(id: id) else {
-            environment.router.replace(with: [.notifications])
+            environment.router.enter([.notifications])
             return
         }
         await connection.notifications.markRead(id)
         switch notification.kind {
         case .alert:
-            environment.router.replace(with: [.notifications])
+            environment.router.enter([.notifications])
             connection.notifications.focus(id: notification.id)
         case .reminder:
             // The Scheduler underneath so Back has somewhere to go; a reminder deleted since leaves
             // the centre, where the row is the record.
             guard let reminderId = notification.reminderId else {
-                environment.router.replace(with: [.notifications])
+                environment.router.enter([.notifications])
                 return
             }
-            environment.router.replace(with: [.schedulerList, .reminder(id: reminderId)])
+            environment.router.enter([.schedulerList, .reminder(id: reminderId)])
         case .agent:
             guard let sessionId = notification.sessionId else {
                 // The session is gone — nowhere to land. The centre is the honest fallback: the
                 // notification is real and now marked read, there is simply no transcript left
                 // to show for it.
-                environment.router.replace(with: [.notifications])
+                environment.router.enter([.notifications])
                 return
             }
             // A transcript that stays mounted read its jump target once, at construction, so it
@@ -770,7 +776,7 @@ struct RootView: View {
     /// button, or a long-press jump to an ancestor — never for a programmatic push or replace,
     /// which mutate `Router.path` directly and reach this view through `get` on the next render.
     /// That is what makes `pathAfterLeavingSubagents` safe to apply unconditionally here: it must
-    /// correct exactly the interactive case and never a deliberate `Router.replace(with:)` such
+    /// correct exactly the interactive case and never a deliberate `Router.enter(_:)` such
     /// as a notification's cold open, which intentionally lands somewhere `Route.subagents` knows
     /// nothing about.
     ///
@@ -787,11 +793,9 @@ struct RootView: View {
             set: { (shown: [Route]) in
                 guard shown != shownPath else { return }
                 let asleep: Bool = environment.router.isAsleep
-                let old: [Route] = environment.router.path
                 let corrected: [Route] = Route.pathAfterLeavingSubagents(
-                    from: old, to: StackPath.path(from: shown, asleep: asleep))
-                environment.appPlaces.backedOut(from: old, to: corrected)
-                environment.router.replace(with: corrected)
+                    from: environment.router.path, to: StackPath.path(from: shown, asleep: asleep))
+                environment.router.back(to: corrected)
             }
         )
     }

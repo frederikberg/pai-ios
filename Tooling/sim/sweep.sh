@@ -22,7 +22,7 @@ new-session-landing notes-filtering notifications-filter scheduler-task-push set
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
 camera-import-result me-screens session-filters new-session-usage quick-actions apps settings-owner settings-guest sleep-mode
-reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions"
+reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions app-switch"
 
 mkdir -p artifacts
 udid="${SIM_UDID:?SIM_UDID is required}"
@@ -957,6 +957,44 @@ if want start-root; then
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot start-is-root -PaiFixtureRoute apps
   fact_assert start-is-root stackFirst start
+  xcrun simctl terminate "$udid" "$bundle" || true
+fi
+
+# Which app the Apps list marks after arriving from outside: Todos opened from the start screen,
+# the arrival banner tapped, a session opened from the notification centre, then the list, which
+# must mark the Sessions; then the double tap's second tap, back to Todos. Owner and guest. Then a
+# switch between the Sessions and Todos, timed through the Apps list's own call.
+app_switch_steps() {
+  local who=$1; shift
+  screenshot "app-switch-$who-start" -PaiFixtureRoute apps "$@"
+  for step in open:todos banner session apps; do
+    curl -sS --max-time 5 -X POST "http://127.0.0.1:8765/apps/step?do=$step" \
+      -o "artifacts/app-switch-$who-$step.json" || true
+  done
+  sleep 2
+  sim_screenshot "$udid" "artifacts/screen-app-switch-$who-marked.png" || true
+  fact_assert "app-switch-$who-marked" appsSheetHere sessions
+  curl -sS --max-time 5 -X POST "http://127.0.0.1:8765/apps/step?do=before" \
+    -o "artifacts/app-switch-$who-before.json" || true
+  python3 - "artifacts/app-switch-$who-before.json" <<'PY' || { echo "::error::app-switch-$who: the second tap did not land in Todos, see app-switch-$who-before.json"; fail=1; }
+import json, sys
+state = json.load(open(sys.argv[1]))
+print(state)
+sys.exit(0 if state["current"] == "todos" and state["appsShowing"] == "false" else 1)
+PY
+  sleep 2
+  sim_screenshot "$udid" "artifacts/screen-app-switch-$who-before.png" || true
+  xcrun simctl terminate "$udid" "$bundle" || true
+}
+
+if want app-switch; then
+  app_switch_steps owner
+  app_switch_steps guest -PaiFixtureRole guest
+  screenshot app-switch-bench
+  curl -sS --max-time 90 -X POST "http://127.0.0.1:8765/apps/switch-bench?rounds=10&from=sessions&to=todos" \
+    -o artifacts/app-switch-bench.json || true
+  cat artifacts/app-switch-bench.json || true
+  echo
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
