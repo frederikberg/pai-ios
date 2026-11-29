@@ -600,7 +600,7 @@ if want todos-screens; then
   todos_screen add-long "todosAddMode=line todosAddDimmed=1" -PaiFixtureRoute todos -PaiFixtureTodosAdd "$(printf 'Ask the landlord whether the bike cellar gets a second key %.0s' 1 2 3 4 5 6 7 8 9 10)"
   todos_screen sheet-nudges "todosSheet=T-9 todosPicker=nudge todosDefaultNudges=1" -PaiFixtureRoute todosList -PaiFixtureTodosOpen -PaiFixtureTodosWhen
   todos_screen sheet-when "todosSheet=T-9 todosPicker=when" -PaiFixtureRoute todosList -PaiFixtureTodosOpen -PaiFixtureTodosPicker when
-  todos_screen browse "todosBrowse=7,1,3" -PaiFixtureRoute todosBrowse
+  todos_screen browse "todosBrowse=6,1,3" -PaiFixtureRoute todosBrowse
   todos_screen sheet "todosSheet=T-9 todosDescriptionBlocks=3 todosSubtasks=4 todosFiles=2" -PaiFixtureRoute todosList -PaiFixtureTodosOpen
   todos_screen subtask-add "todosSheet=T-9 todosAddChips=2 todosAddHorizon=Next" -PaiFixtureRoute todosList -PaiFixtureTodosOpen -PaiFixtureTodosSubtask "Pack the charger p1 #travel"
   todos_screen switcher "todosSwitcherFirst=Groceries" -PaiFixtureRoute todos -PaiFixtureTodosSwitch Groc
@@ -609,7 +609,7 @@ if want todos-screens; then
   todos_screen settings-nudges "todosSettings=nudges todosSettingsNudges=2" -PaiFixtureRoute todos -PaiFixtureTodosSettings nudges
   todos_screen settings-lists "todosSettings=lists todosSettingsLists=3" -PaiFixtureRoute todos -PaiFixtureTodosSettings lists
   todos_screen settings-tags "todosSettings=tags todosSettingsTags=8" -PaiFixtureRoute todos -PaiFixtureTodosSettings tags
-  todos_screen settings-views "todosSettings=views todosSettingsViews=8" -PaiFixtureRoute todos -PaiFixtureTodosSettings views
+  todos_screen settings-views "todosSettings=views todosSettingsViews=7" -PaiFixtureRoute todos -PaiFixtureTodosSettings views
   todos_screen settings-view-new "todosSettingsView=new" -PaiFixtureRoute todos -PaiFixtureTodosSettings view-new
   todos_screen add-files "todosAddMode=line todosAddFiles=30" -PaiFixtureRoute todos -PaiFixtureTodosAdd "Send the scans" -PaiFixtureTodosFiles 30
   todos_screen sheet-move "todosSheet=T-9" -PaiFixtureRoute todosList -PaiFixtureTodosOpen -PaiFixtureTodosPicker parent -PaiFixtureTodosSearch plumber
