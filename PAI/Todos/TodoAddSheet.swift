@@ -419,8 +419,9 @@ struct TodoAddSheet: View {
             Text(issue).font(.footnote).foregroundStyle(PaiPalette.Semantic.textSecondary)
         }
         TodoFieldRail(
-            editing: editing, open: picker, onPick: openPicker, onPhoto: { pickingPhoto = true },
-            onFile: { pickingFile = true }
+            editing: editing, open: picker, onPick: pickFromRail, onPhoto: { pickingPhoto = true },
+            onFile: { pickingFile = true },
+            onTagPicker: mode == .line ? { openPicker(.tags) } : nil
         ) {
             if parent == nil {
                 TodoRailButton(systemImage: "sparkles", label: "Describe it in plain words instead", action: switchMode)
@@ -559,6 +560,22 @@ struct TodoAddSheet: View {
         titleFocused = false
         TodoKeyboard.dismiss()
         withAnimation(.easeOut(duration: 0.2)) { picker = next }
+    }
+
+    /// A rail icon: # types the tag marker into the line and leaves the keyboard up with the
+    /// cursor after it (a tag is typed as `#name`, read as the rest of the line is); the other
+    /// fields open their picker.
+    private func pickFromRail(_ next: TodoPicker) {
+        guard next == .tags, mode == .line else {
+            openPicker(next)
+            return
+        }
+        pickerStep = nil
+        let text = draft.text
+        let needsSpace = text.last.map { !$0.isWhitespace } ?? false
+        draft.text = text + (needsSpace ? " #" : "#")
+        withAnimation(.easeOut(duration: 0.2)) { picker = nil }
+        titleFocused = true
     }
 
     private func lowerKeyboard() {
