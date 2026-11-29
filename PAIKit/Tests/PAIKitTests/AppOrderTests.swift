@@ -50,38 +50,223 @@ final class AppOrderTests: XCTestCase {
         try XCTUnwrap(AppRegistry.all.first { $0.id == id })
     }
 
+    private func router(at path: [Route] = [], asleep: Bool = false) -> Router {
+        let router = Router(gate: .ready)
+        router.sleepMode = SleepModeStore.fixed(asleep: asleep)
+        if !path.isEmpty { router.enter(path) }
+        return router
+    }
+
     func testAnAppOpensWhereItWasLeftAndTheSessionsReturnToTheOpenSession() throws {
-        let places = AppPlaces()
         let inSession: [Route] = [.session(id: "s1"), .terminal(sessionID: "s1")]
+        let router = router(at: inSession)
 
-        let notes = places.path(switchingTo: try app("notes"), from: inSession, asleep: false)
-        XCTAssertEqual(notes, [.apps, .notes], "an app sits on the start screen, so Back leads there")
+        router.open(try app("notes"))
+        XCTAssertEqual(router.path, [.apps, .notes], "an app sits on the start screen, so Back leads there")
 
-        let inNote = notes + [.note(id: "n1")]
-        let todos = places.path(
-            switchingTo: try app("todos"), start: .todosPage(.view("today")), from: inNote, asleep: false)
-        XCTAssertEqual(todos, [.apps, .todosPage(.view("today"))])
+        router.push(.note(id: "n1"))
+        router.open(try app("todos"), start: .todosPage(.view("today")))
+        XCTAssertEqual(router.path, [.apps, .todosPage(.view("today"))])
 
-        XCTAssertEqual(
-            places.path(switchingTo: try app("notes"), from: todos, asleep: false), [.apps, .notes, .note(id: "n1")])
-        XCTAssertEqual(
-            places.path(switchingTo: try app("sessions"), from: [.apps, .notes, .note(id: "n1")], asleep: false),
-            inSession)
+        router.open(try app("notes"))
+        XCTAssertEqual(router.path, [.apps, .notes, .note(id: "n1")])
+        router.open(try app("sessions"))
+        XCTAssertEqual(router.path, inSession)
     }
 
     func testPickingTheAppOneIsInChangesNothing() throws {
         let path: [Route] = [.apps, .notes, .note(id: "n1")]
-        XCTAssertEqual(AppPlaces().path(switchingTo: try app("notes"), from: path, asleep: false), path)
+        let router = router(at: path)
+        router.open(try app("notes"))
+        XCTAssertEqual(router.path, path)
     }
 
     func testWhileAsleepNothingIsPutBackThatSleepModePutsAway() throws {
-        let places = AppPlaces()
         // A report was opened from a todo, and a session from the report.
-        let left: [Route] = [.apps, .todos, .report(id: "r1"), .session(id: "s1")]
-        _ = places.path(switchingTo: try app("weather"), from: left, asleep: false)
-        let back = places.path(switchingTo: try app("todos"), from: [.weather], asleep: true)
-        XCTAssertEqual(back, [.todos], "the sleep screen is the root, and the agents' screens stay away")
-        XCTAssertFalse(back.contains(where: \.isSessionSurface))
+        let router = router(at: [.apps, .todos, .report(id: "r1"), .session(id: "s1")])
+        router.open(try app("weather"))
+        router.sleepMode = SleepModeStore.fixed(asleep: true)
+        router.open(try app("todos"))
+        XCTAssertEqual(router.path, [.todos], "the sleep screen is the root, and the agents' screens stay away")
+    }
+
+    // MARK: Which app is open, by every way in
+
+    /// The reported case: Todos open, the arrival banner tapped, the notification centre opens and
+    /// a session from it. Every step is in the Sessions, and Todos keeps its page.
+    func testTheArrivalBannerAndTheSessionOpenedFromItAreInTheSessions() throws {
+        let router = router()
+        router.open(try app("todos"), start: .todosPage(.view("today")))
+        XCTAssertEqual(router.currentAppID, "todos")
+
+        router.surfaceInItsApp(.notifications)
+        XCTAssertEqual(router.path, [.notifications])
+        XCTAssertEqual(router.currentAppID, AppRegistry.sessionsID, "the banner opens the centre in the Sessions")
+        router.push(.session(id: "s1"))
+        XCTAssertEqual(router.currentAppID, AppRegistry.sessionsID, "a row of the centre opens its session")
+
+        router.open(try app("todos"))
+        XCTAssertEqual(router.path, [.apps, .todosPage(.view("today"))], "Todos is where it was left")
+        router.open(try app("sessions"))
+        XCTAssertEqual(router.path, [.notifications, .session(id: "s1")], "and so are the Sessions")
+    }
+
+    /// Tapped while a session is on screen, the banner opens the centre over it, so Back returns
+    /// to the session.
+    func testTheArrivalBannerInTheSessionsOpensTheCentreOverWhatIsOnScreen() {
+        let router = router(at: [.session(id: "s1")])
+        router.places.isShowingApps = true
+        router.surfaceInItsApp(.notifications)
+        XCTAssertEqual(router.path, [.session(id: "s1"), .notifications])
+        XCTAssertFalse(router.places.isShowingApps)
+        router.surfaceInItsApp(.notifications)
+        XCTAssertEqual(router.path, [.session(id: "s1"), .notifications], "never a second centre")
+    }
+
+    /// A link, a tapped notification and a launcher tile arrive from outside the app on screen:
+    /// the app they open is the one marked, and the app left keeps its screens.
+    func testEveryArrivalFromOutsideMarksTheAppItOpens() throws {
+        let arrivals: [([Route], String)] = [
+            ([.notifications], AppRegistry.sessionsID),
+            ([.session(id: "s")], AppRegistry.sessionsID),
+            ([.createSession], AppRegistry.sessionsID),
+            ([.notes, .note(id: "n")], "notes"),
+            ([.notes], "notes"),
+            ([.schedulerList, .reminder(id: "r")], "scheduler"),
+            ([.todos, .todosSearch], "todos"),
+            ([.todosPage(.list("l"))], "todos"),
+            ([.quickActions], "quick-actions"),
+            ([.alarm], "alarm"),
+            ([.weather], "weather"),
+            ([.reports, .report(id: "r")], "reports"),
+            ([.browserList, .browser(name: "b")], "browser"),
+        ]
+        for (routes, appID) in arrivals {
+            let router = router()
+            router.open(try app("canteen"))
+            router.places.isShowingApps = true
+            router.enter(routes)
+            XCTAssertEqual(router.currentAppID, appID, "\(routes)")
+            XCTAssertFalse(router.places.isShowingApps, "an arrival closes the Apps list: \(routes)")
+            router.open(try app("canteen"))
+            XCTAssertEqual(router.path, [.apps, .canteen], "\(routes)")
+        }
+        // Every deep link lands in the app of its first screen.
+        for link: DeepLink in [
+            .session(id: "s"), .note(id: "n"), .notesList, .createSession, .quickActions, .notification(id: "n"),
+            .browser(name: nil), .reports(id: "r"), .alarm(id: nil), .weather, .todos(page: nil, todo: nil),
+        ] {
+            let router = router(at: [.apps, .canteen])
+            router.enter(link.routes)
+            XCTAssertEqual(router.currentAppID, link.routes.first?.appID ?? AppRegistry.sessionsID, "\(link)")
+        }
+    }
+
+    /// A tapped push for a session brings the mounted transcript back when the Sessions hold it or
+    /// it is on screen; from inside another app it opens the session in the Sessions.
+    func testATappedNotificationOpensItsSessionInTheSessions() {
+        let inTodos: [Route] = [.apps, .todos, .report(id: "r"), .session(id: "s"), .terminal(sessionID: "s")]
+        let router = router(at: inTodos)
+        XCTAssertFalse(router.openSession(id: "s", messageID: 4), "built anew, with the jump target")
+        XCTAssertEqual(router.path, [.session(id: "s")])
+        XCTAssertEqual(router.currentAppID, AppRegistry.sessionsID)
+
+        let reading = self.router(at: [.apps, .todos, .session(id: "s")])
+        XCTAssertTrue(reading.openSession(id: "s", messageID: 4), "the transcript on screen stays")
+        XCTAssertEqual(reading.path, [.apps, .todos, .session(id: "s")])
+    }
+
+    /// Back, the Start screen row and launch: the start screen is no app, and the app last open is
+    /// still known.
+    func testBackAndTheStartScreenLeaveNoAppOpen() throws {
+        let router = router()
+        router.push(.apps)
+        XCTAssertNil(router.currentAppID, "launch lands on the start screen")
+        XCTAssertNil(router.places.lastAppID, "and no app was open yet")
+
+        router.open(try app("weather"))
+        router.push(.settings)
+        router.back(to: [.apps, .weather])
+        XCTAssertEqual(router.currentAppID, "weather", "a Back inside an app")
+        router.back(to: [.apps])
+        XCTAssertNil(router.currentAppID)
+        XCTAssertEqual(router.places.lastAppID, "weather")
+        router.open(try app("weather"))
+        XCTAssertEqual(router.path, [.apps, .weather], "backed out, an app opens on its first screen")
+
+        router.push(.settings)
+        router.openStart()
+        XCTAssertNil(router.currentAppID)
+        router.open(try app("weather"))
+        XCTAssertEqual(router.path, [.apps, .weather, .settings], "the Start screen row keeps the app's screens")
+    }
+
+    /// While asleep the empty path is the sleep screen, not the session list.
+    func testTheSleepScreenIsNoApp() throws {
+        let router = router(at: [.apps, .todos, .session(id: "s")])
+        router.sleepMode = SleepModeStore.fixed(asleep: true)
+        router.sleepBegan()
+        XCTAssertEqual(router.path, [])
+        XCTAssertNil(router.currentAppID)
+        router.open(try app("todos"))
+        XCTAssertEqual(router.path, [.todos], "Todos comes back without the agents' screens")
+        XCTAssertEqual(router.currentAppID, "todos")
+    }
+
+    // MARK: The app before
+
+    func testTheAppBeforeIsTheOneLeftAndTwoAppsTakeTurns() throws {
+        let router = router()
+        let apps = AppRegistry.all
+        XCTAssertNil(router.places.appBefore(current: router.currentAppID, in: apps), "nothing was open before")
+
+        router.open(try app("todos"))
+        XCTAssertNil(router.places.appBefore(current: router.currentAppID, in: apps), "the first app has none before")
+        router.open(try app("notes"))
+        XCTAssertEqual(router.places.appBefore(current: router.currentAppID, in: apps)?.id, "todos")
+
+        router.open(try XCTUnwrap(router.places.appBefore(current: router.currentAppID, in: apps)))
+        XCTAssertEqual(router.currentAppID, "todos")
+        XCTAssertEqual(router.places.appBefore(current: router.currentAppID, in: apps)?.id, "notes")
+
+        // An arrival from outside counts like a pick: the banner from Todos, then back to Todos.
+        router.enter([.notifications])
+        XCTAssertEqual(router.places.appBefore(current: router.currentAppID, in: apps)?.id, "todos")
+        // From the start screen it is the app last open.
+        router.openStart()
+        XCTAssertEqual(router.places.appBefore(current: router.currentAppID, in: apps)?.id, AppRegistry.sessionsID)
+        // Opening the app last open again from the start screen leaves the one before as it was.
+        router.open(try app(AppRegistry.sessionsID))
+        XCTAssertEqual(router.places.appBefore(current: router.currentAppID, in: apps)?.id, "todos")
+    }
+
+    /// The app before must be one this person can open now: a guest's apps, or the night's.
+    func testTheAppBeforeIsOnlyOneThatCanBeOpenedNow() throws {
+        let router = router()
+        router.open(try app("reports"))
+        router.open(try app("weather"))
+        let night = AppRegistry.arranged(for: Capabilities(role: .owner), order: [], asleep: true).all
+        XCTAssertNil(router.places.appBefore(current: router.currentAppID, in: night), "Reports is put away at night")
+        XCTAssertEqual(router.places.appBefore(current: router.currentAppID, in: AppRegistry.all)?.id, "reports")
+    }
+
+    func testASecondTapIsCloseInTimeAndPlaceAndASingleTapWaitsForNothing() {
+        var taps = AppsButtonTaps()
+        let button = CGPoint(x: 360, y: 60)
+        XCTAssertFalse(taps.touchDown(at: button, time: 10))
+        taps.buttonTapped(time: 10.08)
+        XCTAssertTrue(taps.touchDown(at: CGPoint(x: 366, y: 64), time: 10.3), "the second tap")
+        XCTAssertFalse(taps.touchDown(at: button, time: 10.4), "a third is no second")
+
+        taps.buttonTapped(time: 20)
+        XCTAssertFalse(taps.touchDown(at: button, time: 20.5), "too late")
+        taps.buttonTapped(time: 30)
+        XCTAssertFalse(taps.touchDown(at: CGPoint(x: 200, y: 500), time: 30.1), "a row of the list, not the button")
+        XCTAssertFalse(taps.touchDown(at: button, time: 30.2), "the wait ended with that touch")
+
+        var fresh = AppsButtonTaps()
+        fresh.buttonTapped(time: 1)
+        XCTAssertFalse(fresh.touchDown(at: button, time: 1.1), "no touch went down on the button before")
     }
 
     /// The stack's root is the start screen: the session list and what is opened from it sit on
@@ -114,33 +299,40 @@ final class AppOrderTests: XCTestCase {
     /// Back out of the sessions onto the start screen, and their tile opens the list, not the
     /// session an earlier switch had kept.
     func testAnAppBackedOutOfOpensOnItsFirstScreen() throws {
-        let places = AppPlaces()
         let inSession: [Route] = [.session(id: "s")]
-        let weather = places.path(switchingTo: try app("weather"), from: inSession, asleep: false)
-        let back = places.path(switchingTo: try app(AppRegistry.sessionsID), from: weather, asleep: false)
-        XCTAssertEqual(back, inSession)
+        let router = router(at: inSession)
+        router.open(try app("weather"))
+        router.open(try app(AppRegistry.sessionsID))
+        XCTAssertEqual(router.path, inSession)
 
-        places.backedOut(from: [], to: [.apps])
-        XCTAssertEqual(places.path(switchingTo: try app(AppRegistry.sessionsID), from: [.apps], asleep: false), [])
+        router.back(to: [])
+        router.back(to: [.apps])
+        router.open(try app(AppRegistry.sessionsID))
+        XCTAssertEqual(router.path, [])
         // Asked for from inside a session, the start screen leaves the sessions where they were.
-        XCTAssertEqual(places.pathToStart(from: inSession), [.apps])
-        XCTAssertEqual(
-            places.path(switchingTo: try app(AppRegistry.sessionsID), from: [.apps], asleep: false), inSession)
-        // A Back inside an app forgets nothing.
-        places.backedOut(from: [.apps, .weather, .settings], to: [.apps, .weather])
-        XCTAssertEqual(
-            places.path(switchingTo: try app("weather"), from: [.apps], asleep: false), [.apps, .weather])
+        router.push(.session(id: "s"))
+        router.openStart()
+        XCTAssertEqual(router.path, [.apps])
+        router.open(try app(AppRegistry.sessionsID))
+        XCTAssertEqual(router.path, inSession)
     }
 
     func testTheAppOfAPathIsTheAppOfItsFirstScreen() {
-        XCTAssertEqual(AppRegistry.appID(of: []), AppRegistry.sessionsID)
-        XCTAssertNil(AppRegistry.appID(of: [.apps]))
-        XCTAssertEqual(AppRegistry.appID(of: [.apps, .todos, .session(id: "s")]), "todos")
-        XCTAssertEqual(AppRegistry.appID(of: [.session(id: "s"), .report(id: "r")]), AppRegistry.sessionsID)
+        XCTAssertEqual(AppRegistry.appID(of: [], asleep: false), AppRegistry.sessionsID)
+        XCTAssertNil(AppRegistry.appID(of: [], asleep: true), "the sleep screen")
+        XCTAssertNil(AppRegistry.appID(of: [.apps], asleep: false))
+        XCTAssertNil(AppRegistry.appID(of: [.apps, .settings], asleep: false), "Settings from the start screen")
+        XCTAssertEqual(AppRegistry.appID(of: [.apps, .todos, .session(id: "s")], asleep: false), "todos")
+        XCTAssertEqual(
+            AppRegistry.appID(of: [.session(id: "s"), .report(id: "r")], asleep: false), AppRegistry.sessionsID)
+        // Drawn over the session list, the screens of no app are in the Sessions.
+        XCTAssertEqual(AppRegistry.appID(of: [.notifications], asleep: false), AppRegistry.sessionsID)
+        XCTAssertEqual(AppRegistry.appID(of: [.settings], asleep: false), AppRegistry.sessionsID)
+        XCTAssertNil(AppRegistry.appID(of: [.settings], asleep: true), "Settings from the sleep screen")
         // Every app's own first screen is recognised as that app, or the Apps list could never
         // say where the person is.
         for entry in AppRegistry.all {
-            XCTAssertEqual(AppRegistry.appID(of: entry.route.map { [$0] } ?? []), entry.id, entry.id)
+            XCTAssertEqual(AppRegistry.appID(of: entry.route.map { [$0] } ?? [], asleep: false), entry.id, entry.id)
         }
     }
 }

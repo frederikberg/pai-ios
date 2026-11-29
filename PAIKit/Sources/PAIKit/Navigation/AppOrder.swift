@@ -51,29 +51,54 @@ public enum AppOrder {
     }
 }
 
-/// Where the person was in each app, for as long as the app runs, and whether the Apps list is
-/// open. Switching to an app puts back the screens it was left on; an app not visited yet opens
-/// on its first screen.
+/// Which app the person is in and was in before, where they were in each, and whether the Apps
+/// list is open. Held by the ``Router`` and told of every change of its path, so whatever moved
+/// the person (a pick in the Apps list, a link, a notification, Back) keeps the screens of the app
+/// left for its next visit and remembers it as the app before. Kept for the process only.
 @Observable
 public final class AppPlaces {
     /// Whether the Apps list is on show. One flag for every top bar's Apps button.
     public var isShowingApps = false
 
+    /// The app the person was in most recently: the one open now, or the one left for the start
+    /// screen or a screen of no app.
+    public private(set) var lastAppID: String?
+    /// The app the person was in before ``lastAppID``.
+    public private(set) var previousAppID: String?
+
     @ObservationIgnored private var stacks: [String: [Route]] = [:]
 
     public init() {}
 
+    /// The router's path went from `old` to `new`. When that changes the app, the app left keeps
+    /// its screens for its next visit, and an app entered other than the last one makes that one
+    /// the app before.
+    func pathChanged(from old: [Route], to new: [Route], asleep: Bool) {
+        let left = AppRegistry.appID(of: old, asleep: asleep)
+        let entered = AppRegistry.appID(of: new, asleep: asleep)
+        guard left != entered else { return }
+        if let left { stacks[left] = Self.kept(old) }
+        guard let entered, entered != lastAppID else { return }
+        previousAppID = lastAppID
+        lastAppID = entered
+    }
+
+    /// The app a second tap on the Apps button goes to, among the ones the person can open now:
+    /// the app before the open one, or from the start screen or a screen of no app the app last
+    /// open. `nil` when there is none.
+    public func appBefore(current: String?, in apps: [AppEntry]) -> AppEntry? {
+        guard let id = current == lastAppID ? previousAppID : lastAppID else { return nil }
+        return apps.first { $0.id == id }
+    }
+
     /// The path once the person picked `entry` while on `path`.
     ///
-    /// The screens of the app being left are kept for its next visit. Every app but the sessions
-    /// sits on the start screen, so Back from its first screen leads there; the sessions' path
-    /// starts empty, which is the session list. `start` is where the app opens when it has no screens
-    /// kept, for an app that remembers a place of its own. While asleep nothing is put back that
-    /// sleep mode puts away, and the root is the sleep screen.
-    public func path(switchingTo entry: AppEntry, start: Route? = nil, from path: [Route], asleep: Bool) -> [Route] {
-        let current = AppRegistry.appID(of: path)
-        if current == entry.id { return path }
-        if let current { stacks[current] = Self.kept(path) }
+    /// Every app but the sessions sits on the start screen, so Back from its first screen leads
+    /// there; the sessions' path starts empty, which is the session list. `start` is where the app
+    /// opens when it has no screens kept, for an app that remembers a place of its own. While
+    /// asleep nothing is put back that sleep mode puts away, and the root is the sleep screen.
+    func path(switchingTo entry: AppEntry, start: Route?, from path: [Route], asleep: Bool) -> [Route] {
+        if AppRegistry.appID(of: path, asleep: asleep) == entry.id { return path }
         var stack = stacks[entry.id] ?? []
         if asleep { stack = Array(stack.prefix { !$0.isSessionSurface }) }
         if entry.id == AppRegistry.sessionsID { return stack }
@@ -84,19 +109,12 @@ public final class AppPlaces {
         return asleep ? stack : [.apps] + stack
     }
 
-    /// The path once the person asked for the start screen while on `path`: the app being left
-    /// keeps its screens for its next visit, like on a switch to another app.
-    public func pathToStart(from path: [Route]) -> [Route] {
-        if let current = AppRegistry.appID(of: path) { stacks[current] = Self.kept(path) }
-        return [.apps]
-    }
-
     /// Back out of an app onto the start screen: the app was left on its first screen, so its next
     /// opening starts there and none of the screens kept from an earlier switch come back.
-    public func backedOut(from path: [Route], to newPath: [Route]) {
-        guard !newPath.isEmpty, newPath.allSatisfy({ $0 == .apps }), let left = AppRegistry.appID(of: path) else {
-            return
-        }
+    func backedOut(from path: [Route], to newPath: [Route], asleep: Bool) {
+        guard !newPath.isEmpty, newPath.allSatisfy({ $0 == .apps }),
+            let left = AppRegistry.appID(of: path, asleep: asleep)
+        else { return }
         stacks[left] = nil
     }
 

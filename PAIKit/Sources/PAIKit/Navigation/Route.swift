@@ -465,14 +465,29 @@ extension [Route] {
     }
 }
 
-/// The navigation path, and the gate in front of it.
+/// The navigation path, the app it is in, and the gate in front of it.
 ///
 /// Kept as a value-holding observable rather than free functions on the view so that "where is
 /// the user" is a question with one answer, and so a deep link and a tap take the same path.
+///
+/// Which app is open is read from the path (the app of its first screen), so every change of the
+/// path is told to ``places`` and nothing else keeps a second record of it. Screens are pushed
+/// from inside the open app; an arrival from outside it (a link, a notification, a banner, a
+/// launcher tile) goes through ``enter(_:)``, an app picked through ``open(_:start:)``, and a Back
+/// the stack made through ``back(to:)``, so the app the person lands in is the one marked open.
 @Observable
 public final class Router {
-    public private(set) var path: [Route] = []
+    public private(set) var path: [Route] = [] {
+        didSet { places.pathChanged(from: oldValue, to: path, asleep: isAsleep) }
+    }
     public var gate: AppGate
+
+    /// Which app was open before, where each app was left, and whether the Apps list is open.
+    public let places = AppPlaces()
+
+    /// The app the person is in, or `nil` on the start screen, the sleep screen and a screen of
+    /// no app.
+    public var currentAppID: String? { AppRegistry.appID(of: path, asleep: isAsleep) }
 
     /// Where sleep time is decided. While it says asleep, a route that is a session surface is
     /// never added to the path: asking for one leaves the app on the root screen, which sleep mode
@@ -588,10 +603,47 @@ public final class Router {
         path.removeSubrange(path.index(after: index)...)
     }
 
-    /// Replace the whole path, for a deep link or a restored session.
-    public func replace(with routes: [Route]) {
+    /// Replace the whole path. Internal: from the app, a whole new path is an arrival
+    /// (``enter(_:)``), an app switch (``open(_:start:)``) or a Back (``back(to:)``).
+    func replace(with routes: [Route]) {
         guard admits(routes) else { return }
         path = routes
+    }
+
+    /// Arrive at `routes` from outside the open app's screens: a link, a tapped notification, the
+    /// arrival banner, a launcher tile. The path becomes `routes`, so the app of their first screen
+    /// is the one open, the app left keeps its screens, and the Apps list closes.
+    public func enter(_ routes: [Route]) {
+        places.isShowingApps = false
+        replace(with: routes)
+    }
+
+    /// Bring up the one screen `route` from outside the open app's screens (the arrival banner's
+    /// notification centre): over what is on screen when the open app is the route's own, so Back
+    /// returns there, otherwise as the first screen of its app, like ``enter(_:)``.
+    public func surfaceInItsApp(_ route: Route) {
+        guard AppRegistry.appID(of: [route], asleep: isAsleep) == currentAppID else { return enter([route]) }
+        places.isShowingApps = false
+        surface(route)
+    }
+
+    /// Go to an app, on the screens it was left on; `start` is where it opens when none are kept.
+    /// Picking the app already open changes nothing.
+    public func open(_ entry: AppEntry, start: Route? = nil) {
+        replace(with: places.path(switchingTo: entry, start: start, from: path, asleep: isAsleep))
+    }
+
+    /// The start screen, the app left keeping its screens.
+    public func openStart() {
+        replace(with: [.apps])
+    }
+
+    /// The path after a Back the navigation stack made (the back button, the swipe, a long-press
+    /// jump). A Back onto the start screen forgets the screens kept for the app left.
+    public func back(to newPath: [Route]) {
+        let old = path
+        replace(with: newPath)
+        places.backedOut(from: old, to: newPath, asleep: isAsleep)
     }
 
     /// The session whose transcript is on screen, if one is.
@@ -640,15 +692,16 @@ public final class Router {
     /// left open. The note index sits underneath so Back has somewhere to go, which is what
     /// arriving from the app itself would have produced.
     public func openNote(id: String) {
-        replace(with: [.notes, .note(id: id)])
+        enter([.notes, .note(id: id)])
     }
 
     /// Open a session from outside the navigation stack — a tapped notification — and answer
     /// whether its transcript was already mounted and so must be sent `messageID` through
     /// `TranscriptJumpRequests` rather than being built with it.
     ///
-    /// A session already somewhere on the path is brought back to the top by popping what sits
-    /// above it — its terminal, a subagent's transcript — rather than by a replace. `Route.==`
+    /// The session lands in the Sessions app. One already on the Sessions' path, or the one on
+    /// screen in whatever app, is brought back to the top by popping what sits above it — its
+    /// terminal, a subagent's transcript — rather than by a replace. `Route.==`
     /// ignores `messageID`, so replacing the path with an equal `.session` route keeps the mounted
     /// transcript, which read its jump target once at construction and would never see this one;
     /// and a replace judged only against the topmost session left a transcript buried under
@@ -657,11 +710,14 @@ public final class Router {
     @discardableResult
     public func openSession(id: String, messageID: Int?) -> Bool {
         guard admits([.session(id: id)]) else { return false }
-        if let index = path.lastIndex(of: .session(id: id)) {
+        if currentAppID == AppRegistry.sessionsID || path.last == .session(id: id),
+            let index = path.lastIndex(of: .session(id: id))
+        {
+            places.isShowingApps = false
             path.removeSubrange(path.index(after: index)...)
             return true
         }
-        replace(with: [.session(id: id, messageID: messageID)])
+        enter([.session(id: id, messageID: messageID)])
         return false
     }
 

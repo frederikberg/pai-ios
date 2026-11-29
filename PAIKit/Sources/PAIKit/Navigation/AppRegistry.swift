@@ -95,10 +95,13 @@ public enum AppRegistry {
         AppOrder.arrange(order, visible(for: capabilities, asleep: asleep, in: entries))
     }
 
-    /// The app the person is in on `path`: the app of its first screen above the start screen.
-    /// The empty path is the sessions; the start screen alone, or a screen of no app, is `nil`.
-    public static func appID(of path: [Route]) -> String? {
-        guard let first = path.first(where: { $0 != .apps }) else { return path.isEmpty ? sessionsID : nil }
-        return first.appID
+    /// The app the person is in on `path`, as the stack draws it (``StackPath``): above the start
+    /// screen, the app of its first screen; without it, a screen of no app sits on the session
+    /// list, and the empty path is the session list. While asleep the sleep screen is the root
+    /// and no app. The start screen alone, or a screen of no app above it, is `nil`.
+    public static func appID(of path: [Route], asleep: Bool) -> String? {
+        if path.first == .apps { return path.first { $0 != .apps }?.appID }
+        if let app = path.first?.appID { return app }
+        return asleep ? nil : sessionsID
     }
 }

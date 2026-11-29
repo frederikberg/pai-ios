@@ -267,14 +267,15 @@ struct QuickActionsScreen: View {
         case .selfReport:
             writingEntry = true
         case .me:
-            environment.router.push(.me)
+            guard let entry = AppRegistry.all.first(where: { $0.route == .me }) else { return }
+            environment.open(entry)
         case .computer:
             ComputerCallEntry.open(environment)
         case .mailverdict:
             MailVerdictAssistantEntry.open(environment: environment, drafts: drafts)
         case .findNote:
             NotesFilterFocus.shared.arm()
-            environment.router.replace(with: [.notes])
+            environment.router.enter([.notes])
         case .newNote:
             Task { await createNote() }
         case .todos: TodosEntry.open(environment)
@@ -283,9 +284,10 @@ struct QuickActionsScreen: View {
         case .todosSwitcher: TodosEntry.openSwitcher(environment)
         case .todosDesk: TodosEntry.openDesk(environment)
         case .pauseNotifications: Task { await togglePushPause() }
+        // The app itself, as the Apps list opens it: where it was left, Back leading to the start.
         case .notes, .alarm, .weather, .canteen, .scheduler, .decisions, .usage, .cameraImport:
-            guard let route = action.appEntry?.route else { return }
-            environment.router.push(route)
+            guard let entry = action.appEntry else { return }
+            environment.open(entry)
         case .home, .ultrafast, .homeCall, .ultrafastCall, .ultrafastCamera, .fastSession, .fastCall:
             guard let type = action.sessionType else { return }
             NewSessionLaunch.start(
@@ -547,6 +549,6 @@ struct QuickActionsScreen: View {
             return
         }
         NoteCreationFocus.shared.markCreated(id: created.id)
-        environment.router.replace(with: [.notes, .note(id: created.id)])
+        environment.router.enter([.notes, .note(id: created.id)])
     }
 }

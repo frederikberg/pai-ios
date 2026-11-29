@@ -27,8 +27,13 @@ final class AppEnvironment {
     /// The Quick Actions arrangement. Belongs to the phone like sleep mode, and needs no sign-in.
     let quickActions: QuickActionsStore
 
-    /// Where the person was in each app, and whether the Apps list is open.
-    let appPlaces = AppPlaces()
+    /// Which app was open before, where the person was in each, and whether the Apps list is
+    /// open: the router's, so a new sign-in starts with none.
+    var appPlaces: AppPlaces { router.places }
+
+    /// The first tap on the Apps button, waiting for a second. Not observed: every touch in the
+    /// window writes it.
+    @ObservationIgnored var appsButtonTaps = AppsButtonTaps()
 
     /// Todos: the cached todos, lists and desk, and the queue of changes not yet sent. Belongs to
     /// the phone rather than the connection, so a todo captured while signed out, or while an
@@ -490,7 +495,7 @@ final class AppEnvironment {
         todos.connect(client)
         notesStore.onSyncNotice = { [weak self, weak toasts] notice in
             let show = notice.noteId.map { id in
-                ToastMessage.Action(label: "Show") { [weak self] in self?.router.push(.note(id: id)) }
+                ToastMessage.Action(label: "Show") { [weak self] in self?.router.openNote(id: id) }
             }
             var kind = ToastMessage.Kind.info
             if case .renameRefused = notice { kind = .error }
@@ -526,7 +531,7 @@ final class AppEnvironment {
             try await client.grantSecretAccess(
                 sessionId: sessionId, passphrase: passphrase, ttlSeconds: ttlSeconds, scope: scope)
         }
-        secretGrants.openSession = { [weak self] id in self?.router.push(.session(id: id)) }
+        secretGrants.openSession = { [weak self] id in _ = self?.router.openSession(id: id, messageID: nil) }
         connection = Connection(
             requestFactory: factory,
             apiClient: client,

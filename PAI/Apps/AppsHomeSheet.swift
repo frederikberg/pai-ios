@@ -27,8 +27,7 @@ struct AppsHomeSheet: View {
                 if !environment.router.isAsleep {
                     Section {
                         Button {
-                            environment.router.replace(
-                                with: environment.appPlaces.pathToStart(from: environment.router.path))
+                            environment.router.openStart()
                             dismiss()
                         } label: {
                             Label("Start screen", systemImage: "square.grid.2x2")
@@ -47,8 +46,17 @@ struct AppsHomeSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        // A double tap on the Apps button closes the list while it is still rising, and a
+        // dismissal asked for during a presentation can be dropped: once it has risen, a list
+        // nobody wants on show any more closes itself.
+        .task {
+            guard (try? await Task.sleep(for: .milliseconds(600))) != nil, !environment.appPlaces.isShowingApps
+            else { return }
+            dismiss()
+        }
         .accessibilityIdentifier("apps-sheet")
         .fixtureFact("appsSheetPinned", apps.pinned.map(\.id).joined(separator: ","))
+        .fixtureFact("appsSheetHere", environment.currentAppID ?? "")
     }
 
     private func button(_ entry: AppEntry) -> some View {

@@ -18,29 +18,43 @@ extension AppEnvironment {
     }
 
     /// The app the person is in, or `nil` on the start screen and on a screen of no app.
-    var currentAppID: String? { AppRegistry.appID(of: router.path) }
+    var currentAppID: String? { router.currentAppID }
 
     /// Goes to an app, on the screens it was left on. Todos opens on the page it was on last when
     /// it has no screens kept.
     func open(_ entry: AppEntry) {
-        let start = entry.route == .todos ? TodosEntry.route(self) : nil
-        router.replace(
-            with: appPlaces.path(switchingTo: entry, start: start, from: router.path, asleep: router.isAsleep))
+        router.open(entry, start: entry.route == .todos ? TodosEntry.route(self) : nil)
+    }
+
+    /// Goes to the app the person was in before this one, and closes the Apps list. With none
+    /// that they can open now, the list stays.
+    func openAppBefore() {
+        guard let entry = appPlaces.appBefore(current: currentAppID, in: arrangedApps.all) else { return }
+        open(entry)
+        appPlaces.isShowingApps = false
     }
 }
 
-/// The top bar's way to every other app: it opens the Apps list. The same button on every app's
-/// first screen, on the session list and in a session.
+/// The top bar's way to every other app: a tap opens the Apps list, a double tap goes to the app
+/// the person was in before. The same button on every app's first screen, on the session list and
+/// in a session.
+///
+/// The list opens on the first tap without waiting to see whether a second follows; the second
+/// lands on the rising list and is recognised from the window's touches (`AppsButtonTaps`,
+/// `RootView`), so a single tap costs no delay.
 struct AppsButton: View {
     @Environment(AppEnvironment.self) private var environment
 
     var body: some View {
         Button {
+            environment.appsButtonTaps.buttonTapped(time: ProcessInfo.processInfo.systemUptime)
             environment.appPlaces.isShowingApps = true
         } label: {
             Image(systemName: "square.grid.2x2")
         }
         .accessibilityLabel("Apps")
+        // The double tap's way for VoiceOver, whose own double tap is the activation.
+        .accessibilityAction(named: "App before") { environment.openAppBefore() }
         .accessibilityIdentifier("open-apps")
     }
 }

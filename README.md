@@ -88,7 +88,7 @@ Where you are comes from one iPhone you choose: Settings, Location, "Use this iP
 
 The apps have one order, the person's `app_order` setting, shared with the web: a list of apps with a line in it. It is arranged in Settings, Appearance, App order, by dragging an app above or below the line. Three places draw from it:
 
-- **The Apps list**, opened by the grid button in the top bar of every app's first screen, of the session list and of a session: the apps above the line first, the rest under More. Picking an app returns to the screens it was left on; picking Sessions returns to the session that was open.
+- **The Apps list**, opened by the grid button in the top bar of every app's first screen, of the session list and of a session: the apps above the line first, the rest under More. Picking an app returns to the screens it was left on; picking Sessions returns to the session that was open. A double tap on the button goes straight to the app open before, so two apps can be swapped with it. A link, a tapped notification, the arrival banner or a Quick Actions tile opens its screen in the app it belongs to, so the list always marks the app on screen, and the app left keeps its screens.
 - **The start screen**, the app's first screen and where it lands when it is opened with nothing else asked for (no link, no notification, no shortcut): the same apps as tiles. Every app sits on it, the sessions included, so Back from an app's first screen, the session list among them, leads there. A session's own top bar holds the Apps button and one actions button, whose sheet lists Search this session and Terminal with renaming, pinning and the rest.
 - **Sleep mode's screen**: the same tiles without the apps sleep mode puts away.
 
