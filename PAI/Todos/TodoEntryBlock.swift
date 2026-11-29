@@ -212,6 +212,9 @@ struct TodoFieldRail<Trailing: View>: View {
     /// Nil where files cannot be added.
     var onPhoto: (() -> Void)?
     var onFile: (() -> Void)?
+    /// Set where a tap on # types a tag marker instead of opening the tag picker: the picker is
+    /// then offered from the icon's long-press menu.
+    var onTagPicker: (() -> Void)?
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
@@ -244,6 +247,11 @@ struct TodoFieldRail<Trailing: View>: View {
         .disabled(!editing.canEdit && picker != .more)
         .accessibilityLabel(picker.title)
         .accessibilityAddTraits(open == picker ? .isSelected : [])
+        .contextMenu {
+            if picker == .tags, let onTagPicker {
+                Button("Choose from your tags", systemImage: "number", action: onTagPicker)
+            }
+        }
     }
 
     private func face(_ systemImage: String, active: Bool, set: Bool) -> some View {
