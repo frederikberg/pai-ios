@@ -55,6 +55,8 @@ public final class MailVerdictAssistantSignIn {
             guard sessionType == CreateSessionStore.mailverdictSessionTypeId else { return nil }
         case .session(let sessionId):
             guard kindOf(sessionId) == .mailverdict else { return nil }
+        case .feedback:
+            return nil
         }
         return currentToken()
     }
