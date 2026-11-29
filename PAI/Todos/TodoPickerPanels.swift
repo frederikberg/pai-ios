@@ -20,17 +20,7 @@ struct TodoPickerPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                if step != nil {
-                    Button {
-                        step = nil
-                    } label: {
-                        Image(systemName: "chevron.left").font(.footnote.weight(.semibold))
-                    }
-                    .accessibilityLabel("Back to \(picker.title)")
-                }
-                Text(heading.uppercased())
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+                headingLabel
                 Spacer()
                 Button("Done", action: onDone).font(.subheadline.weight(.semibold))
             }
@@ -44,6 +34,29 @@ struct TodoPickerPanel: View {
         }
         .task { if step == nil { step = startsAt } }
         .fixtureFact("todosPicker", step?.rawValue ?? picker.rawValue)
+    }
+
+    /// The heading; inside a step the arrow and the word together lead back to the choices.
+    @ViewBuilder private var headingLabel: some View {
+        let title = Text(heading.uppercased())
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(PaiPalette.Semantic.textMuted)
+        if step != nil {
+            Button {
+                step = nil
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left").font(.footnote.weight(.semibold))
+                    title
+                }
+                .frame(minHeight: 40)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back to \(picker.title)")
+        } else {
+            title
+        }
     }
 
     private var heading: String {

@@ -64,7 +64,7 @@ public struct TodoOp: Codable, Equatable, Sendable {
     }
 
     /// The same op without the keys whose value says nothing: null, an empty list, or a `desk`
-    /// of false. The parser's `create_op` names every field; sent like that, a null `inbox`
+    /// of false. The parser's `create_op` names every field; sent like that, a null value
     /// would still be read as "not given", but the op in the log should hold what was meant.
     /// The CLI's capture sends the parser's op the same way.
     public func withoutEmptyFields() -> TodoOp {

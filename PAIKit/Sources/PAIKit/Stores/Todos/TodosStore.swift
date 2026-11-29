@@ -138,8 +138,8 @@ public final class TodosStore {
     static let serverErrorAttempts = 5
     /// The cache is written this long after the last change to it, not on every answer.
     static let cacheWriteDelaySeconds: TimeInterval = 1
-    /// Every open todo, asleep and quiet ones too: `is:any` speaks about the status, the
-    /// awake and the quiet-tag axes, so the query's implicit defaults stay out; `is:open` then
+    /// Every open todo, asleep and quiet ones too: `is:any` speaks about the status and
+    /// the quiet-tag axes, so the query's implicit defaults stay out; `is:open` then
     /// narrows the status.
     static let openTodosQuery = "is:open is:any"
 
@@ -451,6 +451,22 @@ public final class TodosStore {
         }
         return TodosCaptureOutcome(
             changeId: changeId, settlement: settlement, title: title, signedOut: signedOut, saved: saved)
+    }
+
+    /// The name of the view a todo just added from `page` is missing from, for the toast that
+    /// says so: only a view the person made, whose query they may not have in mind (a built-in
+    /// says by its name what it holds), asked of the server, which alone reads a query. Nil when
+    /// the todo is in the view or the question cannot be asked, so the toast never claims what
+    /// nobody checked.
+    public func viewLeaving(todoId: String, addedOn page: String?) async -> String? {
+        guard let backend, let page, case .view(let viewId)? = TodoPage(key: page),
+            let view = me?.views.first(where: { $0.id == viewId }), view.builtin == nil,
+            ["list", "checklist", "today"].contains(view.layout), let number = todos[todoId]?.number
+        else { return nil }
+        let request = TodosQueryRequest(
+            q: "(\(view.query)) number:\(number)", group: "none", tree: "flat", limit: 1, activeScope: true)
+        guard let answer = try? await backend.todosQuery(request) else { return nil }
+        return answer.total == 0 ? view.name : nil
     }
 
     /// Tick an open todo, or reopen a closed one.
@@ -1113,6 +1129,17 @@ public final class TodosStore {
             principal: me?.principal, displayName: me?.displayName)
         var next = base
         for (id, row) in TodosOverlay.overlayTodos(base: base, changes: queue, context: context) { next[id] = row }
+        // A row loses its nudge mark when every nudge the todo was read with is gone: removed, or
+        // counting from a day or deadline the todo no longer has.
+        let ops = queue.flatMap(\.ops)
+        for (id, detail) in details where !detail.nudges.isEmpty {
+            guard var row = next[id], row.hasNudge else { continue }
+            let kept = TodoFieldOps.nudgesKept(TodoWords.overlayNudges(detail.nudges, ops: ops, todoId: id), for: row)
+            if kept.isEmpty {
+                row.hasNudge = false
+                next[id] = row
+            }
+        }
         todos = next
         deskItems = TodosOverlay.applyDeskOps(serverDesk, changes: settling.map(\.change) + queue, todos: next)
     }
@@ -1237,7 +1264,9 @@ public final class TodosStore {
 
     /// The caller's nudges on a todo, with queued sets and removes drawn over them.
     public func nudges(of todoId: String) -> [TodoNudge] {
-        TodoWords.overlayNudges(details[todoId]?.nudges ?? [], ops: queue.flatMap(\.ops), todoId: todoId)
+        TodoFieldOps.nudgesKept(
+            TodoWords.overlayNudges(details[todoId]?.nudges ?? [], ops: queue.flatMap(\.ops), todoId: todoId),
+            for: todos[todoId])
     }
 
     /// Days behind asked for first (today is the last of them), how many more each further look

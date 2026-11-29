@@ -1,5 +1,23 @@
 {
   "palette": {
+    "red": {
+      "swatch": [
+        "#dc2626",
+        "#ef4444"
+      ],
+      "ink": [
+        "#b91c1c",
+        "#f87171"
+      ],
+      "chip": [
+        "#fee2e2",
+        "#450a0a99"
+      ],
+      "chipText": [
+        "#991b1b",
+        "#fca5a5"
+      ]
+    },
     "rose": {
       "swatch": [
         "#f43f5e",
@@ -54,6 +72,24 @@
         "#fcd34d"
       ]
     },
+    "yellow": {
+      "swatch": [
+        "#eab308",
+        "#facc15"
+      ],
+      "ink": [
+        "#a16207",
+        "#facc15"
+      ],
+      "chip": [
+        "#fef9c3",
+        "#42200699"
+      ],
+      "chipText": [
+        "#713f12",
+        "#fde047"
+      ]
+    },
     "lime": {
       "swatch": [
         "#84cc16",
@@ -70,6 +106,24 @@
       "chipText": [
         "#365314",
         "#bef264"
+      ]
+    },
+    "green": {
+      "swatch": [
+        "#22c55e",
+        "#4ade80"
+      ],
+      "ink": [
+        "#16a34a",
+        "#4ade80"
+      ],
+      "chip": [
+        "#dcfce7",
+        "#052e1699"
+      ],
+      "chipText": [
+        "#166534",
+        "#86efac"
       ]
     },
     "emerald": {
@@ -106,6 +160,24 @@
       "chipText": [
         "#115e59",
         "#5eead4"
+      ]
+    },
+    "cyan": {
+      "swatch": [
+        "#06b6d4",
+        "#22d3ee"
+      ],
+      "ink": [
+        "#0891b2",
+        "#22d3ee"
+      ],
+      "chip": [
+        "#cffafe",
+        "#08334499"
+      ],
+      "chipText": [
+        "#155e75",
+        "#67e8f9"
       ]
     },
     "sky": {
@@ -180,6 +252,24 @@
         "#c4b5fd"
       ]
     },
+    "purple": {
+      "swatch": [
+        "#9333ea",
+        "#b873f8"
+      ],
+      "ink": [
+        "#7e22ce",
+        "#c084fc"
+      ],
+      "chip": [
+        "#f3e8ff",
+        "#3b076499"
+      ],
+      "chipText": [
+        "#6b21a8",
+        "#d8b4fe"
+      ]
+    },
     "fuchsia": {
       "swatch": [
         "#d946ef",
@@ -196,6 +286,24 @@
       "chipText": [
         "#86198f",
         "#f0abfc"
+      ]
+    },
+    "brown": {
+      "swatch": [
+        "#a16b4a",
+        "#c08a68"
+      ],
+      "ink": [
+        "#8a5a3c",
+        "#c9966f"
+      ],
+      "chip": [
+        "#f3e8e0",
+        "#3a241799"
+      ],
+      "chipText": [
+        "#5e3b25",
+        "#e0c3ab"
       ]
     },
     "slate": {
@@ -218,17 +326,23 @@
     }
   },
   "keys": [
+    "red",
     "rose",
     "orange",
     "amber",
+    "yellow",
     "lime",
+    "green",
     "emerald",
     "teal",
+    "cyan",
     "sky",
     "blue",
     "indigo",
     "violet",
+    "purple",
     "fuchsia",
+    "brown",
     "slate"
   ],
   "icons": [
@@ -436,6 +550,10 @@
     },
     {
       "value": "purple",
+      "color": "purple"
+    },
+    {
+      "value": "chartreuse",
       "color": null
     }
   ],
@@ -575,19 +693,6 @@
       "identity": {
         "icon": "clock",
         "color": "slate"
-      }
-    },
-    {
-      "view": {
-        "name": "Inbox",
-        "icon": null,
-        "builtin": "inbox",
-        "query": "is:inbox",
-        "display": {}
-      },
-      "identity": {
-        "icon": "inbox",
-        "color": "blue"
       }
     },
     {

@@ -430,6 +430,10 @@ final class AppEnvironment {
                 }
             }
         #endif
+        #if DEBUG
+            // A draft typed in one section's launch is not another's starting point.
+            if PaiFixtureLaunch.isEnabled() { DraftStore.forgetLocalDrafts(in: defaults) }
+        #endif
         let draftStore = DraftStore(
             api: client, diagnosticsLog: AppVoiceDiagnosticsLog.shared, localPersistence: defaults)
         let outboxRoot =

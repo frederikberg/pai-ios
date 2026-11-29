@@ -48,7 +48,14 @@ final class TodosLookTests: XCTestCase {
             let input: PaiJSONValue
             let op: PaiJSONValue
         }
+        struct Hue: Decodable {
+            let swatch: [String]
+            let ink: [String]
+            let chip: [String]
+            let chipText: [String]
+        }
         let keys: [String]
+        let palette: [String: Hue]
         let icons: [String]
         let derived: [Derived]
         let stored: [Stored]
@@ -80,6 +87,13 @@ final class TodosLookTests: XCTestCase {
     func testThePaletteAndTheSymbolsAreTheWebsKeys() throws {
         let vectors = try vectors()
         XCTAssertEqual(TodoColor.allCases.map(\.rawValue), vectors.keys)
+        for color in TodoColor.allCases {
+            let hue = color.hue
+            let web = try XCTUnwrap(vectors.palette[color.rawValue], color.rawValue)
+            XCTAssertEqual(
+                [hue.swatch, hue.ink, hue.chip, hue.chipText].flatMap { [$0.light, $0.dark] },
+                [web.swatch, web.ink, web.chip, web.chipText].flatMap { $0 }, color.rawValue)
+        }
         XCTAssertEqual(Set(TodoIcon.allCases.map(\.rawValue)), Set(vectors.icons))
     }
 

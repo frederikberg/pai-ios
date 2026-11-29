@@ -157,6 +157,8 @@ struct SessionListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        // The floating search pill is translucent: room under the last row lets it scroll clear.
+        .contentMargins(.bottom, 64, for: .scrollContent)
         .refreshable {
             // Server-filtered results (a machine chip or a query) go stale by design while
             // active — nothing pushes into them, and this pull only ever refreshes the synced

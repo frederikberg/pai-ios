@@ -85,6 +85,8 @@ public struct TodoAddDraft: Codable, Equatable, Sendable {
     public var someday: Bool?
     /// The repeat as the JSON the wire carries.
     public var repeatRule: [String: PaiJSONValue]?
+    /// "No repeat" was chosen: a repeat the line typed or the view would give stays off this todo.
+    public var noRepeat = false
     public var deadline: TodoDeadline?
     public var noDeadline = false
     public var horizon: TodoHorizon?
@@ -98,10 +100,43 @@ public struct TodoAddDraft: Codable, Equatable, Sendable {
 
     public var isEmpty: Bool { self == TodoAddDraft() }
 
+    /// A repeat chosen, or taken off: "no repeat" is a choice that outranks what the line typed.
+    public mutating func setRepeat(_ rule: [String: PaiJSONValue]?) {
+        repeatRule = rule
+        noRepeat = rule == nil
+    }
+
+    /// The day chosen, or taken off. Without a day nothing repeats and no nudge counts from it, so
+    /// choosing "No date" also takes those off this todo; a day chosen again leaves them off.
+    public mutating func setWhen(_ chosen: TodoWhen?) {
+        when = chosen
+        noDay = chosen == nil
+        guard chosen == nil else {
+            someday = nil
+            return
+        }
+        setRepeat(nil)
+        nudges.removeAll { Self.basis(of: $0) == "when" }
+    }
+
+    /// The deadline chosen, or taken off, with the nudges that counted from it.
+    public mutating func setDeadline(_ chosen: TodoDeadline?) {
+        deadline = chosen
+        noDeadline = chosen == nil
+        if chosen == nil { nudges.removeAll { Self.basis(of: $0) == "deadline" } }
+    }
+
+    /// What a nudge spec counts from: `when` or `deadline`; nil for one at a fixed moment.
+    static func basis(of spec: PaiJSONValue) -> String? {
+        guard case .object(let fields) = spec, case .object(let before) = fields["before"] else { return nil }
+        return before["basis"]?.stringValue
+    }
+
     enum CodingKeys: String, CodingKey {
         case when, someday, deadline, horizon, list, tags, nudges, desk
         case noDay = "no_day"
         case noDeadline = "no_deadline"
+        case noRepeat = "no_repeat"
         case repeatRule = "repeat"
     }
 
@@ -111,6 +146,7 @@ public struct TodoAddDraft: Codable, Equatable, Sendable {
         noDay = try container.decodeIfPresent(Bool.self, forKey: .noDay) ?? false
         someday = try container.decodeIfPresent(Bool.self, forKey: .someday)
         repeatRule = try container.decodeIfPresent([String: PaiJSONValue].self, forKey: .repeatRule)
+        noRepeat = try container.decodeIfPresent(Bool.self, forKey: .noRepeat) ?? false
         deadline = try container.decodeIfPresent(TodoDeadline.self, forKey: .deadline)
         noDeadline = try container.decodeIfPresent(Bool.self, forKey: .noDeadline) ?? false
         horizon = try container.decodeIfPresent(TodoHorizon.self, forKey: .horizon)
@@ -159,7 +195,11 @@ extension TodoCreate {
             out = out.setting("when", .null)
         }
         if draft.when == nil, let someday = draft.someday { out = out.setting("someday", .bool(someday)) }
-        if let rule = draft.repeatRule { out = out.setting("repeat", .object(rule)) }
+        if let rule = draft.repeatRule {
+            out = out.setting("repeat", .object(rule))
+        } else if draft.noRepeat {
+            out = out.setting("repeat", .null)
+        }
         if let deadline = draft.deadline {
             out = out.setting(
                 "deadline",
@@ -179,11 +219,13 @@ extension TodoCreate {
             }
             out = out.setting("tags", .array(tags.map(PaiJSONValue.string)))
         }
-        if !draft.nudges.isEmpty {
-            var nudges: [PaiJSONValue] = []
-            if case .array(let typed) = out.fields["nudges"] { nudges = typed }
-            out = out.setting("nudges", .array(nudges + draft.nudges))
-        }
+        var nudges: [PaiJSONValue] = []
+        if case .array(let typed) = out.fields["nudges"] { nudges = typed }
+        nudges += draft.nudges
+        // What counts from a day or a deadline that was taken off goes with it.
+        if draft.noDay && draft.when == nil { nudges.removeAll { TodoAddDraft.basis(of: $0) == "when" } }
+        if draft.noDeadline && draft.deadline == nil { nudges.removeAll { TodoAddDraft.basis(of: $0) == "deadline" } }
+        if !nudges.isEmpty || out.fields["nudges"] != nil { out = out.setting("nudges", .array(nudges)) }
         if let desk = draft.desk { out = out.setting("desk", .bool(desk)) }
         return out
     }
@@ -263,12 +305,22 @@ extension TodoAddChip {
         let picked = Self.picked(draft, today: today, listName: listName)
         // "No date" is a choice about the day, so it stands in for the day's chip.
         var replaced = Set(picked.map(\.kind).filter { $0 != "tag" && $0 != "nudge" })
+        if draft.noRepeat { replaced.insert("repeat") }
         if replaced.contains("clear") { replaced.insert("when") }
         if replaced.contains("when") { replaced.insert("clear") }
         let gone = TodoCreate.cleared(dismissed, answer: answer)
         let defaults = Self.defaults(place.defaults, dismissed: gone, typed: answer, listName: listName)
             .filter { !replaced.contains($0.kind) }
-        let typed = Self.read(answer, today: today).filter { !replaced.contains($0.kind) }
+        let leftWithDay = Set(
+            (answer?.fields.nudges ?? []).compactMap { spec -> String? in
+                let basis = TodoAddDraft.basis(of: spec)
+                let gone = (basis == "when" && draft.noDay) || (basis == "deadline" && draft.noDeadline)
+                guard gone, case .object(let fields) = spec else { return nil }
+                return fields["id"]?.stringValue.map { "nudge:\($0)" }
+            })
+        let typed = Self.read(answer, today: today).filter {
+            !replaced.contains($0.kind) && !leftWithDay.contains($0.key)
+        }
         return defaults + typed + picked
     }
 

@@ -148,15 +148,6 @@ struct TodoPageScreen: View {
                 }
                 .accessibilityLabel("Search")
             }
-            // Go anywhere in Todos by typing its name.
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    switching = true
-                } label: {
-                    Image(systemName: "text.magnifyingglass")
-                }
-                .accessibilityLabel("Go to a view, list or tag")
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     environment.router.push(.todosBrowse)
@@ -677,6 +668,7 @@ struct TodoBrowseScreen: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var showTags = false
     @State private var showsSettings = false
+    @State private var switching = false
 
     private var browse: TodoBrowse {
         TodoBrowse.make(me: environment.todos.me, viewCounts: environment.todos.viewCounts)
@@ -695,20 +687,52 @@ struct TodoBrowseScreen: View {
                     section("Tags", browse.tags)
                 }
             }
-            Section {
-                Button {
-                    showsSettings = true
-                } label: {
-                    Label("Settings", systemImage: "gearshape")
-                }
-            }
         }
+        // The switcher on top and Settings below stay put while the views, lists and tags scroll.
+        .safeAreaInset(edge: .top, spacing: 0) { pinned(switcherRow) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { pinned(settingsRow) }
+        .sheet(isPresented: $switching) { TodoSwitcherSheet(onPick: go, initialQuery: "") }
         .navigationDestination(isPresented: $showsSettings) { TodoSettingsScreen() }
         .navigationTitle("Views and lists")
         .navigationBarTitleDisplayMode(.inline)
         // Again after every change, made here or elsewhere, so no count is left behind.
         .task(id: environment.todos.readTick) { await environment.todos.refreshViewCounts() }
         .fixtureFact("todosBrowse", "\(browse.favourites.count),\(browse.moreViews.count),\(browse.lists.count)")
+    }
+
+    private var switcherRow: some View {
+        Button {
+            switching = true
+        } label: {
+            Label("Go to a view, list or tag", systemImage: "text.magnifyingglass")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var settingsRow: some View {
+        Button {
+            showsSettings = true
+        } label: {
+            Label("Settings", systemImage: "gearshape")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func pinned(_ row: some View) -> some View {
+        row
+            .font(.body)
+            .padding(.horizontal, 20)
+            .frame(minHeight: 48)
+            .background(.bar)
+    }
+
+    /// A pick in the switcher: its page, or Todos' settings.
+    private func go(_ page: TodoPage?) {
+        if let page { environment.router.push(.todosPage(page)) } else { showsSettings = true }
     }
 
     private func section(_ title: String, _ entries: [TodoBrowse.Entry]) -> some View {

@@ -25,6 +25,7 @@ struct PlaybackSheet: View {
                     scrubber(current: current)
                     transport(current: current, replies: replies)
                     options(store: store, session: shownSession)
+                    if store.isOn(shownSession) { turnOff(session: shownSession) }
                     repliesList(replies: replies, current: current, heard: store.heard)
                 }
                 .padding(16)
@@ -139,6 +140,22 @@ struct PlaybackSheet: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.3)
         .accessibilityLabel(label)
+    }
+
+    /// Ends playback mode for the session, as the plus menu's switch does, and closes the player.
+    private func turnOff(session: String) -> some View {
+        Button(role: .destructive) {
+            controller.setSessionPlayback(session, on: false)
+            dismiss()
+        } label: {
+            Label("Turn off playback", systemImage: "speaker.slash")
+                .font(PaiTypography.body.font)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(PaiPalette.Semantic.errorText)
+        .accessibilityIdentifier("playback-turn-off")
     }
 
     private func options(store: PlaybackStore, session: String) -> some View {

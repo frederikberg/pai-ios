@@ -386,7 +386,7 @@ struct TodoAddSheet: View {
     @ViewBuilder private var lineBlock: some View {
         TodoTitleField(
             text: $draft.text, placeholder: parent == nil ? "What needs doing?" : "Subtask", dimmed: overflow,
-            marks: marks, isFocused: titleFocused, showsTagKey: true,
+            marks: marks, isFocused: titleFocused,
             onFocusChange: { focused in
                 if titleFocused != focused { titleFocused = focused }
                 if focused, picker != nil { withAnimation(.easeOut(duration: 0.2)) { picker = nil } }
@@ -574,20 +574,13 @@ struct TodoAddSheet: View {
     private var editing: TodoFieldEditing {
         TodoFieldEditing(
             values: values, today: today, isNew: true, canMove: parent == nil,
-            setWhen: { when in
-                picks.when = when
-                picks.noDay = when == nil
-                if when != nil { picks.someday = nil }
-            },
+            setWhen: { when in picks.setWhen(when) },
             setSomeday: { on in
                 picks.someday = on
                 if on { picks.when = nil }
             },
-            setRepeat: { picks.repeatRule = $0 },
-            setDeadline: { deadline in
-                picks.deadline = deadline
-                picks.noDeadline = deadline == nil
-            },
+            setRepeat: { picks.setRepeat($0) },
+            setDeadline: { deadline in picks.setDeadline(deadline) },
             setHorizon: { picks.horizon = $0 },
             setTag: setTag,
             setList: { picks.list = $0 },
@@ -665,9 +658,11 @@ struct TodoAddSheet: View {
             let next: Notice?
             switch outcome.settlement {
             case .applied:
-                next =
-                    parent == nil
-                    ? Notice(text: "Added · \(outcome.title)", kind: .added(todoId: todoId, changeId: changeId)) : nil
+                var text = "Added · \(outcome.title)"
+                if parent == nil, let todoId, let view = await todos.viewLeaving(todoId: todoId, addedOn: place.page) {
+                    text += " · not in \(view)"
+                }
+                next = parent == nil ? Notice(text: text, kind: .added(todoId: todoId, changeId: changeId)) : nil
             case .refused:
                 next = Notice(text: outcome.message(keeper: .app), kind: .refused(words: words))
             case .waiting:

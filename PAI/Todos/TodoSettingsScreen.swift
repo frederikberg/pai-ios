@@ -930,12 +930,26 @@ struct TodoViewSettingsScreen: View {
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private var changed: Bool {
-        guard let view else { return !trimmedName.isEmpty || !trimmedQuery.isEmpty }
-        return trimmedName != view.name || trimmedQuery != view.query || pinned != view.pinned
+    /// What the form started with: the view itself, a search being kept, or nothing.
+    private var starting: (name: String, query: String, pinned: Bool) {
+        if let view { return (view.name, view.query, view.pinned) }
+        if let search { return (search.name.trimmingCharacters(in: .whitespacesAndNewlines), search.query, true) }
+        return ("", "", true)
     }
 
-    private var canSave: Bool { changed && !trimmedName.isEmpty && !saving }
+    /// Something typed or switched here that the form did not start with: leaving asks first.
+    private var changed: Bool {
+        let start = starting
+        return trimmedName != start.name || trimmedQuery != start.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            || pinned != start.pinned
+    }
+
+    /// A view not made yet can be saved as it stands (a kept search arrives filled in); an
+    /// existing one only once it differs.
+    private var canSave: Bool {
+        guard !trimmedName.isEmpty, !saving else { return false }
+        return view == nil ? true : changed
+    }
 
     var body: some View {
         Form {
@@ -957,8 +971,11 @@ struct TodoViewSettingsScreen: View {
         // With something unsaved the way back asks first, so a swipe cannot drop what was typed.
         .navigationBarBackButtonHidden(changed)
         .toolbar {
-            if changed {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { discarding = true } }
+            if changed || viewId == nil {
+                ToolbarItem(placement: .cancellationAction) {
+                    // Asks only when something was changed here; a form still as it arrived just closes.
+                    Button("Cancel") { if changed { discarding = true } else { dismiss() } }
+                }
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { save() }.disabled(!canSave)

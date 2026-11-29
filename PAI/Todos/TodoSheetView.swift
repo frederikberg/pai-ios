@@ -232,7 +232,9 @@ struct TodoScreen: View {
             canEdit: blocked == nil && todo.status != .deleted, canMove: todo.parentId == nil,
             setWhen: { (when: TodoWhen?) in
                 undoable(
-                    [TodoFieldOps.when(id, date: when?.date, time: when?.time)],
+                    when == nil
+                        ? TodoFieldOps.clearingDay(todo, nudges: nudges)
+                        : [TodoFieldOps.when(id, date: when?.date, time: when?.time)],
                     when == nil ? "Day cleared" : "Day changed")
             },
             setSomeday: { (on: Bool) in
@@ -243,7 +245,9 @@ struct TodoScreen: View {
             },
             setDeadline: { (deadline: TodoDeadline?) in
                 undoable(
-                    [TodoFieldOps.deadline(id, date: deadline?.date, leadDays: deadline?.leadDays)],
+                    deadline == nil
+                        ? TodoFieldOps.clearingDeadline(todo, nudges: nudges)
+                        : [TodoFieldOps.deadline(id, date: deadline?.date, leadDays: deadline?.leadDays)],
                     deadline == nil ? "Deadline cleared" : "Deadline changed")
             },
             setHorizon: { (horizon: TodoHorizon) in
