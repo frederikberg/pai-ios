@@ -157,7 +157,11 @@ struct PAIApp: App {
                 let rounds = request.query["rounds"].flatMap(Int.init) ?? 10
                 let from = request.query["from"] ?? AppRegistry.sessionsID
                 let to = request.query["to"] ?? "todos"
-                guard let report = awaitOnMain({ await AppSwitchBench.run(rounds: rounds, from: from, to: to) }),
+                let animated = request.query["animated"] == "1"
+                guard
+                    let report = awaitOnMain({
+                        await AppSwitchBench.run(rounds: rounds, from: from, to: to, animated: animated)
+                    }),
                     let report
                 else {
                     return .message("bench did not finish, or an app is not open to this person", status: 504)
