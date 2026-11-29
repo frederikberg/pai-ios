@@ -2,11 +2,12 @@ import PAIKit
 import SwiftUI
 
 extension View {
-    /// Tells the app-switch bench that the screen for `route` appeared; nothing outside a Debug
-    /// build.
+    /// Tells the app-switch bench that the screen for `route` is shown; nothing outside a Debug
+    /// build. On a change of route too, not only on appearing: a path replaced by another of the
+    /// same length can update the destination in place, and no appearance is reported then.
     func benchAppearance(_ route: Route) -> some View {
         #if DEBUG
-            onAppear { AppSwitchBench.appeared(route) }
+            onChange(of: route, initial: true) { AppSwitchBench.appeared(route) }
         #else
             self
         #endif
@@ -69,12 +70,13 @@ extension View {
             /// appeared, which is the first frame that can show it.
             let thereMs: NoteEditorBench.Timing
             let backMs: NoteEditorBench.Timing
-            /// Switches whose screen did not appear within three seconds.
+            /// Switches whose screen was not shown within two seconds.
             let missed: Int
         }
 
         /// Switches from `from` to `to` and back, `rounds` times, as a pick in the Apps list does,
-        /// with a pause after each switch for the screen's own loading to settle.
+        /// with a pause after each switch for the screen's own loading to settle. Stops early at
+        /// 40 seconds, inside the bridge's own wait, and reports the rounds it finished.
         static func run(rounds: Int, from: String, to: String) async -> Report? {
             let environment = AppEnvironment.shared
             let apps = environment.arrangedApps.all
@@ -86,14 +88,17 @@ extension View {
             var there: [Double] = []
             var back: [Double] = []
             var missed = 0
-            for _ in 0..<rounds {
+            var finished = 0
+            let began = CACurrentMediaTime()
+            for _ in 0..<rounds where CACurrentMediaTime() - began < 40 {
                 if let ms = await switchOnce(to: second) { there.append(ms) } else { missed += 1 }
                 try? await Task.sleep(for: .milliseconds(500))
                 if let ms = await switchOnce(to: first) { back.append(ms) } else { missed += 1 }
                 try? await Task.sleep(for: .milliseconds(500))
+                finished += 1
             }
             return Report(
-                rounds: rounds, thereMs: NoteEditorBench.Timing(there), backMs: NoteEditorBench.Timing(back),
+                rounds: finished, thereMs: NoteEditorBench.Timing(there), backMs: NoteEditorBench.Timing(back),
                 missed: missed)
         }
 
@@ -105,7 +110,7 @@ extension View {
             let shown: [Route] = StackPath.shown(for: environment.router.path, asleep: environment.router.isAsleep)
             guard let expected = shown.last else { return nil }
             let frames = FrameWaiter()
-            while CACurrentMediaTime() - start < 3 {
+            while CACurrentMediaTime() - start < 2 {
                 _ = await frames.next()
                 guard appearances > seen, lastAppeared == expected else { continue }
                 let drawn = await frames.next()
