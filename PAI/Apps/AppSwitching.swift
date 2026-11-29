@@ -22,8 +22,13 @@ extension AppEnvironment {
 
     /// Goes to an app, on the screens it was left on. Todos opens on the page it was on last when
     /// it has no screens kept.
+    ///
+    /// Without the stack's push animation: another app is no step deeper, and the app should be
+    /// in place by the time the Apps list has gone, not slide in behind it.
     func open(_ entry: AppEntry) {
-        router.open(entry, start: entry.route == .todos ? TodosEntry.route(self) : nil)
+        withTransaction(Transaction(animation: nil)) {
+            router.open(entry, start: entry.route == .todos ? TodosEntry.route(self) : nil)
+        }
     }
 
     /// Goes to the app the person was in before this one, and closes the Apps list. With none

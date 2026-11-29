@@ -991,15 +991,21 @@ PY
 if want app-switch; then
   app_switch_steps owner
   app_switch_steps guest -PaiFixtureRole guest
+  # As the app switches, then with the stack's push animation for comparison.
   screenshot app-switch-bench
   curl -sS --max-time 90 -X POST "http://127.0.0.1:8765/apps/switch-bench?rounds=10&from=sessions&to=todos" \
     -o artifacts/app-switch-bench.json || true
   cat artifacts/app-switch-bench.json || true
   echo
+  curl -sS --max-time 90 -X POST \
+    "http://127.0.0.1:8765/apps/switch-bench?rounds=10&from=sessions&to=todos&animated=1" \
+    -o artifacts/app-switch-bench-animated.json || true
+  cat artifacts/app-switch-bench-animated.json || true
+  echo
   python3 - artifacts/app-switch-bench.json <<'PY' || { echo "::error::app-switch-bench: no timing, see app-switch-bench.json"; fail=1; }
 import json, sys
 report = json.load(open(sys.argv[1]))
-sys.exit(0 if report.get("thereMs", {}).get("count", 0) > 0 else 1)
+sys.exit(0 if report.get("there", {}).get("drawnMs", {}).get("count", 0) > 0 else 1)
 PY
   xcrun simctl terminate "$udid" "$bundle" || true
 fi

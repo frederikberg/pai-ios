@@ -16,6 +16,7 @@ extension View {
 
 #if DEBUG
     import QuartzCore
+    import UIKit
 
     /// Drives and times app switching for the debug bridge, through the calls the screens make:
     /// `POST /apps/step` takes one step a person takes and answers which app is open,
@@ -24,10 +25,12 @@ extension View {
     enum AppSwitchBench {
         private static var appearances = 0
         private static var lastAppeared: Route?
+        private static var appearedAt: CFTimeInterval?
 
         static func appeared(_ route: Route) {
             appearances += 1
             lastAppeared = route
+            appearedAt = CACurrentMediaTime()
         }
 
         /// Which app is open, the one before, and the path, as the Apps list reads them.
@@ -64,20 +67,40 @@ extension View {
             return state()
         }
 
+        /// One direction of the switch, each phase measured from the call that switches.
+        struct Phases: Encodable, Sendable {
+            /// Until the destination's top screen reported itself, built and updated.
+            let appearedMs: NoteEditorBench.Timing
+            /// Until the second display frame after that, the first that can show it.
+            let drawnMs: NoteEditorBench.Timing
+            /// Until the first frame with no navigation transition running: the screen in place.
+            let settledMs: NoteEditorBench.Timing
+            /// The longest time between two display frames during the switch: the main thread busy.
+            let longestFrameGapMs: NoteEditorBench.Timing
+        }
+
         struct Report: Encodable, Sendable {
             let rounds: Int
-            /// From the switch to the second display frame after the destination's top screen
-            /// appeared, which is the first frame that can show it.
-            let thereMs: NoteEditorBench.Timing
-            let backMs: NoteEditorBench.Timing
+            /// Whether the switch ran with the stack's push animation instead of as the app makes it.
+            let animated: Bool
+            let there: Phases
+            let back: Phases
             /// Switches whose screen was not shown within two seconds.
             let missed: Int
+        }
+
+        private struct Sample {
+            let appeared: Double
+            let drawn: Double
+            let settled: Double
+            let longestGap: Double
         }
 
         /// Switches from `from` to `to` and back, `rounds` times, as a pick in the Apps list does,
         /// with a pause after each switch for the screen's own loading to settle. Stops early at
         /// 40 seconds, inside the bridge's own wait, and reports the rounds it finished.
-        static func run(rounds: Int, from: String, to: String) async -> Report? {
+        /// `animated` runs the switch with the navigation stack's push animation, for comparison.
+        static func run(rounds: Int, from: String, to: String, animated: Bool) async -> Report? {
             let environment = AppEnvironment.shared
             let apps = environment.arrangedApps.all
             guard let first = apps.first(where: { $0.id == from }), let second = apps.first(where: { $0.id == to })
@@ -85,38 +108,87 @@ extension View {
             environment.appPlaces.isShowingApps = false
             environment.open(first)
             try? await Task.sleep(for: .seconds(1))
-            var there: [Double] = []
-            var back: [Double] = []
+            var there: [Sample] = []
+            var back: [Sample] = []
             var missed = 0
             var finished = 0
             let began = CACurrentMediaTime()
             for _ in 0..<rounds where CACurrentMediaTime() - began < 40 {
-                if let ms = await switchOnce(to: second) { there.append(ms) } else { missed += 1 }
+                if let sample = await switchOnce(to: second, animated: animated) {
+                    there.append(sample)
+                } else {
+                    missed += 1
+                }
                 try? await Task.sleep(for: .milliseconds(500))
-                if let ms = await switchOnce(to: first) { back.append(ms) } else { missed += 1 }
+                if let sample = await switchOnce(to: first, animated: animated) {
+                    back.append(sample)
+                } else {
+                    missed += 1
+                }
                 try? await Task.sleep(for: .milliseconds(500))
                 finished += 1
             }
             return Report(
-                rounds: finished, thereMs: NoteEditorBench.Timing(there), backMs: NoteEditorBench.Timing(back),
-                missed: missed)
+                rounds: finished, animated: animated, there: phases(there), back: phases(back), missed: missed)
         }
 
-        private static func switchOnce(to entry: AppEntry) async -> Double? {
+        private static func phases(_ samples: [Sample]) -> Phases {
+            Phases(
+                appearedMs: NoteEditorBench.Timing(samples.map(\.appeared)),
+                drawnMs: NoteEditorBench.Timing(samples.map(\.drawn)),
+                settledMs: NoteEditorBench.Timing(samples.map(\.settled)),
+                longestFrameGapMs: NoteEditorBench.Timing(samples.map(\.longestGap)))
+        }
+
+        private static func switchOnce(to entry: AppEntry, animated: Bool) async -> Sample? {
             let environment = AppEnvironment.shared
             let seen = appearances
             let start = CACurrentMediaTime()
-            environment.open(entry)
+            if animated {
+                // The switch as `AppEnvironment.open` makes it, without its transaction.
+                environment.router.open(entry, start: entry.route == .todos ? TodosEntry.route(environment) : nil)
+            } else {
+                environment.open(entry)
+            }
             let shown: [Route] = StackPath.shown(for: environment.router.path, asleep: environment.router.isAsleep)
             guard let expected = shown.last else { return nil }
             let frames = FrameWaiter()
+            var previous = start
+            var longestGap = 0.0
+            var appeared: Double?
+            var drawn: Double?
+            var framesAfterAppearing = 0
             while CACurrentMediaTime() - start < 2 {
-                _ = await frames.next()
-                guard appearances > seen, lastAppeared == expected else { continue }
-                let drawn = await frames.next()
-                return (drawn - start) * 1000
+                let frame = await frames.next()
+                longestGap = max(longestGap, frame - previous)
+                previous = frame
+                if appeared == nil, appearances > seen, lastAppeared == expected {
+                    appeared = appearedAt.map { $0 - start } ?? (frame - start)
+                }
+                guard let shownAt = appeared else { continue }
+                framesAfterAppearing += 1
+                if framesAfterAppearing == 2 { drawn = frame - start }
+                if let drawnAt = drawn, !navigationTransitionRunning() {
+                    return Sample(
+                        appeared: shownAt * 1000, drawn: drawnAt * 1000, settled: (frame - start) * 1000,
+                        longestGap: longestGap * 1000)
+                }
             }
             return nil
+        }
+
+        /// Whether a navigation controller in the key window is in the middle of a transition.
+        private static func navigationTransitionRunning() -> Bool {
+            let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+            var controllers: [UIViewController] = windows.compactMap(\.rootViewController)
+            while let controller = controllers.popLast() {
+                if let navigation = controller as? UINavigationController, navigation.transitionCoordinator != nil {
+                    return true
+                }
+                controllers += controller.children
+                if let presented = controller.presentedViewController { controllers.append(presented) }
+            }
+            return false
         }
     }
 
