@@ -191,12 +191,12 @@ final class PlaybackEngineTests: XCTestCase {
         rig.output.lengthMs = 5_000
         await rig.source.set(manifest: playbackManifest(messageId: 1, estMs: [5_000, 5_000]), for: 1)
         await rig.source.refuseSegment(
-            1, PlaybackRefusal(status: 503, code: "playback_saving_credits", message: "Saving credits."))
+            1, PlaybackRefusal(status: 503, code: "playback_not_configured", message: "Reading aloud is not set up."))
         await rig.engine.start(sessionId: "s1", messageId: 1, title: "T")
         rig.output.onFinished?()
         try? await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(rig.store.current?.status, .error)
-        XCTAssertEqual(rig.store.current?.notice, "Saving credits.")
+        XCTAssertEqual(rig.store.current?.notice, "Reading aloud is not set up.")
     }
 
     func testPauseAndTheSystemPausingKeepTheReplyAndPlayResumesIt() async {

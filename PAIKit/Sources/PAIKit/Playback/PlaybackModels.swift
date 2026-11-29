@@ -24,17 +24,38 @@ public struct PlaybackSegment: Codable, Sendable, Equatable {
     }
 }
 
-/// This person's ElevenLabs credits today against their daily ceiling (`nil` until the month has
-/// been read once). Keys beyond these are ignored.
+/// This person's characters read aloud today against their daily ceiling. An older backend names
+/// the same two numbers `credits_used` and `daily_credit_cap`; keys beyond these are ignored.
 public struct PlaybackUsage: Codable, Sendable, Equatable {
-    public let creditsUsed: Int
-    public let dailyCreditCap: Int?
+    public let charsUsed: Int
+    public let dailyCharCap: Int?
     public let resetsAt: String
 
     enum CodingKeys: String, CodingKey {
+        case charsUsed = "chars_used"
+        case dailyCharCap = "daily_char_cap"
+        case resetsAt = "resets_at"
         case creditsUsed = "credits_used"
         case dailyCreditCap = "daily_credit_cap"
-        case resetsAt = "resets_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let used = try container.decodeIfPresent(Int.self, forKey: .charsUsed) {
+            charsUsed = used
+            dailyCharCap = try container.decodeIfPresent(Int.self, forKey: .dailyCharCap)
+        } else {
+            charsUsed = try container.decode(Int.self, forKey: .creditsUsed)
+            dailyCharCap = try container.decodeIfPresent(Int.self, forKey: .dailyCreditCap)
+        }
+        resetsAt = try container.decode(String.self, forKey: .resetsAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(charsUsed, forKey: .charsUsed)
+        try container.encode(dailyCharCap, forKey: .dailyCharCap)
+        try container.encode(resetsAt, forKey: .resetsAt)
     }
 }
 
@@ -58,7 +79,7 @@ public struct PlaybackManifest: Codable, Sendable, Equatable {
 /// is the sentence to show the person as it is.
 public struct PlaybackRefusal: Error, Sendable, Equatable {
     public let status: Int
-    /// `playback_cap_reached`, `playback_saving_credits`, ... Absent on a plain 404 or a proxy answer.
+    /// `playback_cap_reached`, `playback_synthesis_failed`, `playback_not_configured`. Absent on a plain 404 or a proxy answer.
     public let code: String?
     public let message: String
 
@@ -119,11 +140,11 @@ public struct PlaybackRefusal: Error, Sendable, Equatable {
     }
 }
 
-/// One voice of the ElevenLabs account, as `GET /api/playback/voices` lists it.
+/// One voice of the read-aloud model, as `GET /api/playback/voices` lists it.
 public struct PlaybackVoiceChoice: Codable, Sendable, Equatable, Identifiable {
     public let voiceId: String
     public let name: String
-    /// ISO 639-1, when the voice says.
+    /// A BCP 47 tag such as `de-DE`, when the voice says.
     public let language: String?
     public let gender: String?
 
@@ -145,28 +166,99 @@ public struct PlaybackVoiceChoice: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// `GET /api/playback/voices`: what a person can pick from.
+/// `GET /api/playback/voices`: what a person can pick from. An older backend names the list
+/// `elevenlabs`; it is read when `voices` is absent.
 public struct PlaybackVoices: Codable, Sendable, Equatable {
-    /// The account's voices; empty while ElevenLabs cannot be read.
-    public let elevenlabs: [PlaybackVoiceChoice]
+    /// The read-aloud model the voices belong to (`wavenet`, `neural2`, `chirp3-hd`); `nil` from
+    /// an older backend.
+    public let model: String?
+    /// The voices of that model in the person's language; empty while Google cannot be read.
+    public let voices: [PlaybackVoiceChoice]
     /// The voice of everyone who has not picked their own.
     public let defaultVoiceId: String
     public let builtinVoiceId: String
 
     enum CodingKeys: String, CodingKey {
-        case elevenlabs
+        case model, voices, elevenlabs
         case defaultVoiceId = "default_voice_id"
         case builtinVoiceId = "builtin_voice_id"
     }
 
-    public init(elevenlabs: [PlaybackVoiceChoice], defaultVoiceId: String, builtinVoiceId: String) {
-        self.elevenlabs = elevenlabs
+    public init(
+        model: String? = nil, voices: [PlaybackVoiceChoice], defaultVoiceId: String, builtinVoiceId: String
+    ) {
+        self.model = model
+        self.voices = voices
         self.defaultVoiceId = defaultVoiceId
         self.builtinVoiceId = builtinVoiceId
     }
 
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        model = try container.decodeIfPresent(String.self, forKey: .model)
+        voices =
+            try container.decodeIfPresent([PlaybackVoiceChoice].self, forKey: .voices)
+            ?? container.decode([PlaybackVoiceChoice].self, forKey: .elevenlabs)
+        defaultVoiceId = try container.decode(String.self, forKey: .defaultVoiceId)
+        builtinVoiceId = try container.decode(String.self, forKey: .builtinVoiceId)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(model, forKey: .model)
+        try container.encode(voices, forKey: .voices)
+        try container.encode(defaultVoiceId, forKey: .defaultVoiceId)
+        try container.encode(builtinVoiceId, forKey: .builtinVoiceId)
+    }
+
     /// What the default voice is called: its name from the list, else its id.
     public var defaultVoiceLabel: String {
-        elevenlabs.first { $0.voiceId == defaultVoiceId }?.label ?? defaultVoiceId
+        voices.first { $0.voiceId == defaultVoiceId }?.label ?? defaultVoiceId
+    }
+}
+
+/// `GET /api/playback/usage` (owner only): the billing month's characters read aloud, per model
+/// against its free allowance and per person.
+public struct PlaybackMonthUsage: Codable, Sendable, Equatable {
+    public struct ModelLine: Codable, Sendable, Equatable, Identifiable {
+        public let model: String
+        public let label: String
+        public let chars: Int
+        public let freeChars: Int
+        public let billedUsd: Double
+
+        public var id: String { model }
+
+        enum CodingKeys: String, CodingKey {
+            case model, label, chars
+            case freeChars = "free_chars"
+            case billedUsd = "billed_usd"
+        }
+    }
+
+    public struct PersonLine: Codable, Sendable, Equatable, Identifiable {
+        /// Both are `nil` for characters no person owns (a deleted account).
+        public let userId: String?
+        public let name: String?
+        public let chars: Int
+
+        public var id: String { userId ?? name ?? "unknown" }
+        public var displayName: String { name ?? "Unknown person" }
+
+        enum CodingKeys: String, CodingKey {
+            case name, chars
+            case userId = "user_id"
+        }
+    }
+
+    /// `YYYY-MM`.
+    public let month: String
+    public let totalChars: Int
+    public let models: [ModelLine]
+    public let people: [PersonLine]
+
+    enum CodingKeys: String, CodingKey {
+        case month, models, people
+        case totalChars = "total_chars"
     }
 }

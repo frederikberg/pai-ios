@@ -1,9 +1,10 @@
 import PAIKit
 import SwiftUI
 
-/// How replies, calls and Computer sound to the person. One place to try a voice and put it to a
-/// use; below it one card per use, each with its own voice and speed. Calls and Computer are the
-/// owner's, so a guest's page holds the first two cards only. Every value is a registry key.
+/// How replies, calls and Computer sound to the person. Replies are read by the owner's Google
+/// voice model: one place to try one of its voices, then the Read aloud card. Calls and Computer
+/// speak with ElevenLabs and are the owner's, so a guest's page holds the first two cards only.
+/// Every value is a registry key.
 struct VoicesSections: View {
     let settings: SettingsStore
     private var registry: SettingsRegistryStore { settings.registry }
@@ -42,12 +43,9 @@ struct VoicesSections: View {
             ScopedSection(
                 title: "Calls", scope: .synced,
                 footer:
-                    "Reads a session's replies to you during a call. Replies read aloud outside a call use the voice above."
+                    "Reads a session's replies to you during a call, in an ElevenLabs voice. Replies read aloud outside a call use the voice above."
             ) {
-                VoiceKeyRow(
-                    registry: registry, voices: settings.playbackVoices, key: "call_voice_id", title: "Voice",
-                    emptyLabel: { "Default (\($0.defaultVoiceLabel))" })
-                RegistryRows(store: registry, keys: ["call_speed", "call_stt_keyterms"])
+                RegistryRows(store: registry, keys: ["call_voice_id", "call_speed", "call_stt_keyterms"])
             }
         }
 
@@ -57,10 +55,7 @@ struct VoicesSections: View {
                 footer:
                     "The turn taking applies from Computer's next turn. A tunable name the server does not know is refused when you save."
             ) {
-                VoiceKeyRow(
-                    registry: registry, voices: settings.playbackVoices, key: "computer_voice_id", title: "Voice",
-                    emptyLabel: { _ in "Same as calls" })
-                RegistryRows(store: registry, keys: ["computer_speed", "computer_turn_preset"])
+                RegistryRows(store: registry, keys: ["computer_voice_id", "computer_speed", "computer_turn_preset"])
                 DisclosureGroup("Advanced") {
                     RegistryRows(store: registry, keys: ["computer_turn_tunables"])
                 }
@@ -70,16 +65,16 @@ struct VoicesSections: View {
 
     private var readAloudFact: String {
         guard let list = settings.playbackVoices.voices else { return "" }
-        switch PlaybackVoiceSelection.of(registry.playbackVoiceId, listed: list.elevenlabs) {
+        switch PlaybackVoiceSelection.of(registry.playbackVoiceId, listed: list.voices) {
         case .defaultVoice: return "Default (\(list.defaultVoiceLabel))"
-        case let .listed(id): return list.elevenlabs.first { $0.voiceId == id }?.label ?? id
-        case .custom: return "custom"
+        case let .listed(id): return list.voices.first { $0.voiceId == id }?.label ?? id
+        case .unlisted: return "unlisted"
         }
     }
 }
 
-/// One place to hear a voice and put it to a use: pick it, play ElevenLabs' free preview, and send
-/// it to Read aloud, Calls or Computer in one tap. A guest is offered only Read aloud.
+/// One place to hear a voice of the read-aloud model and make it the person's own: pick it, play a
+/// short sample, use it for Read aloud.
 struct TryVoiceSection: View {
     let settings: SettingsStore
     @Environment(ToastCenter.self) private var toasts
@@ -93,11 +88,12 @@ struct TryVoiceSection: View {
         if let list = voices.voices {
             ScopedSection(
                 title: "Try a voice", scope: .synced,
-                footer: "A sample is ElevenLabs' own free preview, so trying costs nothing."
+                footer:
+                    "A sample is made once per voice and counts towards the month's characters of whoever plays it first."
             ) {
                 Picker("Voice", selection: $tried) {
                     Text("Default (\(list.defaultVoiceLabel))").tag("")
-                    ForEach(list.elevenlabs) { voice in
+                    ForEach(list.voices) { voice in
                         Text(voice.label).tag(voice.voiceId)
                     }
                 }
@@ -114,19 +110,9 @@ struct TryVoiceSection: View {
                         .font(PaiTypography.caption.font)
                         .foregroundStyle(PaiPalette.Semantic.errorText)
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Use this voice for")
-                        .font(PaiTypography.caption.font)
-                        .foregroundStyle(PaiPalette.Semantic.textMuted)
-                    HStack {
-                        useButton("Read aloud", key: "playback_voice_id")
-                        if registry.field("call_voice_id") != nil { useButton("Calls", key: "call_voice_id") }
-                        if registry.field("computer_voice_id") != nil {
-                            useButton("Computer", key: "computer_voice_id")
-                        }
-                    }
-                }
+                useButton("Use for read aloud", key: "playback_voice_id")
             }
+            .onChange(of: list.model) { tried = "" }
             .onDisappear { voices.stopSample() }
         }
     }
@@ -148,13 +134,13 @@ struct TryVoiceSection: View {
                 }
             }
         }
-        .buttonStyle(.bordered)
+        .disabled(tried.isEmpty ? registry.playbackVoiceId == nil : registry.playbackVoiceId == tried)
         .accessibilityIdentifier("use-voice-\(key)")
     }
 }
 
-/// A voice id key as a picker over the account's voices: the empty choice (labelled by the
-/// caller, since what "empty" means differs per use), a listed voice, or a typed id.
+/// A voice id key as a picker over the read-aloud model's voices: the empty choice (labelled by
+/// the caller), a listed voice, or the stored id when the list does not hold it.
 struct VoiceKeyRow: View {
     let registry: SettingsRegistryStore
     let voices: PlaybackVoicesStore
@@ -163,66 +149,35 @@ struct VoiceKeyRow: View {
     let emptyLabel: (PlaybackVoices) -> String
 
     @Environment(ToastCenter.self) private var toasts
-    /// "Another voice id…" picked: the typed id is shown even before it is saved.
-    @State private var customPicked = false
-    @State private var typed = ""
-
-    private static let voiceLibraryURL = URL(string: "https://elevenlabs.io/app/voice-library")!
 
     /// The key as it stands, in whichever scope the schema puts it.
     private var stored: String? { registry.field(key)?.value.stringValue }
 
     var body: some View {
         if registry.field(key) != nil, let list = voices.voices {
-            Picker(title, selection: selectionBinding(list)) {
+            let current = PlaybackVoiceSelection.of(stored, listed: list.voices)
+            Picker(
+                title,
+                selection: Binding(get: { current }, set: { save($0) })
+            ) {
                 Text(emptyLabel(list)).tag(PlaybackVoiceSelection.defaultVoice)
-                ForEach(list.elevenlabs) { voice in
+                ForEach(list.voices) { voice in
                     Text(voice.label).tag(PlaybackVoiceSelection.listed(voice.voiceId))
                 }
-                Text("Another voice id…").tag(PlaybackVoiceSelection.custom)
+                if case let .unlisted(id) = current {
+                    Text("\(id) (not offered)").tag(current)
+                }
             }
             .accessibilityIdentifier(key)
-            if shown(list) == .custom {
-                TextField("ElevenLabs voice id", text: $typed)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit { commitTyped() }
-                    .accessibilityIdentifier("\(key)-custom")
-                Link("ElevenLabs voice library", destination: Self.voiceLibraryURL)
-            }
         }
     }
 
-    private func shown(_ list: PlaybackVoices) -> PlaybackVoiceSelection {
-        customPicked ? .custom : .of(stored, listed: list.elevenlabs)
-    }
-
-    private func selectionBinding(_ list: PlaybackVoices) -> Binding<PlaybackVoiceSelection> {
-        Binding(
-            get: { shown(list) },
-            set: { picked in
-                switch picked {
-                case .defaultVoice:
-                    customPicked = false
-                    save(.null)
-                case let .listed(id):
-                    customPicked = false
-                    save(.string(id))
-                case .custom:
-                    customPicked = true
-                    typed = stored ?? ""
-                }
-            })
-    }
-
-    /// A typed id is taken once the field is submitted; empty means the empty choice.
-    private func commitTyped() {
-        let next = typed.trimmingCharacters(in: .whitespaces)
-        guard next != (stored ?? "") else { return }
-        save(next.isEmpty ? .null : .string(String(next.prefix(64))))
-    }
-
-    private func save(_ value: SettingValue) {
+    private func save(_ picked: PlaybackVoiceSelection) {
+        let value: SettingValue
+        switch picked {
+        case .defaultVoice: value = .null
+        case let .listed(id), let .unlisted(id): value = .string(id)
+        }
         Task {
             let saved = await registry.update(key, to: value)
             if let message = registry.errorMessage, !saved { toasts.show(message, kind: .error) }

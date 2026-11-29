@@ -1472,7 +1472,7 @@ public struct PaiApiClient: Sendable {
     /// is for the person.
     private static let playbackRefusalStatuses: Set<Int> = [404, 409, 422, 429, 500, 502, 503]
 
-    /// `GET /api/session/{id}/playback/{message_id}` — a reply's segments and today's credits.
+    /// `GET /api/session/{id}/playback/{message_id}` — a reply's segments and today's characters.
     /// Free: nothing is synthesised. A 404 means the reply has nothing to read aloud.
     public func getPlaybackManifest(sessionId: String, messageId: Int) async throws -> PlaybackManifest {
         let (status, data) = try await sendPassingThrough(
@@ -1487,7 +1487,7 @@ public struct PaiApiClient: Sendable {
     }
 
     /// One segment's audio. Synthesised on this request when nobody ever
-    /// asked for that text, so it can be refused (the ceiling, the gate, a failed voice). Fetched
+    /// asked for that text, so it can be refused (the ceiling, a failed voice). Fetched
     /// whole with the bearer rather than streamed, because a stream cannot carry the header and a
     /// refusal has to be readable.
     public func fetchPlaybackSegment(sessionId: String, messageId: Int, index: Int) async throws
@@ -1502,15 +1502,16 @@ public struct PaiApiClient: Sendable {
         try await send(path: "/api/playback/voices")
     }
 
-    /// `GET /api/playback/voices/sample` — a short mp3 of one ElevenLabs voice: its own free
-    /// preview (404 when it has none). The route takes a `provider` query naming the voice source.
+    /// `GET /api/playback/voices/sample` — a short mp3 of one voice of the read-aloud model, made
+    /// once and cached (404 for a voice of another model). It counts to the caller's characters.
     public func fetchPlaybackVoiceSample(voiceId: String) async throws -> Data {
         try await fetchPlaybackAudio(
-            path: "/api/playback/voices/sample",
-            query: [
-                URLQueryItem(name: "provider", value: "elevenlabs"),
-                URLQueryItem(name: "voice_id", value: voiceId),
-            ])
+            path: "/api/playback/voices/sample", query: [URLQueryItem(name: "voice_id", value: voiceId)])
+    }
+
+    /// `GET /api/playback/usage` — the current billing month's characters read aloud. Owner only.
+    public func getPlaybackMonthUsage() async throws -> PlaybackMonthUsage {
+        try await send(path: "/api/playback/usage")
     }
 
     private func fetchPlaybackAudio(path: String, query: [URLQueryItem]) async throws -> Data {

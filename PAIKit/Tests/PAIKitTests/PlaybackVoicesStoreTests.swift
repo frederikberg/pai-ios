@@ -45,19 +45,19 @@ final class PlaybackVoicesStoreTests: XCTestCase {
     func testTheListLoadsAndAFailedLoadSaysSo() async {
         let (store, api, _) = makeStore()
         await store.load()
-        XCTAssertEqual(store.voices?.elevenlabs.count, 3)
+        XCTAssertEqual(store.voices?.voices.count, 3)
         XCTAssertNil(store.loadError)
 
         await api.breakList()
         await store.load()
         XCTAssertNotNil(store.loadError)
-        XCTAssertEqual(store.voices?.elevenlabs.count, 3, "the last list stays on screen")
+        XCTAssertEqual(store.voices?.voices.count, 3, "the last list stays on screen")
     }
 
     func testTryPlaysThePickedVoiceAndNoneMeansTheDefault() async {
         let (store, api, player) = makeStore()
         await store.load()
-        await store.tryVoice("nztoarMvjgs3c0c5DINJ")
+        await store.tryVoice("de-DE-Wavenet-G")
         XCTAssertEqual(store.sampleState, .playing)
         XCTAssertEqual(player.played, [Data([1, 2, 3])])
 
@@ -66,7 +66,7 @@ final class PlaybackVoicesStoreTests: XCTestCase {
 
         await store.tryVoice(nil)
         let sampled = await api.sampled
-        XCTAssertEqual(sampled, ["nztoarMvjgs3c0c5DINJ", "JBFqnCBsd6RMkjVDRZzb"])
+        XCTAssertEqual(sampled, ["de-DE-Wavenet-G", "de-DE-Wavenet-H"])
     }
 
     func testPressingTryWhilePlayingStopsTheSample() async {

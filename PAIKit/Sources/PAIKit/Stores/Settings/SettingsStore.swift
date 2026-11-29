@@ -75,6 +75,8 @@ public final class SettingsStore {
     public let registry: SettingsRegistryStore
     /// The voices the person can pick for read-aloud playback, and their Try samples.
     public let playbackVoices: PlaybackVoicesStore
+    /// The owner's month of read-aloud characters.
+    public let playbackUsage: PlaybackUsageStore
 
     /// Called for a recording evicted by the 10-entry cap, so whichever store holds the actual
     /// audio (a voice-capture concern, not this one's) can delete it — the same seam the web's
@@ -102,6 +104,7 @@ public final class SettingsStore {
         self.statusMessage = StatusMessageStore(api: apiClient)
         self.registry = SettingsRegistryStore(api: apiClient, cache: storage)
         self.playbackVoices = PlaybackVoicesStore(api: apiClient)
+        self.playbackUsage = PlaybackUsageStore(api: apiClient)
 
         silenceGate = storage.value(forKey: Keys.silenceGate) ?? .standard
         micDeviceId = storage.value(forKey: Keys.micDeviceId) ?? ""

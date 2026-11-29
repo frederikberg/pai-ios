@@ -17,7 +17,7 @@ func playbackManifest(messageId: Int = 1, estMs: [Int], durationsMs: [Int?]? = n
                 index: index, chars: 100, estMs: est, durationMs: durationsMs?[index],
                 ready: durationsMs?[index] != nil)
         },
-        usage: PlaybackUsage(creditsUsed: 0, dailyCreditCap: 1000, resetsAt: "2026-11-05T00:00:00Z"))
+        usage: PlaybackUsage(charsUsed: 0, dailyCharCap: 1000, resetsAt: "2026-11-05T00:00:00Z"))
 }
 
 extension PlaybackManifest {
@@ -33,9 +33,9 @@ extension PlaybackManifest {
 }
 
 extension PlaybackUsage {
-    init(creditsUsed: Int, dailyCreditCap: Int?, resetsAt: String) {
+    init(charsUsed: Int, dailyCharCap: Int?, resetsAt: String) {
         let object: [String: Any] = [
-            "credits_used": creditsUsed, "daily_credit_cap": dailyCreditCap as Any, "resets_at": resetsAt,
+            "chars_used": charsUsed, "daily_char_cap": dailyCharCap as Any, "resets_at": resetsAt,
         ]
         self = try! JSONDecoder().decode(
             PlaybackUsage.self, from: JSONSerialization.data(withJSONObject: object))
@@ -113,18 +113,20 @@ final class PlaybackModelTests: XCTestCase {
         let json = """
             {"message_id": 9, "voice_id": null, "model": "eleven_flash_v2_5",
              "segments": [
-               {"index": 0, "chars": 120, "est_ms": 8000, "duration_ms": 7900, "ready": true, "provider": "elevenlabs"},
+               {"index": 0, "chars": 120, "est_ms": 8000, "duration_ms": 7900, "ready": true, "provider": "google"},
                {"index": 1, "chars": 90, "est_ms": 6000, "duration_ms": null, "ready": false, "provider": null}],
-             "usage": {"credits_used": 12, "daily_credit_cap": 5000, "resets_at": "2026-11-05T00:00:00+00:00"}}
+             "usage": {"chars_used": 12, "daily_char_cap": 250000, "credits_used": 12, "daily_credit_cap": 250000,
+                       "resets_at": "2026-11-05T00:00:00+00:00"}}
             """
         let manifest = try JSONDecoder().decode(PlaybackManifest.self, from: Data(json.utf8))
         XCTAssertEqual(manifest.segments.map(\.index), [0, 1])
         XCTAssertEqual(manifest.segments[0].durationMs, 7900)
-        XCTAssertEqual(manifest.usage.dailyCreditCap, 5000)
+        XCTAssertEqual(manifest.usage.charsUsed, 12)
+        XCTAssertEqual(manifest.usage.dailyCharCap, 250_000)
     }
 
-    /// A manifest from before the backup voice went away still decodes: its extra keys are ignored.
-    func testAnOlderManifestWithBackupKeysStillDecodes() throws {
+    /// A manifest from an ElevenLabs-era backend, with its credit names and extra keys, still decodes.
+    func testAnOlderManifestWithCreditKeysStillDecodes() throws {
         let json = """
             {"message_id": 9, "voice_id": null, "model": "m",
              "segments": [{"index": 0, "chars": 1, "est_ms": 1, "duration_ms": null, "ready": false,
@@ -134,49 +136,75 @@ final class PlaybackModelTests: XCTestCase {
             """
         let manifest = try JSONDecoder().decode(PlaybackManifest.self, from: Data(json.utf8))
         XCTAssertEqual(manifest.segments.count, 1)
-        XCTAssertNil(manifest.usage.dailyCreditCap)
+        XCTAssertEqual(manifest.usage.charsUsed, 1)
+        XCTAssertNil(manifest.usage.dailyCharCap)
     }
 
-    func testUsageDecodesWithoutTheRemovedKeysAndWithANullCeiling() throws {
-        let json = #"{"credits_used": 0, "daily_credit_cap": null, "resets_at": "2026-11-05T00:00:00+00:00"}"#
+    func testUsageDecodesWithANullCeiling() throws {
+        let json = #"{"chars_used": 0, "daily_char_cap": null, "resets_at": "2026-11-05T00:00:00+00:00"}"#
         let usage = try JSONDecoder().decode(PlaybackUsage.self, from: Data(json.utf8))
-        XCTAssertNil(usage.dailyCreditCap)
+        XCTAssertNil(usage.dailyCharCap)
+    }
+
+    func testUsageReadsTheCharacterNamesBeforeTheCreditAliases() throws {
+        let json =
+            #"{"chars_used": 7, "daily_char_cap": 9, "credits_used": 1, "daily_credit_cap": 2, "resets_at": "r"}"#
+        let usage = try JSONDecoder().decode(PlaybackUsage.self, from: Data(json.utf8))
+        XCTAssertEqual(usage.charsUsed, 7)
+        XCTAssertEqual(usage.dailyCharCap, 9)
     }
 
     func testOnlyThePartFailuresAreRefusalsAboutOnePart() {
         func refusal(_ code: String?) -> PlaybackRefusal { PlaybackRefusal(status: 502, code: code, message: "m") }
-        XCTAssertFalse(refusal("playback_backup_failed").isPartFailure, "no backup voice exists to fail")
         XCTAssertTrue(refusal("playback_synthesis_failed").isPartFailure)
-        for other in ["playback_saving_credits", "playback_cap_reached", nil] {
+        for other in ["playback_not_configured", "playback_cap_reached", nil] {
             XCTAssertFalse(refusal(other).isPartFailure, "\(other ?? "no code") is a limit, not one part")
         }
     }
 
     func testTheVoiceListDecodesAndNamesItsVoicesAndTheDefault() throws {
         let voices = try JSONDecoder().decode(PlaybackVoices.self, from: Data(PaiFixtures.playbackVoices.utf8))
-        XCTAssertEqual(voices.elevenlabs.map(\.label), ["George (en)", "Oma Elisabeth (de)", "Sarah"])
-        XCTAssertEqual(voices.defaultVoiceLabel, "George (en)")
+        XCTAssertEqual(voices.model, "wavenet")
+        XCTAssertEqual(
+            voices.voices.map(\.label), ["Wavenet H (de-DE)", "Wavenet G (de-DE)", "Wavenet F (de-DE)"])
+        XCTAssertEqual(voices.defaultVoiceLabel, "Wavenet H (de-DE)")
     }
 
-    /// An older backend still lists the backup voices; the keys are ignored.
-    func testAVoiceListCarryingBackupKeysStillDecodes() throws {
+    /// An ElevenLabs-era backend names the list `elevenlabs` and sends no model.
+    func testAVoiceListFromAnOlderBackendStillDecodes() throws {
         let json = """
-            {"elevenlabs": [], "default_voice_id": "d", "builtin_voice_id": "b",
-             "backup": ["marin"], "backup_voice": "marin"}
+            {"elevenlabs": [{"voice_id": "v", "name": "George", "language": "en", "gender": "male"}],
+             "default_voice_id": "d", "builtin_voice_id": "b", "backup": ["marin"], "backup_voice": "marin"}
             """
         let voices = try JSONDecoder().decode(PlaybackVoices.self, from: Data(json.utf8))
         XCTAssertEqual(voices.defaultVoiceId, "d")
+        XCTAssertEqual(voices.voices.map(\.voiceId), ["v"])
+        XCTAssertNil(voices.model)
     }
 
-    func testAVoiceValueStandsOnTheDefaultAListedVoiceOrACustomId() throws {
+    func testTheMonthUsageDecodesWithAPersonNoAccountOwns() throws {
+        let usage = try JSONDecoder().decode(PlaybackMonthUsage.self, from: Data(PaiFixtures.playbackMonthUsage.utf8))
+        XCTAssertEqual(usage.month, "2026-11")
+        XCTAssertEqual(usage.models.first?.freeChars, 4_000_000)
+        XCTAssertEqual(usage.people.map(\.displayName), ["Freddy", "Guest"])
+        let orphan =
+            #"{"month": "2026-11", "total_chars": 5, "models": [], "people": [{"user_id": null, "name": null, "chars": 5}]}"#
+        let other = try JSONDecoder().decode(PlaybackMonthUsage.self, from: Data(orphan.utf8))
+        XCTAssertEqual(other.people.first?.displayName, "Unknown person")
+    }
+
+    func testAVoiceValueStandsOnTheDefaultAListedVoiceOrAnUnlistedId() throws {
         let listed = try JSONDecoder().decode(PlaybackVoices.self, from: Data(PaiFixtures.playbackVoices.utf8))
-            .elevenlabs
+            .voices
         XCTAssertEqual(PlaybackVoiceSelection.of(nil, listed: listed), .defaultVoice)
         XCTAssertEqual(PlaybackVoiceSelection.of("", listed: listed), .defaultVoice)
         XCTAssertEqual(
-            PlaybackVoiceSelection.of("nztoarMvjgs3c0c5DINJ", listed: listed), .listed("nztoarMvjgs3c0c5DINJ"))
-        XCTAssertEqual(PlaybackVoiceSelection.of("someone-else", listed: listed), .custom)
+            PlaybackVoiceSelection.of("de-DE-Wavenet-G", listed: listed), .listed("de-DE-Wavenet-G"))
         XCTAssertEqual(
-            PlaybackVoiceSelection.of("someone-else", listed: []), .custom, "an unreadable account lists nothing")
+            PlaybackVoiceSelection.of("de-DE-Neural2-B", listed: listed), .unlisted("de-DE-Neural2-B"),
+            "a voice of another model is shown as stored")
+        XCTAssertEqual(
+            PlaybackVoiceSelection.of("someone-else", listed: []), .unlisted("someone-else"),
+            "an unreadable list holds nothing")
     }
 }

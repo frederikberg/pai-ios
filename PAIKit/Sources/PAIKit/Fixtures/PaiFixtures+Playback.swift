@@ -8,29 +8,53 @@ extension PaiFixtures {
     /// `GET /api/session/{id}/playback/{message_id}` — two short segments, nothing synthesised yet.
     public static let playbackManifest: String = #"""
         {
-          "message_id": 9054, "voice_id": null, "model": "eleven_flash_v2_5",
+          "message_id": 9054, "voice_id": null, "model": "wavenet",
           "segments": [
             { "index": 0, "chars": 180, "est_ms": 2000, "duration_ms": null, "ready": false,
-              "provider": null },
+              "provider": "google" },
             { "index": 1, "chars": 160, "est_ms": 2000, "duration_ms": null, "ready": false,
-              "provider": null }
+              "provider": "google" }
           ],
           "usage": {
-            "credits_used": 1200, "daily_credit_cap": 5000, "resets_at": "2026-08-30T00:00:00+00:00"
+            "chars_used": 1200, "daily_char_cap": 250000,
+            "credits_used": 1200, "daily_credit_cap": 250000, "resets_at": "2026-08-30T00:00:00+00:00"
           }
         }
         """#
 
-    /// `GET /api/playback/voices` — a short account list; the person has picked none, so the
-    /// default (George) reads for them.
+    /// `GET /api/playback/voices` — the owner's model's voices in the person's language; the
+    /// person has picked none, so the default reads for them. `elevenlabs` repeats `voices` as the
+    /// backend does for the build in the field.
     public static let playbackVoices: String = #"""
         {
-          "elevenlabs": [
-            { "voice_id": "JBFqnCBsd6RMkjVDRZzb", "name": "George", "language": "en", "gender": "male" },
-            { "voice_id": "nztoarMvjgs3c0c5DINJ", "name": "Oma Elisabeth", "language": "de", "gender": "female" },
-            { "voice_id": "EXAVITQu4vr4xnSDxMaL", "name": "Sarah", "language": null, "gender": "female" }
+          "model": "wavenet",
+          "voices": [
+            { "voice_id": "de-DE-Wavenet-H", "name": "Wavenet H", "language": "de-DE", "gender": "female" },
+            { "voice_id": "de-DE-Wavenet-G", "name": "Wavenet G", "language": "de-DE", "gender": "female" },
+            { "voice_id": "de-DE-Wavenet-F", "name": "Wavenet F", "language": "de-DE", "gender": null }
           ],
-          "default_voice_id": "JBFqnCBsd6RMkjVDRZzb", "builtin_voice_id": "JBFqnCBsd6RMkjVDRZzb"
+          "elevenlabs": [
+            { "voice_id": "de-DE-Wavenet-H", "name": "Wavenet H", "language": "de-DE", "gender": "female" }
+          ],
+          "default_voice_id": "de-DE-Wavenet-H", "builtin_voice_id": "de-DE-Wavenet-H"
+        }
+        """#
+
+    /// `GET /api/playback/usage` (owner only): the month so far.
+    public static let playbackMonthUsage: String = #"""
+        {
+          "month": "2026-11", "starts_at": "2026-11-01T08:00:00+00:00", "ends_at": "2026-12-01T08:00:00+00:00",
+          "model": "wavenet", "total_chars": 412000,
+          "models": [
+            { "model": "wavenet", "label": "WaveNet", "chars": 412000, "free_chars": 4000000,
+              "free_share": 0.103, "usd_per_million": 4.0, "billed_usd": 0.0 },
+            { "model": "neural2", "label": "Neural2", "chars": 0, "free_chars": 1000000,
+              "free_share": 0.0, "usd_per_million": 16.0, "billed_usd": 0.0 }
+          ],
+          "people": [
+            { "user_id": "00000000-0000-0000-0000-000000000001", "name": "Freddy", "chars": 380000, "by_model": { "wavenet": 380000 } },
+            { "user_id": "00000000-0000-0000-0000-000000000002", "name": "Guest", "chars": 32000, "by_model": { "wavenet": 32000 } }
+          ]
         }
         """#
 
