@@ -18,7 +18,7 @@ public enum FeedbackWords {
     public static let whereOwner =
         "Anything you liked or did not like, about this session or PAI. A small model sends it where it helps: your memory, or the weekly system review that makes PAI work better."
     public static let whereGuest =
-        "Anything you liked or did not like, about this session or PAI. A small model sends it where it helps: your own memory, the guest issues Freddy works through so it gets fixed, or, when it is about how well PAI works in general, the agent that improves PAI across all accounts."
+        "Anything you liked or did not like, about this session or PAI. A small model sends it where it helps: your own memory, the guest issues the admin works through so it gets fixed, or, when it is about how well PAI works in general, the agent that improves PAI across all accounts."
 
     public static func explanation(isGuest: Bool) -> String { isGuest ? whereGuest : whereOwner }
 
