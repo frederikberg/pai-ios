@@ -44,6 +44,8 @@ struct UsageView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(32)
+        } else if let guest = store.guestDisplay {
+            guestList(guest)
         } else if store.rows.isEmpty {
             Text("Plan usage unknown — no agent has reported recently.")
                 .font(PaiTypography.body.font)
@@ -59,6 +61,96 @@ struct UsageView: View {
             .listStyle(.plain)
             .refreshable { await store.load() }
         }
+    }
+
+    /// A guest's page: their shared part of the week first, the plan's own windows underneath.
+    private func guestList(_ guest: GuestUsageDisplay) -> some View {
+        List {
+            Section { GuestShareCard(display: guest) }
+                .listRowSeparator(.hidden)
+            if store.rows.isEmpty {
+                Text("Plan usage unknown — no agent has reported recently.")
+                    .font(PaiTypography.body.font)
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+            } else {
+                Section {
+                    ForEach(store.rows) { row in
+                        UsageRowView(row: row).listRowSeparator(.hidden)
+                    }
+                } header: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(GuestUsageDisplay.underneathTitle)
+                        Text(GuestUsageDisplay.underneathNote).font(.caption).textCase(nil)
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .refreshable { await store.load() }
+        .fixtureFact("usageGuest", guest.percentText ?? "none")
+    }
+}
+
+/// A guest's own bar: the guests' common share of the plan's week in plain words, what its colour
+/// means and what the warning sign means. Nothing stops when it is full.
+private struct GuestShareCard: View {
+    let display: GuestUsageDisplay
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let share = display.guest.share {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(GuestUsageDisplay.shareTitle).font(PaiTypography.bodyEmphasized.font)
+                    Spacer()
+                    Text(display.percentText ?? "")
+                        .font(PaiTypography.panelTitle.font)
+                        .monospacedDigit()
+                        .foregroundStyle(display.tone.color)
+                }
+                bar(share)
+                Text(display.explanation(of: share)).font(PaiTypography.body.font)
+                Text(display.forecastLine(of: share))
+                    .font(PaiTypography.body.font)
+                    .foregroundStyle(display.tone.color)
+                Text("\(GuestUsageDisplay.colourLegend) \(resetLine(share))")
+                    .font(.caption)
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+            } else {
+                Text(GuestUsageDisplay.unknownShare)
+                    .font(PaiTypography.body.font)
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+            }
+            if display.showsPlanAlert {
+                Label(display.alertNote, systemImage: "exclamationmark.triangle.fill")
+                    .font(PaiTypography.body.font)
+                    .foregroundStyle(PaiPalette.red500)
+            } else {
+                Text(GuestUsageDisplay.alertHint)
+                    .font(.caption)
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+            }
+        }
+        .padding(.vertical, 6)
+        .accessibilityIdentifier("usage-guest-share")
+    }
+
+    private func bar(_ share: GuestShare) -> some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(PaiPalette.surface500.opacity(0.2))
+                Capsule()
+                    .fill(display.tone.color)
+                    .frame(width: geo.size.width * CGFloat(min(max(share.percent, 0), 100) / 100))
+            }
+        }
+        .frame(height: 14)
+        .accessibilityElement()
+        .accessibilityLabel("\(Int(share.percent.rounded()))% of the guests' share used")
+    }
+
+    private func resetLine(_ share: GuestShare) -> String {
+        guard let date = IsoTimestamp.date(from: share.resetsAt) else { return "" }
+        return "Resets \(date.formatted(date: .abbreviated, time: .shortened))."
     }
 }
 

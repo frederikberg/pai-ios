@@ -21,7 +21,7 @@ SECTIONS="none routes measure note-bench auth-rejected fullscreen-image fullscre
 new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
-camera-import-result me-screens session-filters new-session-usage quick-actions apps settings-owner settings-guest sleep-mode
+camera-import-result me-screens session-filters new-session-usage usage-guest quick-actions apps settings-owner settings-guest sleep-mode
 reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions app-switch"
 
 mkdir -p artifacts
@@ -624,6 +624,17 @@ if want todos-screens; then
   todos_screen search-empty "todosSearchRecents=3" -PaiFixtureRoute todosSearch
   todos_screen desk-arrange "todosDeskMode=desk" -PaiFixtureRoute todos -PaiFixtureTodosDesk desk -PaiFixtureTodosArrange
   xcrun simctl ui "$udid" appearance dark
+fi
+
+if want usage-guest; then
+  # A guest's Usage app (the guests' share with its explanation, the plan's windows underneath, the
+  # warning for a nearly full plan) and the new-session screen's badge with the number and the sign.
+  screenshot usage-guest -PaiFixtureRoute usage -PaiFixtureRole guest
+  fact_assert usage-guest usageGuest "62%"
+  xcrun simctl terminate "$udid" "$bundle" || true
+  screenshot usage-guest-badge -PaiFixtureRoute createSession -PaiFixtureRole guest
+  fact_assert usage-guest-badge planUsageBadge shown
+  xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
 if want reminders-feed; then

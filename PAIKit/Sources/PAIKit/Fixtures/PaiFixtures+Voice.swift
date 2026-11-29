@@ -100,6 +100,27 @@ extension PaiFixtures {
         }
         """#
 
+    /// `GET /api/usage` for a guest: the plan's windows as for anyone plus the guests' share, heading
+    /// above its pace, and the five-hour window flagged as nearly full.
+    public static let usageGuest: String = #"""
+        {
+          "five_hour": { "utilization": 92.0, "resets_at": "2026-08-29T14:00:00.506812+00:00",
+            "pace": { "line_percent": 27.5, "delta_points": 64.5, "level": "far_over" } },
+          "seven_day": { "utilization": 78.1, "resets_at": "2026-09-01T00:00:00.117403+00:00",
+            "pace": { "line_percent": 85.0, "delta_points": -6.9, "level": "on_pace" } },
+          "seven_day_models": [
+            { "model": "Fable", "utilization": 91.4, "resets_at": "2026-09-01T00:00:00.117403+00:00",
+              "pace": { "line_percent": 85.0, "delta_points": 6.4, "level": "over" } }
+          ],
+          "reported_at": "2026-08-29T09:41:00.884120+00:00",
+          "guest": {
+            "share": { "percent": 62.4, "used_percent": 3.12, "limit_percent": 5.0, "forecast_percent": 84.0,
+              "level": "slightly_over", "resets_at": "2026-09-01T00:00:00.117403+00:00", "source": "measured" },
+            "plan_alert": ["five_hour"]
+          }
+        }
+        """#
+
     /// `GET /api/usage` — the agent hasn't reported recently, so the pod discards the stale
     /// snapshot. Every field on `Usage` is optional for exactly this case.
     public static let usageEmpty: String = "{}"

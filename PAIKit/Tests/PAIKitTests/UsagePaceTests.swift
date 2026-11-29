@@ -122,6 +122,26 @@ final class UsageDisplayTests: XCTestCase {
         XCTAssertEqual(window.paceDescription, "15 points over a steady pace of 50%")
     }
 
+    /// A guest's answer decodes off the wire, the badge names the share in its forecast colour,
+    /// and the plan's warning stands without a share. An owner's answer has no guest block.
+    func testAGuestAnswerDecodesAndReadsAsOneNumberAndAWarning() async throws {
+        let guest = try JSONDecoder().decode(Usage.self, from: Data(PaiFixtures.usageGuest.utf8)).guest
+        let display = GuestUsageDisplay(try XCTUnwrap(guest))
+        XCTAssertEqual(display.percentText, "62%")
+        XCTAssertEqual(display.tone, .yellow)
+        XCTAssertTrue(display.showsPlanAlert)
+        XCTAssertTrue(display.summary.hasSuffix("The plan itself is nearly full: its 5-hour window"))
+
+        let alertOnly = GuestUsageDisplay(GuestUsage(share: nil, planAlert: [.sevenDay, .fiveHour]))
+        XCTAssertNil(alertOnly.percentText)
+        XCTAssertFalse(alertOnly.isEmpty)
+        XCTAssertEqual(alertOnly.summary, "The plan itself is nearly full: its week and its 5-hour window")
+        XCTAssertTrue(GuestUsageDisplay(GuestUsage(share: nil, planAlert: [])).isEmpty)
+
+        let owner = try JSONDecoder().decode(Usage.self, from: Data(PaiFixtures.usage.utf8))
+        XCTAssertNil(owner.guest)
+    }
+
     func testNothingReportedMeansNoRows() async {
         XCTAssertTrue(
             UsageDisplay.rows(Usage(fiveHour: nil, sevenDay: nil, sevenDayModels: nil, reportedAt: nil)).isEmpty)

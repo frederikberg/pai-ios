@@ -314,7 +314,9 @@
             FixtureRoute(method: "DELETE", matches: { $0.hasPrefix("/api/drafts/") }) {
                 PaiFixtures.data(PaiFixtures.draftWritten)
             },
-            exact("GET", "/api/usage") { PaiFixtures.usage },
+            exact("GET", "/api/usage") {
+                PaiFixtureLaunch.requestedRole() == "guest" ? PaiFixtures.usageGuest : PaiFixtures.usage
+            },
             exact("GET", "/api/settings/secrets") { PaiFixtures.secretStatuses },
             exact("GET", "/api/settings/smtp") { PaiFixtures.smtpSettings },
             exact("GET", "/api/settings/alert-routing") { PaiFixtures.alertRouting },

@@ -122,6 +122,7 @@ final class FixtureDecodingTests: XCTestCase {
     func testTheRemainingResponseShapesDecode() throws {
         _ = try decode(MeResponse.self, from: PaiFixtures.me, "me")
         _ = try decode(Usage.self, from: PaiFixtures.usage, "usage")
+        _ = try decode(Usage.self, from: PaiFixtures.usageGuest, "guest usage")
         _ = try decode(Usage.self, from: PaiFixtures.usageEmpty, "empty usage")
         XCTAssertEqual(
             try decode(OpenDecisionsResponse.self, from: PaiFixtures.openDecisions, "decisions").decisions.count, 2)
