@@ -505,7 +505,7 @@ if want playback-voice; then
   # Settings' playback voices: the person's own voice picked from the account's list (the default
   # reads while they have picked none), the Try button and the speed row.
   screenshot playback-voice -PaiFixtureRoute settings -PaiFixtureSettingsCategory voices -PaiFixtureScrollTo playbackVoice
-  fact_assert playback-voice playbackVoice "Default (George (en))"
+  fact_assert playback-voice playbackVoice "Default (Wavenet H (de-DE))"
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
