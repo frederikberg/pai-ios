@@ -42,36 +42,45 @@ public enum ReportProtocol {
     /// The longest text a page may put into the composer (the draft's own ceiling).
     public static let addToMessageMaxCharacters = 100_000
 
+    /// The `type` of every message a page may post. A host hands exactly these to ``parse(json:)``:
+    /// a type missing here never arrives, whatever the page sends.
+    public enum PageMessageType: String, CaseIterable, Sendable {
+        case ready
+        case answers
+        case addToMessage = "add-to-message"
+        case position
+        case answersText = "answers-text"
+    }
+
     /// A message the page posted, or `nil` when it is not a well-formed one of this protocol.
     public static func parse(json: String) -> ReportPageMessage? {
         guard let data = json.data(using: .utf8),
             case .object(let object)? = try? JSONDecoder().decode(PaiJSONValue.self, from: data),
             case .string(name)? = object["protocol"], case .number(let number)? = object["version"],
-            number == Decimal(version), case .string(let type)? = object["type"]
+            number == Decimal(version), case .string(let rawType)? = object["type"],
+            let type = PageMessageType(rawValue: rawType)
         else { return nil }
         switch type {
-        case "ready":
+        case .ready:
             return .ready
-        case "answers":
+        case .answers:
             guard case .object(let answers)? = object["answers"] else { return nil }
             return .answers(answers)
-        case "add-to-message":
+        case .addToMessage:
             guard case .string(let text)? = object["text"],
                 !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 text.utf16.count <= addToMessageMaxCharacters
             else { return nil }
             return .addToMessage(text)
-        case "position":
+        case .position:
             guard case .number(let y)? = object["y"], y >= 0 else { return nil }
             return .position(NSDecimalNumber(decimal: y).doubleValue)
-        case "answers-text":
+        case .answersText:
             guard case .string(let text)? = object["text"], text.utf16.count <= addToMessageMaxCharacters,
                 case .number(let answered)? = object["answered"], case .number(let total)? = object["total"],
                 let answeredCount = wholeNumber(answered), let totalCount = wholeNumber(total)
             else { return nil }
             return .answersText(ReportAnswersText(text: text, answered: answeredCount, total: totalCount))
-        default:
-            return nil
         }
     }
 

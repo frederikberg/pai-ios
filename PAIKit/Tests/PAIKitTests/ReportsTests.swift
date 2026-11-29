@@ -123,7 +123,28 @@ final class ReportsTests: XCTestCase {
         XCTAssertTrue(ReportSandbox.bridgeScript.contains("messageHandlers.paiReport"))
         XCTAssertTrue(ReportSandbox.bridgeScript.contains("event.source !== window"))
         XCTAssertTrue(ReportSandbox.bridgeScript.contains("'pai-report'"))
+        XCTAssertFalse(ReportSandbox.bridgeScript.contains("'init'"), "the host's own messages stay in the page")
         XCTAssertEqual(ReportSandbox.deliveryScript(messageJSON: "{}"), "window.postMessage({}, '*');")
+    }
+
+    /// A message the bridge does not forward never reaches the host, so the bar would never learn
+    /// of the page's answers. Every type the protocol documents, and every one the fixture page
+    /// posts, is one the bridge hands over and the parser reads.
+    func testEveryMessageAPagePostsReachesTheHost() throws {
+        let samples = [
+            "ready": "", "answers": #""answers": {}"#, "add-to-message": #""text": "x""#, "position": #""y": 0"#,
+            "answers-text": #""text": "x", "answered": 1, "total": 1"#,
+        ]
+        let posted = try NSRegularExpression(pattern: #"type: '([a-z-]+)'"#)
+        let page = PaiFixtures.dynamicReportPage
+        let fromThePage = posted.matches(in: page, range: NSRange(page.startIndex..., in: page)).compactMap {
+            Range($0.range(at: 1), in: page).map { String(page[$0]) }
+        }
+        XCTAssertTrue(fromThePage.contains("answers-text"), "the fixture page speaks to the message bar")
+        for type in Set(samples.keys).union(fromThePage) {
+            XCTAssertTrue(ReportSandbox.bridgeScript.contains("'\(type)'"), "\(type) is not forwarded")
+            XCTAssertNotNil(ReportProtocol.parse(json: message(type, samples[type] ?? "")), type)
+        }
     }
 
     // MARK: Links
