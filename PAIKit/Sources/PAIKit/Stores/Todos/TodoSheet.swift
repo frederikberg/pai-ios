@@ -609,6 +609,33 @@ public enum TodoDeskArrange {
         return TodoFieldOps.deskMove(ref(desk[from]), position: from < over ? .after(target) : .before(target))
     }
 
+    /// Where a drag on the desk (add rows drawn between the sections) ended.
+    public enum Drop: Equatable, Sendable {
+        /// Dropped before this card or section title.
+        case before(String)
+        /// Dropped on a section's add row, or below the last one: the end of that section
+        /// (`nil` is the untitled top section).
+        case endOfSection(String?)
+    }
+
+    /// The move of `moving` to where it was dropped; nil when that leaves it where it is.
+    public static func drop(_ desk: [TodoDeskItem], moving: String, _ place: Drop) -> TodoOp? {
+        guard let from = desk.firstIndex(where: { ref($0) == moving }) else { return nil }
+        switch place {
+        case .before(let target):
+            guard target != moving, desk.indices.contains(from + 1) ? ref(desk[from + 1]) != target : true else {
+                return nil
+            }
+            return TodoFieldOps.deskMove(moving, position: .before(target))
+        case .endOfSection(let section):
+            let rest = desk.filter { ref($0) != moving }
+            let position = TodoDeskSections.end(of: section, in: rest)
+            let was = TodoDeskSections.end(of: section, in: desk)
+            if case .after(let last) = was, last == moving { return nil }
+            return TodoFieldOps.deskMove(moving, position: position)
+        }
+    }
+
     /// SwiftUI's `onMove`: the destination is the index the item goes before in the list as it
     /// was. Moving down onto `destination - 1`, moving up onto `destination`.
     public static func onMove(_ desk: [TodoDeskItem], from: Int, to destination: Int) -> TodoOp? {

@@ -209,17 +209,12 @@ struct TodoDeskPanel<ListContent: View>: View {
         List {
             ForEach(deskRows) { row in
                 switch row {
-                // Cards and sections move only while arranging: outside it a long press drag would
-                // reorder rows the handler then refuses, which SwiftUI answers with a crash.
-                case .item(let item): deskRow(item).moveDisabled(!arranging)
+                case .item(let item): deskRow(item).moveDisabled(item.kind == .divider && !arranging)
                 case .addHere(let section): addHere(section)
                 }
             }
             .onMove { from, destination in
-                // Arranging shows the cards and sections alone, so the indexes are the desk's own.
-                guard arranging, let first = from.first,
-                    let op = TodoDeskArrange.onMove(shown, from: first, to: destination)
-                else { return }
+                guard let first = from.first, let op = dropOp(from: first, to: destination) else { return }
                 todos.submit([op])
             }
             if shown.isEmpty, mode != .desk {
@@ -236,6 +231,31 @@ struct TodoDeskPanel<ListContent: View>: View {
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 36)
         .environment(\.editMode, .constant(arranging ? .active : .inactive))
+    }
+
+    /// The move a drag made. Arranging draws the cards and sections alone, so its indexes are the
+    /// desk's own. Otherwise the list also holds each section's add row: a card dropped before one,
+    /// or below the last, goes to the end of that section, and one dropped before a card or a
+    /// section title goes before it.
+    private func dropOp(from: Int, to destination: Int) -> TodoOp? {
+        if arranging || mode != .desk {
+            return TodoDeskArrange.onMove(shown, from: from, to: destination)
+        }
+        let rows = deskRows
+        guard rows.indices.contains(from), case .item(let moved) = rows[from], moved.kind == .todo else {
+            return nil
+        }
+        let place: TodoDeskArrange.Drop
+        if destination >= rows.count {
+            guard case .addHere(let last)? = rows.last else { return nil }
+            place = .endOfSection(last.dividerId)
+        } else {
+            switch rows[destination] {
+            case .item(let target): place = .before(TodoDeskArrange.ref(target))
+            case .addHere(let section): place = .endOfSection(section.dividerId)
+            }
+        }
+        return TodoDeskArrange.drop(shown, moving: TodoDeskArrange.ref(moved), place)
     }
 
     /// A row of the desk's list: a card or a section's heading, or the line that adds into the

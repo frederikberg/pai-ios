@@ -229,4 +229,26 @@ final class TodosDeskDragTests: XCTestCase {
         XCTAssertEqual(try drawn(after: 4, to: 0), ["t4", "t1", "t2", "d1", "t3"], "up to the top section")
         XCTAssertEqual(try drawn(after: 4, to: 2), ["t1", "t2", "t4", "d1", "t3"], "to the end of the first section")
     }
+
+    private func dropped(_ moving: String, _ place: TodoDeskArrange.Drop) throws -> [String]? {
+        let items = desk()
+        guard let op = TodoDeskArrange.drop(items, moving: moving, place) else { return nil }
+        let change = TodosQueuedChange(
+            changeId: "c", summary: nil, ops: [op], source: "test", principal: nil,
+            queuedAt: "2026-11-26T09:00:00+00:00")
+        return TodosOverlay.applyDeskOps(items, changes: [change], todos: [:]).map(TodoDeskArrange.ref)
+    }
+
+    /// Outside Arrange the list also holds each section's add row: dropping on one, or below the
+    /// last, is the end of that section.
+    func testACardDroppedOnASectionsAddRowGoesToItsEnd() async throws {
+        XCTAssertEqual(try dropped("t1", .endOfSection(nil)), ["t2", "t1", "d1", "t3", "t4"])
+        XCTAssertEqual(try dropped("t1", .endOfSection("d1")), ["t2", "d1", "t3", "t4", "t1"])
+        XCTAssertEqual(try dropped("t3", .endOfSection(nil)), ["t1", "t2", "t3", "d1", "t4"])
+        XCTAssertNil(try dropped("t2", .endOfSection(nil)), "already last in its section")
+        XCTAssertNil(try dropped("t4", .endOfSection("d1")), "already last in its section")
+        XCTAssertEqual(try dropped("t1", .before("t4")), ["t2", "d1", "t3", "t1", "t4"])
+        XCTAssertEqual(try dropped("t4", .before("d1")), ["t1", "t2", "t4", "d1", "t3"], "above the next title")
+        XCTAssertNil(try dropped("t1", .before("t2")), "already there")
+    }
 }
