@@ -197,7 +197,6 @@ struct TodoPageScreen: View {
         .task(id: resolved?.key) { if let resolved { environment.todosPlace.shown(resolved) } }
         .onChange(of: deskMode) { _, mode in environment.todoDeskModes.set(mode, for: deskKind) }
         .task(id: loadKey) { await load() }
-        .onAppear { fronts += 1 }
         .onChange(of: scenePhase) { _, phase in if phase == .active { fronts += 1 } }
         .task { openFixtureState() }
         .task(id: rows.count) { tickForFixture() }
