@@ -254,7 +254,6 @@ public struct Todo: Codable, Equatable, Sendable, Identifiable {
     public var body: String?
     public var bodyHash: String
     public var status: TodoStatus
-    public var inbox: Bool
     public var horizon: TodoHorizon
     public var when: TodoWhen?
     public var someday: Bool
@@ -285,7 +284,7 @@ public struct Todo: Codable, Equatable, Sendable, Identifiable {
     public var foldedIds: [String]?
 
     enum CodingKeys: String, CodingKey {
-        case id, number, ref, depth, rank, title, body, status, inbox, horizon, when, someday, deadline
+        case id, number, ref, depth, rank, title, body, status, horizon, when, someday, deadline
         case `repeat`, tags, links, attachments, checklist, key, created, version, asleep, context
         case listId = "list_id"
         case parentId = "parent_id"

@@ -150,10 +150,9 @@ struct TodoRowView: View {
     }
 
     private func listLabel(_ name: String) -> some View {
-        HStack(spacing: 3) {
-            Circle().fill((model.listColor ?? .slate).swatch).frame(width: 6, height: 6)
-            Text(name).lineLimit(1)
-        }
+        Circle().fill((model.listColor ?? .slate).swatch).frame(width: 8, height: 8)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("List \(name)")
     }
 
     static func lightColor(_ light: TodoDates.Light) -> Color {

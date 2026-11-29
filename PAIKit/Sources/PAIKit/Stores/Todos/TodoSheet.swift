@@ -27,6 +27,32 @@ public enum TodoFieldOps {
             ])
     }
 
+    /// Taking the day off a todo: it stops repeating, and the nudges that count from the day go
+    /// with it (removed first, so the ops hold whether or not the server cascades). `nudges` are
+    /// the ones known on the todo.
+    public static func clearingDay(_ todo: Todo, nudges: [TodoNudge]) -> [TodoOp] {
+        var set: [String: PaiJSONValue] = ["when": .null]
+        if todo.repeat != nil { set["repeat"] = .null }
+        return nudges.filter { $0.kind == "before" && $0.basis != "deadline" }.map { nudgeRemove($0.id) }
+            + [update(todo.id, set)]
+    }
+
+    /// Taking the deadline off a todo, with the nudges that count from it.
+    public static func clearingDeadline(_ todo: Todo, nudges: [TodoNudge]) -> [TodoOp] {
+        nudges.filter { $0.kind == "before" && $0.basis == "deadline" }.map { nudgeRemove($0.id) }
+            + [deadline(todo.id, date: nil)]
+    }
+
+    /// The nudges a todo can still have: one that counts from a day or deadline it no longer has is
+    /// gone with it, whether the server has answered yet or not.
+    public static func nudgesKept(_ nudges: [TodoNudge], for todo: Todo?) -> [TodoNudge] {
+        guard let todo else { return nudges }
+        return nudges.filter { nudge in
+            guard nudge.kind == "before" else { return true }
+            return nudge.basis == "deadline" ? todo.deadline != nil : todo.when != nil
+        }
+    }
+
     public static func someday(_ todoId: String, _ on: Bool) -> TodoOp { update(todoId, ["someday": .bool(on)]) }
 
     public static func deadline(_ todoId: String, date: String?, leadDays: Int? = nil) -> TodoOp {

@@ -38,6 +38,12 @@ public final class DraftStore {
     /// — a consumer reacts to the bump itself, not to a boolean.
     public internal(set) var composerFocusNonce = 0
 
+    /// Forgets the drafts this device kept, for a run that must start from none (a screenshot
+    /// run launches the app once per section against one installation).
+    public static func forgetLocalDrafts(in storage: SettingsKeyValueStore) {
+        storage.setData(nil, forKey: Keys.localDrafts)
+    }
+
     private enum Keys {
         static let localDrafts = "drafts.local"
         static let deviceId = "drafts.deviceId"

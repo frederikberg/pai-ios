@@ -5,7 +5,8 @@ import Foundation
 /// `shell/horizon.tsx` by the same rules (pai-cloud `docs/architecture/todos.md` → *Colour and
 /// symbols*), so a tag wears the same colour on the phone and in the browser.
 public enum TodoColor: String, CaseIterable, Codable, Sendable {
-    case rose, orange, amber, lime, emerald, teal, sky, blue, indigo, violet, fuchsia, slate
+    case red, rose, orange, amber, yellow, lime, green, emerald, teal, cyan, sky, blue, indigo, violet, purple, fuchsia,
+        brown, slate
 
     /// One value per theme: light, then dark. `#rrggbb` or `#rrggbbaa`.
     public struct Pair: Equatable, Sendable {
@@ -30,18 +31,26 @@ public enum TodoColor: String, CaseIterable, Codable, Sendable {
                 chip: Pair(light: values[4], dark: values[5]), chipText: Pair(light: values[6], dark: values[7]))
         }
         switch self {
+        case .red:
+            return hue(["#dc2626", "#ef4444", "#b91c1c", "#f87171", "#fee2e2", "#450a0a99", "#991b1b", "#fca5a5"])
         case .rose:
             return hue(["#f43f5e", "#fb7185", "#e11d48", "#fb7185", "#ffe4e6", "#4c051999", "#9f1239", "#fda4af"])
         case .orange:
             return hue(["#f97316", "#fb923c", "#ea580c", "#fb923c", "#ffedd5", "#43140799", "#9a3412", "#fdba74"])
         case .amber:
             return hue(["#f59e0b", "#fbbf24", "#d97706", "#fbbf24", "#fef3c7", "#451a0399", "#78350f", "#fcd34d"])
+        case .yellow:
+            return hue(["#eab308", "#facc15", "#a16207", "#facc15", "#fef9c3", "#42200699", "#713f12", "#fde047"])
         case .lime:
             return hue(["#84cc16", "#a3e635", "#4d7c0f", "#a3e635", "#ecfccb", "#1a2e0599", "#365314", "#bef264"])
+        case .green:
+            return hue(["#22c55e", "#4ade80", "#16a34a", "#4ade80", "#dcfce7", "#052e1699", "#166534", "#86efac"])
         case .emerald:
             return hue(["#10b981", "#34d399", "#059669", "#34d399", "#d1fae5", "#022c2299", "#065f46", "#6ee7b7"])
         case .teal:
             return hue(["#14b8a6", "#2dd4bf", "#0d9488", "#2dd4bf", "#ccfbf1", "#042f2e99", "#115e59", "#5eead4"])
+        case .cyan:
+            return hue(["#06b6d4", "#22d3ee", "#0891b2", "#22d3ee", "#cffafe", "#08334499", "#155e75", "#67e8f9"])
         case .sky:
             return hue(["#0ea5e9", "#38bdf8", "#0284c7", "#38bdf8", "#e0f2fe", "#082f4999", "#075985", "#7dd3fc"])
         case .blue:
@@ -50,15 +59,21 @@ public enum TodoColor: String, CaseIterable, Codable, Sendable {
             return hue(["#6366f1", "#818cf8", "#4f46e5", "#818cf8", "#e0e7ff", "#1e1b4b99", "#3730a3", "#a5b4fc"])
         case .violet:
             return hue(["#8b5cf6", "#a78bfa", "#7c3aed", "#a78bfa", "#ede9fe", "#2e106599", "#5b21b6", "#c4b5fd"])
+        case .purple:
+            return hue(["#9333ea", "#b873f8", "#7e22ce", "#c084fc", "#f3e8ff", "#3b076499", "#6b21a8", "#d8b4fe"])
         case .fuchsia:
             return hue(["#d946ef", "#e879f9", "#c026d3", "#e879f9", "#fae8ff", "#4a044e99", "#86198f", "#f0abfc"])
+        case .brown:
+            return hue(["#a16b4a", "#c08a68", "#8a5a3c", "#c9966f", "#f3e8e0", "#3a241799", "#5e3b25", "#e0c3ab"])
         case .slate:
             return hue(["#94a3b8", "#64748b", "#64748b", "#94a3b8", "#f1f5f9", "#1e293b", "#334155", "#cbd5e1"])
         }
     }
 
-    /// Colours a name can be given without a choice: every hue but the grey.
-    static let derivable: [TodoColor] = allCases.filter { $0 != .slate }
+    /// Colours a name can be given without a choice: the hues a name hashes into; the others are only ever chosen.
+    static let derivable: [TodoColor] = [
+        .rose, .orange, .amber, .lime, .emerald, .teal, .sky, .blue, .indigo, .violet, .fuchsia,
+    ]
 
     /// Hex values that name a palette colour: a stored colour may hold one instead of its key.
     static let legacyHex: [String: TodoColor] = [
@@ -203,7 +218,7 @@ public struct TodoIdentity: Equatable, Sendable {
     static let builtins: [String: TodoIdentity] = [
         "today": TodoIdentity(icon: .sun, color: .amber), "upcoming": TodoIdentity(icon: .calendar, color: .rose),
         "all": TodoIdentity(icon: .layers, color: .sky), "chrono": TodoIdentity(icon: .clock, color: .slate),
-        "inbox": TodoIdentity(icon: .inbox, color: .blue), "logbook": TodoIdentity(icon: .done, color: .emerald),
+        "logbook": TodoIdentity(icon: .done, color: .emerald),
     ]
 
     /// The one tag a query is, when it is exactly `tag:<name>` (or `tag:"<name>"`).

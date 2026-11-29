@@ -31,7 +31,7 @@ struct TodoSelectionBar: View {
                 Divider()
                 TodoPickerPanel(picker: picker, editing: editing) { onPick(nil) }
                     .id(picker)
-                    .frame(height: 300)
+                    .frame(height: 344)
             }
         }
         .background(PaiPalette.Semantic.panelBackground.ignoresSafeArea(edges: .bottom))

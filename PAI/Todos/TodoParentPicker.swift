@@ -73,6 +73,8 @@ struct TodoParentPicker: View {
             .navigationTitle("Move under")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // A principal item stays while the search field is up; the title alone goes.
+                ToolbarItem(placement: .principal) { Text("Move under").font(.headline) }
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
             .task(id: text) { await search(text) }

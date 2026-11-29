@@ -85,7 +85,7 @@ public enum TodosOverlay {
             listId: op.string("list") ?? parent?.listId ?? context.defaultListId ?? "",
             parentId: parent?.id, rootId: parent?.rootId ?? id, depth: parent.map { $0.depth + 1 } ?? 0, rank: "",
             title: op.string("title") ?? "", bodyPreview: bodyPreview(body ?? ""), body: body, bodyHash: "",
-            status: .open, inbox: op.bool("inbox") ?? false,
+            status: .open,
             horizon: op.string("horizon").map { TodoHorizon.knownValues[$0] ?? .unrecognized($0) } ?? .whenever,
             when: op.decoded("when", as: TodoWhen.self), someday: op.bool("someday") ?? false,
             deadline: op.decoded("deadline", as: TodoDeadline.self), repeat: op.decoded("repeat", as: TodoRepeat.self),
@@ -122,11 +122,14 @@ public enum TodosOverlay {
             if let horizon = set.string("horizon") {
                 next.horizon = TodoHorizon.knownValues[horizon] ?? .unrecognized(horizon)
             }
-            if set.has("when") { next.when = set.decoded("when", as: TodoWhen.self) }
+            if set.has("when") {
+                next.when = set.decoded("when", as: TodoWhen.self)
+                // A repeat counts from the day: without one a todo repeats no longer.
+                if next.when == nil { next.repeat = nil }
+            }
             if let someday = set.bool("someday") { next.someday = someday }
             if set.has("deadline") { next.deadline = set.decoded("deadline", as: TodoDeadline.self) }
             if set.has("repeat") { next.repeat = set.decoded("repeat", as: TodoRepeat.self) }
-            if let inbox = set.bool("inbox") { next.inbox = inbox }
         case "todo.body":
             if let body = op.string("set") {
                 next.body = body

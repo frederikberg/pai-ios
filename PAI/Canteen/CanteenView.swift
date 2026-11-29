@@ -90,8 +90,9 @@ private struct CanteenEntryRow: View {
         .accessibilityIdentifier("canteen-entry-\(entry.id)")
     }
 
+    /// Each button keeps its words on one line; a row too narrow for all of them wraps whole buttons.
     private var links: some View {
-        HStack(spacing: 8) {
+        TodoFlowLayout(spacing: 8) {
             if let link = entry.link, let url = URL(string: link) {
                 Link(destination: url) {
                     Label("Order form", systemImage: "arrow.up.right.square")

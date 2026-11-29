@@ -23,7 +23,7 @@ struct TodoDeskPanel<ListContent: View>: View {
     /// The cards can be dragged into a new order, sections included.
     @State private var arranging = false
     /// The section being named: a new one (nil id) or one renamed.
-    @State private var naming: (id: String?, title: String)?
+    @State private var naming: (id: String?, title: String, after: TodoAddDeskSection?)?
     /// How the desk was open before it was folded, which a tap on the folded bar brings back.
     @State private var lastOpen = TodoDeskMode.split
 
@@ -158,7 +158,8 @@ struct TodoDeskPanel<ListContent: View>: View {
             "todosDeskAddHere", String(deskRows.filter { if case .addHere = $0 { true } else { false } }.count))
     }
 
-    /// A new section goes last, as on the web; a renamed one keeps its place.
+    /// A new section goes where it was asked for (under the add row's section), or last from the
+    /// menu, as on the web; a renamed one keeps its place.
     private func saveSection() {
         guard let naming else { return }
         let title = naming.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -167,7 +168,8 @@ struct TodoDeskPanel<ListContent: View>: View {
         if let id = naming.id {
             todos.submit([TodoFieldOps.deskSection(id: id, title: title, position: nil)])
         } else {
-            todos.submit([TodoFieldOps.deskSection(id: TodosStore.uuidv7(), title: title)])
+            let position = naming.after.map { TodoDeskSections.end(of: $0.dividerId, in: todos.deskItems) } ?? .last
+            todos.submit([TodoFieldOps.deskSection(id: TodosStore.uuidv7(), title: title, position: position)])
         }
     }
 
@@ -186,7 +188,7 @@ struct TodoDeskPanel<ListContent: View>: View {
     /// New section, Arrange and the two clears: the desk's less used actions.
     private var actionsMenu: some View {
         Menu {
-            Button("New section", systemImage: "plus") { naming = (nil, "") }
+            Button("New section", systemImage: "plus") { naming = (nil, "", nil) }
             Button("Arrange", systemImage: "arrow.up.arrow.down") { withAnimation(.snappy) { arranging = true } }
                 .disabled(shown.count < 2 || arranging)
             Button("Clear done", systemImage: "checkmark.circle") {
@@ -268,20 +270,27 @@ struct TodoDeskPanel<ListContent: View>: View {
     }
 
     private func addHere(_ section: TodoAddDeskSection) -> some View {
-        Button {
-            onAddHere(section)
-        } label: {
-            Label("Add here", systemImage: "plus")
-                .font(.subheadline)
-                .foregroundStyle(PaiPalette.primary500)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+        HStack(spacing: 16) {
+            Button {
+                onAddHere(section)
+            } label: {
+                Label("Add here", systemImage: "plus").frame(minHeight: 36)
+            }
+            .accessibilityLabel("Add a todo to \(section.title)")
+            Button {
+                naming = (nil, "", section)
+            } label: {
+                Label("New section", systemImage: "rectangle.split.1x2").frame(minHeight: 36)
+            }
+            .accessibilityLabel("New section after \(section.title)")
+            Spacer(minLength: 0)
         }
+        .font(.subheadline)
+        .foregroundStyle(PaiPalette.primary500)
         .buttonStyle(.plain)
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .moveDisabled(true)
-        .accessibilityLabel("Add a todo to \(section.title)")
     }
 
     @ViewBuilder private func deskRow(_ item: TodoDeskItem) -> some View {
@@ -293,7 +302,7 @@ struct TodoDeskPanel<ListContent: View>: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .contextMenu {
-                    Button("Rename", systemImage: "pencil") { naming = (item.id, item.title ?? "") }
+                    Button("Rename", systemImage: "pencil") { naming = (item.id, item.title ?? "", nil) }
                     Button("Remove title only", systemImage: "text.badge.minus") {
                         TodoUndoToast.show(
                             "Section title removed",

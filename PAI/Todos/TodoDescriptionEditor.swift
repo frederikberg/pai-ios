@@ -153,10 +153,7 @@ struct TodoDescriptionScreen: View {
         .toolbar {
             ToolbarItem(placement: .principal) { TodoDescriptionHeading(subtitle: todo.title) }
             ToolbarItem(placement: .confirmationAction) {
-                HStack(spacing: 10) {
-                    if let saver { status(saver.state) }
-                    Button("Done") { dismiss() }
-                }
+                Button("Done") { dismiss() }
             }
         }
         .onAppear(perform: begin)
@@ -179,6 +176,12 @@ struct TodoDescriptionScreen: View {
             }
             TodoPlainTextEditor(
                 text: words(of: saver), isFocused: canEdit, isEditable: canEdit, onPasteImages: pasteHandler)
+            // Under the words, not in the bar: a status that changes width there pushes Done aside.
+            HStack {
+                Spacer()
+                status(saver.state)
+            }
+            .frame(height: 20)
         }
         .padding(.horizontal, 16)
         .task(id: saver.text) {
