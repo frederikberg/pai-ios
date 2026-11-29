@@ -968,8 +968,9 @@ app_switch_steps() {
   local who=$1; shift
   screenshot "app-switch-$who-start" -PaiFixtureRoute apps "$@"
   for step in open:todos banner session apps; do
+    # An artifact path may hold no colon, which `open:<app id>` has.
     curl -sS --max-time 5 -X POST "http://127.0.0.1:8765/apps/step?do=$step" \
-      -o "artifacts/app-switch-$who-$step.json" || true
+      -o "artifacts/app-switch-$who-${step//:/-}.json" || true
   done
   sleep 2
   sim_screenshot "$udid" "artifacts/screen-app-switch-$who-marked.png" || true
@@ -995,6 +996,11 @@ if want app-switch; then
     -o artifacts/app-switch-bench.json || true
   cat artifacts/app-switch-bench.json || true
   echo
+  python3 - artifacts/app-switch-bench.json <<'PY' || { echo "::error::app-switch-bench: no timing, see app-switch-bench.json"; fail=1; }
+import json, sys
+report = json.load(open(sys.argv[1]))
+sys.exit(0 if report.get("thereMs", {}).get("count", 0) > 0 else 1)
+PY
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
