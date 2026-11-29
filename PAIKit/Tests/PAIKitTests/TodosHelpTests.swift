@@ -4,28 +4,26 @@ import XCTest
 
 final class TodosHelpTests: XCTestCase {
 
-    /// The pictures are made from one example tree: a row of a picture is a todo of the tree that
-    /// matches, a parent named beside it is a todo of the tree that does not need to, and the one
-    /// that does not match never stands as a row of its own.
-    func testEveryPictureIsMadeOfTheExampleTree() {
-        let example = TodoHelp.subtaskExample
-        let titles = Set(example.map(\.title))
-        let unmatched = Set(example.filter { !$0.matches }.map(\.title))
-        XCTAssertFalse(unmatched.isEmpty, "the example needs a todo the search does not find")
+    /// The pictures are made of one sample: every row of a picture is a todo of it, and a
+    /// subtask shown without its parent above it names the parent.
+    func testEveryPictureIsMadeOfTheSampleTodos() {
+        let titles = Set(TodoHelp.treeSample.map(\.title))
         XCTAssertEqual(TodoHelp.subtaskModes.count, 3)
         for mode in TodoHelp.subtaskModes {
             XCTAssertFalse(mode.rows.isEmpty, mode.name)
             for row in mode.rows {
                 XCTAssertTrue(titles.contains(row.title), "\(mode.name): \(row.title)")
-                XCTAssertFalse(unmatched.contains(row.title), "\(mode.name): \(row.title) does not match")
                 if let parent = row.parent { XCTAssertTrue(titles.contains(parent), "\(mode.name): \(parent)") }
             }
         }
     }
 
-    /// Topics are addressed by id.
-    func testTopicsCanBeToldApart() {
+    /// Topics are addressed by id, and every piece of text closes the code spans it opens.
+    func testTopicsCanBeToldApartAndTheirCodeSpansClose() {
         XCTAssertEqual(Set(TodoHelp.topics.map(\.id)).count, TodoHelp.topics.count)
-        XCTAssertTrue(TodoHelp.topics.contains { !$0.subtaskModes.isEmpty })
+        for topic in TodoHelp.topics {
+            let texts = [topic.lead] + topic.paragraphs + topic.rules + topic.entries.map(\.text)
+            for text in texts { XCTAssertEqual(text.filter { $0 == "`" }.count % 2, 0, text) }
+        }
     }
 }

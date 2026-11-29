@@ -2,14 +2,18 @@ import Foundation
 
 /// The words of Todos' Help page: what a todo's fields are, what asleep and awake mean, the
 /// statuses, the query language, the three ways a view shows subtasks, scopes, and the desk
-/// against Today. The screen only draws them.
+/// against Today. The screen only draws them. Text in `backticks` is a piece of the query
+/// language and is drawn as code.
 public enum TodoHelp {
+    public static let intro =
+        "How Todos works in one page: what a todo holds, when it is awake, how to search, and how a view draws subtasks."
+
     public struct Entry: Equatable, Sendable, Identifiable {
         public let term: String
         public let text: String
-        /// An SF Symbol, drawn beside the term when the entry stands for a field or a state.
+        /// An SF Symbol, drawn beside the term.
         public let symbol: String?
-        /// Set in a monospaced face: a piece of the query language to type as written.
+        /// The term is typed as written: set in a monospaced face.
         public let isCode: Bool
 
         public var id: String { term }
@@ -22,25 +26,25 @@ public enum TodoHelp {
         }
     }
 
-    /// One row of a small picture of a list: a title, how deep it sits, whether it matched the
-    /// search, and the parent's name where the row stands without it above.
+    /// One row of a small picture of a list: a title, how deep it sits, how many matches sit
+    /// folded inside it, and the parent's name where the row stands without it above.
     public struct PictureRow: Equatable, Sendable, Identifiable {
         public let title: String
         public let depth: Int
-        public let matches: Bool
+        public let inside: Int?
         public let parent: String?
 
         public var id: String { "\(depth)/\(title)" }
 
-        init(_ title: String, depth: Int = 0, matches: Bool = true, parent: String? = nil) {
+        init(_ title: String, depth: Int = 0, inside: Int? = nil, parent: String? = nil) {
             self.title = title
             self.depth = depth
-            self.matches = matches
+            self.inside = inside
             self.parent = parent
         }
     }
 
-    /// One of a view's three Subtasks modes with the list it makes of `TodoHelp.subtaskExample`.
+    /// One of a view's three Subtasks modes with the list it makes of `TodoHelp.treeSample`.
     public struct SubtaskMode: Equatable, Sendable, Identifiable {
         public let name: String
         public let text: String
@@ -54,223 +58,188 @@ public enum TodoHelp {
         public let title: String
         public let symbol: String
         public let color: TodoColor
-        /// What the topic is about, in a sentence or two.
+        /// One sentence under the title.
         public let lead: String
         public let entries: [Entry]
+        /// Plain paragraphs, drawn before the entries.
+        public let paragraphs: [String]
+        /// Short rules, drawn as a list before the entries.
+        public let rules: [String]
         /// Only the Subtasks topic has these.
         public let subtaskModes: [SubtaskMode]
-        /// A closing remark under the entries.
+        /// A closing remark under the rest.
         public let note: String?
+
+        init(
+            id: String, title: String, symbol: String, color: TodoColor, lead: String,
+            entries: [Entry] = [], paragraphs: [String] = [], rules: [String] = [],
+            subtaskModes: [SubtaskMode] = [], note: String? = nil
+        ) {
+            self.id = id
+            self.title = title
+            self.symbol = symbol
+            self.color = color
+            self.lead = lead
+            self.entries = entries
+            self.paragraphs = paragraphs
+            self.rules = rules
+            self.subtaskModes = subtaskModes
+            self.note = note
+        }
     }
 
-    /// The tree every Subtasks picture is made from. Rows with `matches` are what the search
-    /// finds; "Garden" does not match, one of its subtasks does.
-    public static let subtaskExample: [PictureRow] = [
-        PictureRow("Plan trip"),
-        PictureRow("Book train", depth: 1),
-        PictureRow("Pack bag", depth: 1),
-        PictureRow("Garden", matches: false),
-        PictureRow("Buy seeds", depth: 1),
+    /// The todos every Subtasks picture is made of: depth 1 is a subtask.
+    public static let treeSample: [PictureRow] = [
+        PictureRow("Plan the trip"),
+        PictureRow("Book the train", depth: 1),
+        PictureRow("Pack the bag", depth: 1),
+        PictureRow("Water the plants"),
     ]
 
     public static let subtaskModes: [SubtaskMode] = [
         SubtaskMode(
             name: "Under their parent",
-            text: "A match sits under the nearest match above it. A match with none above it is a row of its own.",
+            text: "A matching subtask sits under its matching parent, one row per top-level todo.",
             rows: [
-                PictureRow("Plan trip"),
-                PictureRow("Book train", depth: 1),
-                PictureRow("Pack bag", depth: 1),
-                PictureRow("Buy seeds", parent: "Garden"),
+                PictureRow("Plan the trip", inside: 2),
+                PictureRow("Book the train", depth: 1),
+                PictureRow("Pack the bag", depth: 1),
+                PictureRow("Water the plants"),
             ]),
         SubtaskMode(
             name: "Every match on its own",
-            text: "Each match is a row, whatever it is under.",
+            text: "Every matching todo is a row, whatever its parent.",
             rows: [
-                PictureRow("Plan trip"),
-                PictureRow("Book train", parent: "Plan trip"),
-                PictureRow("Pack bag", parent: "Plan trip"),
-                PictureRow("Buy seeds", parent: "Garden"),
+                PictureRow("Plan the trip"),
+                PictureRow("Book the train"),
+                PictureRow("Pack the bag"),
+                PictureRow("Water the plants"),
             ]),
         SubtaskMode(
             name: "Only the next subtask",
             text:
-                "For each matching todo without a parent, its first open subtask, or the todo itself when it has none. Matching subtasks of a todo that does not match disappear.",
+                "One row per matching top-level todo: its first open subtask, or the todo itself when it has none. Matching subtasks of a todo that does not match disappear.",
             rows: [
-                PictureRow("Book train", parent: "Plan trip")
+                PictureRow("Book the train", parent: "Plan the trip"),
+                PictureRow("Water the plants"),
             ]),
     ]
 
     public static let topics: [Topic] = [
         Topic(
-            id: "fields",
-            title: "What a todo holds",
-            symbol: "checklist",
-            color: .blue,
-            lead: "Only a title is needed. Everything else is optional and can be added later.",
+            id: "fields", title: "What a todo holds", symbol: "checklist", color: .blue,
+            lead: "Only the title is required; every other field is optional.",
             entries: [
                 Entry(
-                    "Title", "What it is, in a line. A long title moves its overflow into the description.",
-                    symbol: "textformat"),
-                Entry("Description", "Longer text, notes, a checklist in words.", symbol: "text.alignleft"),
-                Entry("List", "Where it lives. The list decides who sees it.", symbol: "list.bullet"),
-                Entry("Tags", "Labels, written #name. A slash nests them: #home/garden.", symbol: "number"),
+                    "Title and description",
+                    "The title says what it is; the description holds the detail, links and pasted files.",
+                    symbol: "text.alignleft"),
+                Entry("List", "Decides who sees the todo: your own list, or a shared one.", symbol: "list.bullet"),
+                Entry(
+                    "Tags", "Labels you type as `#name`. A slash nests them: `#work/plans` is inside `#work`.",
+                    symbol: "number"),
                 Entry(
                     "Horizon",
-                    "How soon you want to get to it without naming a day: Next, This week, Soon or Whenever.",
+                    "How close it is to you: Next, This week, Soon, Whenever. A todo you never marked is Whenever.",
                     symbol: "scope"),
                 Entry(
                     "Planned day",
-                    "The day it is meant for, optionally with a time. The time is only orientation; it never notifies.",
+                    "The day it is meant for, with an optional time of day. A time is only orientation and never notifies. A future day puts the todo to sleep.",
                     symbol: "calendar"),
-                Entry(
-                    "Someday",
-                    "Hidden without a date. It stays asleep until you give it one or switch Someday off.",
-                    symbol: "moon.zzz"),
+                Entry("Someday", "Asleep with no day at all, until you give it one.", symbol: "moon.zzz"),
                 Entry(
                     "Deadline",
-                    "The day it is owed. It shows in Today a few days ahead, set in General settings as the lead time.",
+                    "The day it is owed. The lead time says how many days ahead it starts to count as due today.",
                     symbol: "flag"),
-                Entry(
-                    "Repeat",
-                    "Every day, every second week, on the first of the month. Ticking it moves it to the next day.",
-                    symbol: "repeat"),
+                Entry("Repeat", "After you tick it, it comes back on its next day.", symbol: "repeat"),
                 Entry(
                     "Nudges",
-                    "The only thing that notifies you: a reminder at a moment, or a number of days before a day or a deadline. Your default nudges are added by themselves when a day or deadline appears.",
+                    "The only thing that notifies you. A nudge exists only when you add one, for a time or relative to the planned day or the deadline.",
                     symbol: "bell"),
                 Entry(
-                    "Desk and sections",
-                    "Your own hand-ordered working set, split by headings. See Desk and Today below.",
+                    "Desk",
+                    "Your hand-ordered working set, with section headings. See Desk and Today below.",
                     symbol: "rectangle.stack"),
                 Entry(
-                    "Subtasks", "Todos under a todo. A subtask has its own fields and can have subtasks.",
+                    "Subtasks",
+                    "A todo can sit under another one, its parent. A todo without a parent is a top-level todo.",
                     symbol: "arrow.turn.down.right"),
-                Entry("Links", "Addresses and other todos it refers to.", symbol: "link"),
-                Entry("Attachments", "Pictures and files.", symbol: "paperclip"),
+                Entry(
+                    "Links and files",
+                    "A todo can link to sessions, notes, other todos and web pages, and carry attachments.",
+                    symbol: "paperclip"),
                 Entry("Status", "Open, done, dropped or deleted. See Status below.", symbol: "circle.dotted"),
-            ],
-            subtaskModes: [],
-            note: nil),
+            ]),
         Topic(
-            id: "sleep",
-            title: "Asleep and awake",
-            symbol: "moon.zzz",
-            color: .indigo,
-            lead:
-                "A todo is asleep while it is Someday or its planned day is still ahead. It wakes by itself when the day comes.",
+            id: "sleep", title: "Asleep and awake", symbol: "moon.zzz", color: .indigo,
+            lead: "A todo planned for later sleeps until its day, then wakes up by itself.",
             entries: [
-                Entry("Asleep", "Someday, or a planned day in the future. Nothing to do yet.", symbol: "moon.zzz"),
+                Entry("Asleep", "The todo is on Someday, or its planned day is still ahead.", symbol: "moon.zzz"),
                 Entry("Awake", "Everything else: no day, today, or a day that has passed.", symbol: "sun.max"),
                 Entry(
-                    "How to put one to sleep",
-                    "In the day picker, choose a day ahead or switch Someday on. Choosing today or no day wakes it.",
-                    symbol: "calendar.badge.clock"),
+                    "Waking up",
+                    "It happens by itself when the day comes. You set it through the day picker: choose a future day, or switch Someday on.",
+                    symbol: "alarm"),
             ],
-            subtaskModes: [],
             note:
-                "A view or a search that says nothing about it shows both. is:awake keeps only the awake ones and is:asleep only the sleeping ones."
+                "A search, view or scope that says nothing about it shows asleep and awake todos together. Add `is:awake` to see only the awake ones, or `is:asleep` for the sleeping ones."
         ),
         Topic(
-            id: "status",
-            title: "Status",
-            symbol: "circle.dotted",
-            color: .green,
-            lead: "A todo is always in one of four states.",
-            entries: [
-                Entry("Open", "Still to do. What lists show unless the query says otherwise.", symbol: "circle"),
-                Entry("Done", "Finished. It stays in the Logbook.", symbol: "checkmark.circle"),
-                Entry("Dropped", "Cancelled: decided against, not done.", symbol: "xmark.circle"),
-                Entry("Deleted", "Removed, but it can be restored.", symbol: "trash"),
-            ],
-            subtaskModes: [],
-            note: "A query that names no status shows open todos only. is:any shows all four."),
-        Topic(
-            id: "query",
-            title: "Searching and views",
-            symbol: "magnifyingglass",
-            color: .amber,
-            lead:
-                "Search and every view use one query language. Words narrow the result: each word you add must also hold.",
+            id: "status", title: "Status", symbol: "circle.dotted", color: .green,
+            lead: "Where a todo stands in its life.",
             entries: [
                 Entry(
-                    "tag:home  or  #home", "Todos with the tag, nested ones included.", symbol: "number", isCode: true),
-                Entry("list:Groceries", "Todos in that list.", symbol: "list.bullet", isCode: true),
+                    "Open", "Still to do. This is what a search shows unless it says otherwise.", symbol: "circle"),
+                Entry("Done", "Ticked off.", symbol: "checkmark.circle"),
                 Entry(
-                    "#a OR #b", "Either one. OR is a keyword and must be in capitals.", symbol: "arrow.triangle.branch",
-                    isCode: true),
-                Entry(
-                    "#a AND #b", "Both. AND is the same as writing the words side by side.", symbol: "plus",
-                    isCode: true),
-                Entry("NOT #a  or  -tag:a", "Leaves out what matches.", symbol: "minus.circle", isCode: true),
-                Entry(
-                    "(#a OR #b) #c", "Brackets matter only around an OR, to say what it joins.", symbol: "parentheses",
-                    isCode: true),
-                Entry("is:root", "Todos that have no parent.", symbol: "arrow.up.to.line", isCode: true),
-                Entry(
-                    "is:asleep  is:awake", "Only the sleeping or only the awake ones.", symbol: "moon.zzz", isCode: true
-                ),
-                Entry(
-                    "is:done  is:dropped  is:any", "Another status, or every status.", symbol: "checkmark.circle",
-                    isCode: true),
+                    "Dropped", "Cancelled: you decided not to do it. Kept, but not done.", symbol: "xmark.circle"),
+                Entry("Deleted", "In the bin. It can be restored.", symbol: "trash"),
             ],
-            subtaskModes: [],
-            note:
-                "AND, OR and NOT only count in capitals. In lowercase, and or or are searched for as words in the title and description, which is how \"is:root and is:asleep\" finds far fewer todos than \"is:root is:asleep\". Where a query says nothing about a kind of thing, it shows open todos, awake and asleep, and leaves out the tags marked quiet."
-        ),
+            note: "`is:done`, `is:dropped` and `is:deleted` pick one status; `is:any` matches all of them."),
         Topic(
-            id: "subtasks",
-            title: "Subtasks in a view",
-            symbol: "list.bullet.indent",
-            color: .teal,
+            id: "query", title: "The query language", symbol: "magnifyingglass", color: .amber,
+            lead: "The same words in the search box, in a view and in a scope.",
+            entries: [
+                Entry("#home", "Open todos tagged home, asleep or awake.", isCode: true),
+                Entry("#home is:awake", "Only those that are awake.", isCode: true),
+                Entry("is:root is:asleep", "Top-level todos that are asleep.", isCode: true),
+                Entry("deadline:<=7d", "Due within the next week, or overdue.", isCode: true),
+                Entry("#home OR #garden", "Either tag.", isCode: true),
+                Entry("is:done completed:-7d..today", "Ticked in the last week.", isCode: true),
+            ],
+            rules: [
+                "Words next to each other must all match (AND).",
+                "`AND`, `OR` and `NOT` only count in CAPITAL letters. In lowercase they are searched as ordinary words: `is:root and is:asleep` looks for the word “and” too.",
+                "A minus sign in front negates: `-is:done`, `-#home`.",
+                "Parentheses only matter around an `OR`: `#home (is:late OR deadline:<=3d)`.",
+                "`is:root` means a top-level todo, one without a parent.",
+                "Where a query is silent, it gets defaults: only open todos, asleep and awake together, and without tags you marked quiet. Name an axis (`is:done`, `is:awake`, the quiet tag) and that default steps aside.",
+            ]),
+        Topic(
+            id: "subtasks", title: "Subtasks in a view", symbol: "list.bullet.indent", color: .teal,
             lead:
-                "A view picks one of three ways to show subtasks. The pictures use this list, where \"Garden\" does not match the search but its subtask does.",
-            entries: [],
+                "Each view chooses how a todo and its subtasks are listed. Change it in the view’s settings under Subtasks.",
             subtaskModes: subtaskModes,
-            note: "With is:root in the query, the first two look the same, because no subtask matches."),
+            note: "With `is:root` in the query, the first two look the same: only top-level todos match."),
         Topic(
-            id: "scopes",
-            title: "Scopes",
-            symbol: "scope",
-            color: .violet,
-            lead:
-                "A scope is a named query, such as Work or Private, that you switch on to narrow everything at once.",
-            entries: [
-                Entry(
-                    "What it does", "While a scope is on, it is added to every view, list and the desk.",
-                    symbol: "line.3.horizontal.decrease.circle"),
-                Entry(
-                    "Where to set it",
-                    "Scopes are made and switched in Todos on the web. The one that is on narrows the phone as well.",
-                    symbol: "safari"),
-            ],
-            subtaskModes: [],
-            note: nil),
+            id: "scopes", title: "Scopes", symbol: "line.3.horizontal.decrease.circle", color: .violet,
+            lead: "A scope narrows everything at once.",
+            paragraphs: [
+                "A scope is a saved query laid over every view, every list and the desk, with their numbers. Work and Private are the usual two.",
+                "Switch scopes at the top of the page; a badge reminds you while one is on. Create them in Settings → Scopes, which appears once “Show scopes, views and the Changes screen” is on in General.",
+            ]),
         Topic(
-            id: "desk",
-            title: "Desk and Today",
-            symbol: "rectangle.stack",
-            color: .rose,
-            lead: "Today is a list the app works out. The desk is a list you arrange.",
+            id: "desk", title: "Desk and Today", symbol: "rectangle.stack", color: .rose,
+            lead: "Two places that look alike and are not.",
             entries: [
-                Entry(
-                    "Today",
-                    "Todos whose day is today or has passed, and those whose deadline is close. You do not place anything in it and cannot order it by hand.",
-                    symbol: "sun.max"),
                 Entry(
                     "Desk",
-                    "Your working set, in your order, with headings. You decide what goes on it. It never expires by itself.",
+                    "The few todos you chose to work on, in the order you put them, split by section headings. Nothing on it expires; it stays until you take it off.",
                     symbol: "rectangle.stack"),
                 Entry(
-                    "Both at once",
-                    "A todo on the desk stays where it was and wears a dot in its circle. Being on the desk does not put it in Today.",
-                    symbol: "circle.inset.filled"),
-                Entry(
-                    "At the end of the day",
-                    "When the day rolls over, what you finished leaves the desk. The rest stays.",
-                    symbol: "moon"),
-            ],
-            subtaskModes: [],
-            note: nil),
+                    "Today",
+                    "The desk first, then everything else that is due: planned for today or earlier, or with a deadline inside its lead time. It fills itself.",
+                    symbol: "sun.max"),
+            ]),
     ]
 }
