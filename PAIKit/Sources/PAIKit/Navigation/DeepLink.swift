@@ -17,6 +17,10 @@ public enum DeepLink: Equatable, Sendable, Hashable {
     case createSession
     /// The Action Button's landing screen — see ``Route/quickActions``.
     case quickActions
+    /// The Sessions app, on the screens it was left on, as picking it in the Apps list opens it:
+    /// what the Open Sessions action opens. ``routes`` (the session list) is never applied for it;
+    /// `RootView` switches to the app instead.
+    case sessions
     /// A tapped push notification, named only by its own id — at send time the backend
     /// does not yet know which transcript message it will resolve to (`notifications.py`'s anchor
     /// is filled in lazily), so the payload can only ever carry the notification's own id. Unlike
@@ -60,6 +64,7 @@ public enum DeepLink: Equatable, Sendable, Hashable {
         case .notesList: return [.notes]
         case .createSession: return [.createSession]
         case .quickActions: return [.quickActions]
+        case .sessions: return []
         case .notification: return [.notifications]
         case .browser(let name?): return [.browserList, .browser(name: name)]
         case .browser(nil): return [.browserList]
@@ -83,7 +88,7 @@ public enum DeepLink: Equatable, Sendable, Hashable {
     /// the link is opening.
     public var dismissesOverlays: Bool {
         switch self {
-        case .quickActions, .alarm, .newTodo, .describeTodo: return true
+        case .quickActions, .sessions, .alarm, .newTodo, .describeTodo: return true
         // The todo opens as a sheet of its own, which another one presented would hide.
         case .todos(_, .some): return true
         case .session, .note, .notesList, .createSession, .notification, .browser, .reports, .weather, .todos:
@@ -146,7 +151,7 @@ extension DeepLink {
     /// through an App Intent.
     ///
     /// `pai://session/<id>`, `pai://note/<id>`, `pai://notes`, `pai://createsession`,
-    /// `pai://quickactions`, `pai://alarm`, `pai://weather`, `pai://browser`, `pai://browser/<name>`, `pai://reports` and `pai://reports/<id>`. Rejects
+    /// `pai://quickactions`, `pai://sessions`, `pai://alarm`, `pai://weather`, `pai://browser`, `pai://browser/<name>`, `pai://reports` and `pai://reports/<id>`. Rejects
     /// anything else rather than guessing, including a well-formed URL with an unknown host — a
     /// link the app does not understand must not silently open some other screen.
     public static func from(url: URL) -> DeepLink? {
@@ -182,6 +187,9 @@ extension DeepLink {
         case "quickactions":
             guard segments.count == 1 else { return nil }
             return .quickActions
+        case "sessions":
+            guard segments.count == 1 else { return nil }
+            return .sessions
         case "alarm":
             guard segments.count == 1 else { return nil }
             return .alarm(id: nil)
@@ -317,6 +325,7 @@ extension DeepLink {
         case .notesList: return URL(string: "pai://notes")
         case .createSession: return URL(string: "pai://createsession")
         case .quickActions: return URL(string: "pai://quickactions")
+        case .sessions: return URL(string: "pai://sessions")
         case .notification(let id): return URL(string: "pai://notification/\(Self.escape(id))")
         case .browser(let name?): return URL(string: "pai://browser/\(Self.escape(name))")
         case .browser(nil): return URL(string: "pai://browser")

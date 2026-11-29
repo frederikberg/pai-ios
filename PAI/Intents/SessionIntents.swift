@@ -135,3 +135,20 @@ struct SessionTypeEntityQuery: EntityQuery, EntityStringQuery {
         return types.filter { $0.id != "fast" && $0.id != "home" }.map(SessionTypeEntity.init)
     }
 }
+
+/// Open the Sessions app where it was left, as picking it in the Apps list does. Listed in the
+/// Shortcuts app's actions, so the Action button can run it; the app's ten App Shortcut phrase
+/// sets are taken.
+struct OpenSessionsIntent: AppIntent {
+    static var title: LocalizedStringResource { "Open Sessions" }
+    static var description: IntentDescription { IntentDescription("Open the Sessions app in PAI.") }
+    static var openAppWhenRun: Bool { true }
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        DeepLinkInbox.shared.receive(.sessions)
+        return .result()
+    }
+}
