@@ -580,6 +580,14 @@ struct RootView: View {
             OverlayDismissal.dismissAll { addingTodo = true }
             return
         }
+        // The Sessions app opens as a pick in the Apps list does, on the screens it was left on.
+        if link == .sessions, let sessions = AppRegistry.all.first(where: { $0.id == AppRegistry.sessionsID }) {
+            OverlayDismissal.dismissAll {
+                environment.appPlaces.isShowingApps = false
+                environment.open(sessions)
+            }
+            return
+        }
         // A todo by its number: the page the link names, then the todo's own sheet over it.
         if case .todos(_, let number?) = link {
             OverlayDismissal.dismissAll {

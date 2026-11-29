@@ -137,7 +137,7 @@ final class DeepLinkTests: XCTestCase {
     func testAURLRoundTripsThroughParsing() {
         for link in [
             DeepLink.session(id: "a b/c"), .note(id: "n#1"), .note(id: "plain"), .notesList, .createSession,
-            .quickActions, .notification(id: "n/1"),
+            .quickActions, .sessions, .notification(id: "n/1"),
         ] {
             guard let url = link.url else { return XCTFail("\(link) produced no URL") }
             XCTAssertEqual(DeepLink.from(url: url), link, "\(url) did not round-trip")
@@ -205,6 +205,7 @@ final class DeepLinkTests: XCTestCase {
     /// screen is itself a sheet and would be torn down by its own link.
     func testOnlyTheLauncherDismissesOverlays() {
         XCTAssertTrue(DeepLink.quickActions.dismissesOverlays)
+        XCTAssertTrue(DeepLink.sessions.dismissesOverlays, "an Action button press must not land behind a sheet")
         XCTAssertFalse(DeepLink.createSession.dismissesOverlays)
         XCTAssertFalse(DeepLink.notesList.dismissesOverlays)
     }
