@@ -197,3 +197,36 @@ final class TodosDatesAndNudgesTests: XCTestCase {
         XCTAssertEqual(drawn.map(\.id), ["d1", "i1", "d-new", "d2", "i2"])
     }
 }
+
+/// Arranging the desk: a card dragged from one section to another, to a section's end and to the
+/// desk's end lands where it was dropped, and the drawn desk and the ops agree.
+@MainActor
+final class TodosDeskDragTests: XCTestCase {
+    private func desk() -> [TodoDeskItem] {
+        [
+            TodoDeskItem(id: "i1", kind: .todo, todoId: "t1", title: nil),
+            TodoDeskItem(id: "i2", kind: .todo, todoId: "t2", title: nil),
+            TodoDeskItem(id: "d1", kind: .divider, todoId: nil, title: "Evening"),
+            TodoDeskItem(id: "i3", kind: .todo, todoId: "t3", title: nil),
+            TodoDeskItem(id: "i4", kind: .todo, todoId: "t4", title: nil),
+        ]
+    }
+
+    private func drawn(after from: Int, to destination: Int) throws -> [String] {
+        let items = desk()
+        let op = try XCTUnwrap(TodoDeskArrange.onMove(items, from: from, to: destination))
+        let change = TodosQueuedChange(
+            changeId: "c", summary: nil, ops: [op], source: "test", principal: nil,
+            queuedAt: "2026-11-26T09:00:00+00:00")
+        return TodosOverlay.applyDeskOps(items, changes: [change], todos: [:]).map(TodoDeskArrange.ref)
+    }
+
+    func testACardDraggedIntoAnotherSectionLandsThere() async throws {
+        // t1 dropped under the second section's title, between its two cards, and at the end.
+        XCTAssertEqual(try drawn(after: 0, to: 3), ["t2", "d1", "t1", "t3", "t4"], "first in the section")
+        XCTAssertEqual(try drawn(after: 0, to: 4), ["t2", "d1", "t3", "t1", "t4"], "between its cards")
+        XCTAssertEqual(try drawn(after: 0, to: 5), ["t2", "d1", "t3", "t4", "t1"], "end of the desk")
+        XCTAssertEqual(try drawn(after: 4, to: 0), ["t4", "t1", "t2", "d1", "t3"], "up to the top section")
+        XCTAssertEqual(try drawn(after: 4, to: 2), ["t1", "t2", "t4", "d1", "t3"], "to the end of the first section")
+    }
+}

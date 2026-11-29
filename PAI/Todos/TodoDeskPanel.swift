@@ -209,7 +209,9 @@ struct TodoDeskPanel<ListContent: View>: View {
         List {
             ForEach(deskRows) { row in
                 switch row {
-                case .item(let item): deskRow(item)
+                // Cards and sections move only while arranging: outside it a long press drag would
+                // reorder rows the handler then refuses, which SwiftUI answers with a crash.
+                case .item(let item): deskRow(item).moveDisabled(!arranging)
                 case .addHere(let section): addHere(section)
                 }
             }
@@ -226,15 +228,11 @@ struct TodoDeskPanel<ListContent: View>: View {
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
                     .listRowBackground(Color.clear)
             }
-            if mode == .desk {
-                // Room to scroll the last row clear of the page's round add button.
-                Color.clear.frame(height: 76)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .moveDisabled(true)
-            }
         }
         .listStyle(.plain)
+        // Room to scroll the last row clear of the page's round add button. Margin, not a row: a
+        // row after the reorderable ones is a drop target SwiftUI cannot move a card to.
+        .contentMargins(.bottom, mode == .desk ? 76 : 0, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 36)
         .environment(\.editMode, .constant(arranging ? .active : .inactive))
