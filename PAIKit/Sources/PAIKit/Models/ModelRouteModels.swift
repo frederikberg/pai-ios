@@ -110,6 +110,7 @@ public struct ModelFeature: Codable, Sendable, Equatable, Identifiable {
         case "ovhcloud": "OVHcloud"
         case "google": "Google"
         case "elevenlabs": "ElevenLabs"
+        case "google_tts": "Google Text-to-Speech"
         case "claude": "Claude"
         default: id
         }

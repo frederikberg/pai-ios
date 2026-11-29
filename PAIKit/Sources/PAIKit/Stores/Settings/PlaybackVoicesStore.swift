@@ -25,22 +25,23 @@ public enum VoiceSampleState: Sendable, Equatable {
 
 /// Which row of the voice picker a value stands on.
 public enum PlaybackVoiceSelection: Sendable, Hashable {
-    /// No voice of the person's own: the owner's default reads.
+    /// No voice of the person's own: the default reads.
     case defaultVoice
     case listed(String)
-    /// An id the account's list does not hold, typed by the person.
-    case custom
+    /// A stored id the list does not hold (a voice of another model, or an unreadable list): the
+    /// server reads the default instead, and the picker says so rather than hiding the value.
+    case unlisted(String)
 
     public static func of(_ value: String?, listed: [PlaybackVoiceChoice]) -> PlaybackVoiceSelection {
         guard let value, !value.isEmpty else { return .defaultVoice }
-        return listed.contains { $0.voiceId == value } ? .listed(value) : .custom
+        return listed.contains { $0.voiceId == value } ? .listed(value) : .unlisted(value)
     }
 }
 
 /// The voices a person can pick for read-aloud playback, and the Try button's sample.
 ///
-/// A sample is ElevenLabs' own free preview, so trying costs nothing; pressing Try again while it
-/// plays stops it, and a change of voice stops it too.
+/// A sample is made once per voice and cached, and its characters count to whoever asked first;
+/// pressing Try again while it plays stops it, and a change of voice stops it too.
 @MainActor
 @Observable
 public final class PlaybackVoicesStore {

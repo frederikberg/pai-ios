@@ -146,7 +146,7 @@ extension PaiFixtures {
               "affects_guests": false,
               "ui": true,
               "label": "Read-aloud voice",
-              "help": "An ElevenLabs voice id; empty uses the default voice.",
+              "help": "A voice of the read-aloud model; empty, or a voice of another model, uses the default voice.",
               "warning": null
             },
             "playback_speed": {
@@ -388,22 +388,23 @@ extension PaiFixtures {
               "item_max_words": null,
               "nullable": true,
               "owner_only": true,
-              "affects_guests": true,
+              "affects_guests": false,
               "ui": true,
-              "label": "Default voice",
-              "help": "The ElevenLabs voice of everyone who has not picked their own; empty uses the built-in one.",
+              "label": "Default calls voice",
+              "help": "The ElevenLabs voice calls and Computer speak in when no voice of their own is picked; empty uses the built-in one.",
               "warning": null
             },
             "playback_model": {
               "scope": "instance",
               "kind": "enum",
-              "default": "eleven_flash_v2_5",
+              "default": "wavenet",
               "min": null,
               "max": null,
               "step": null,
               "choices": [
-                "eleven_flash_v2_5",
-                "eleven_multilingual_v2"
+                "wavenet",
+                "neural2",
+                "chirp3-hd"
               ],
               "max_len": null,
               "max_items": null,
@@ -414,7 +415,27 @@ extension PaiFixtures {
               "affects_guests": true,
               "ui": true,
               "label": "Read-aloud model",
-              "help": "",
+              "help": "The Google voice model replies are read aloud with, for everyone.",
+              "warning": null
+            },
+            "playback_default_voice_id": {
+              "scope": "instance",
+              "kind": "string",
+              "default": null,
+              "min": null,
+              "max": null,
+              "step": null,
+              "choices": null,
+              "max_len": 64,
+              "max_items": null,
+              "item_max_len": null,
+              "item_max_words": null,
+              "nullable": true,
+              "owner_only": true,
+              "affects_guests": true,
+              "ui": true,
+              "label": "Default read-aloud voice",
+              "help": "The voice of everyone who has not picked one of the read-aloud model; empty, or a voice of another model, uses the model's built-in voice.",
               "warning": null
             },
             "debug_recordings_enabled": {
@@ -669,7 +690,8 @@ extension PaiFixtures {
           },
           "instance": {
             "default_voice_id": null,
-            "playback_model": "eleven_flash_v2_5",
+            "playback_model": "wavenet",
+            "playback_default_voice_id": null,
             "debug_recordings_enabled": true,
             "call_interrupt": false,
             "infomaniak_product_id": null,
@@ -804,7 +826,7 @@ extension PaiFixtures {
               "affects_guests": false,
               "ui": true,
               "label": "Read-aloud voice",
-              "help": "An ElevenLabs voice id; empty uses the default voice.",
+              "help": "A voice of the read-aloud model; empty, or a voice of another model, uses the default voice.",
               "warning": null
             },
             "playback_speed": {
@@ -1031,8 +1053,13 @@ extension PaiFixtures {
           {"id": "elevenlabs", "label": "ElevenLabs", "kind": "speech", "base_url": "https://api.elevenlabs.io",
            "base_url_param": null,
            "credential": {"secret": "elevenlabs", "set": true, "updated_at": "2026-10-01T10:00:00.000000+00:00", "source": "stored"},
-           "extra": [{"secret": "elevenlabs_playback", "label": "Read-aloud key (optional)", "set": false, "updated_at": null}],
+           "extra": [],
            "status": "ok", "status_detail": null, "note": null, "testable": true,
+           "used_by": [{"feature": "computer", "label": "Computer"}], "spend": null},
+          {"id": "google_tts", "label": "Google Text-to-Speech", "kind": "speech", "base_url": "https://texttospeech.googleapis.com",
+           "base_url_param": null,
+           "credential": {"secret": "google_tts_api_key", "set": true, "updated_at": "2026-11-29T10:00:00.000000+00:00", "source": "stored"},
+           "extra": [], "status": "ok", "status_detail": null, "note": null, "testable": true,
            "used_by": [{"feature": "read_aloud", "label": "Read aloud"}], "spend": null},
           {"id": "claude", "label": "Claude subscription", "kind": "subscription", "base_url": null, "base_url_param": null,
            "credential": null, "extra": [], "status": "ok", "status_detail": null,

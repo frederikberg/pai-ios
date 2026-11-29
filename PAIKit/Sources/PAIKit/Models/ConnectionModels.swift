@@ -11,7 +11,7 @@ public struct ServiceConnection: Codable, Sendable, Equatable, Identifiable {
     public let baseUrlParam: ConnectionAddressPart?
     /// `nil` for a service with no key of ours (the Claude login, MailVerdict).
     public let credential: ConnectionCredential?
-    /// Further keys the service takes (the optional read-aloud ElevenLabs key).
+    /// Further keys the service takes, beside its main one.
     public let extra: [ConnectionExtraKey]
     public let status: ConnectionStatus
     public let statusDetail: String?

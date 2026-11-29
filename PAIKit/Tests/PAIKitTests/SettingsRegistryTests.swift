@@ -83,7 +83,8 @@ final class SettingsRegistryTests: XCTestCase {
     func testOnlyAKeyTheServerFlagsMakesACardAllUsersAndAnAbsentFieldIsNo() throws {
         let response = try owner()
         XCTAssertTrue(response.schema["debug_recordings_enabled"]?.affectsGuests ?? false)
-        XCTAssertTrue(response.schema["default_voice_id"]?.affectsGuests ?? false)
+        XCTAssertTrue(response.schema["playback_default_voice_id"]?.affectsGuests ?? false)
+        XCTAssertFalse(response.schema["default_voice_id"]?.affectsGuests ?? true, "calls are the owner's")
         // A server that predates the field sends none: read as not affecting guests.
         let bare = try JSONDecoder().decode(
             SettingSchema.self,

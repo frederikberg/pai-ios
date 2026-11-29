@@ -40,7 +40,7 @@ public struct PlaybackCurrent: Sendable, Equatable {
     }
 }
 
-/// A session's playback switch. Autoplay lives here, never per person: it is what spends credits.
+/// A session's playback switch. Autoplay lives here, never per person: it is what spends characters.
 public struct SessionPlayback: Codable, Sendable, Equatable {
     public var autoplay: Bool
 

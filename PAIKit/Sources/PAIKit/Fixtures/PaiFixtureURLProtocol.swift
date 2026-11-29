@@ -290,6 +290,7 @@
             exact("GET", "/api/session-types") { PaiFixtures.sessionTypes },
             exact("GET", "/api/session-models") { PaiFixtures.sessionModels },
             exact("GET", "/api/playback/voices") { PaiFixtures.playbackVoices },
+            exact("GET", "/api/playback/usage") { PaiFixtures.playbackMonthUsage },
             exact("GET", "/api/push/devices") { PaiFixtures.pushDevices },
             exact("GET", "/api/settings/connections") { PaiFixtures.connections },
             exact("GET", "/api/settings/models") { PaiFixtures.models },

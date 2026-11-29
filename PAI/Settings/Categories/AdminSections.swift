@@ -50,23 +50,114 @@ struct MailServerSections: View {
     }
 }
 
-/// The voice everyone starts with, and what is kept for diagnosing.
+/// The voice everyone starts with, the month's read-aloud use, and what is kept for diagnosing.
 struct VoiceSoundSections: View {
     let settings: SettingsStore
 
+    private var registry: SettingsRegistryStore { settings.registry }
+
     var body: some View {
-        RegistryPlaceholder(store: settings.registry)
+        RegistryPlaceholder(store: registry)
         ScopedSection(
-            title: "Reading aloud", registry: settings.registry, keys: ["default_voice_id", "playback_model"]
+            title: "Reading aloud", registry: registry, keys: ["playback_model", "playback_default_voice_id"],
+            footer:
+                "The model reads replies for everyone. A person's own voice that belongs to another model, and a default that does, fall back to the model's built-in voice."
         ) {
+            PlaybackModelRow(settings: settings)
             VoiceKeyRow(
-                registry: settings.registry, voices: settings.playbackVoices, key: "default_voice_id",
+                registry: registry, voices: settings.playbackVoices, key: "playback_default_voice_id",
                 title: "Default voice", emptyLabel: { _ in "Built-in" })
-            RegistryRows(store: settings.registry, keys: ["playback_model"])
         }
-        ScopedSection(title: "Diagnosing", registry: settings.registry, keys: ["debug_recordings_enabled"]) {
-            RegistryRows(store: settings.registry, keys: ["debug_recordings_enabled"])
+        PlaybackUsageSection(store: settings.playbackUsage)
+        ScopedSection(
+            title: "Calls and Computer", registry: registry, keys: ["default_voice_id"],
+            footer: "Calls and Computer speak with ElevenLabs."
+        ) {
+            RegistryRows(store: registry, keys: ["default_voice_id"])
         }
+        ScopedSection(title: "Diagnosing", registry: registry, keys: ["debug_recordings_enabled"]) {
+            RegistryRows(store: registry, keys: ["debug_recordings_enabled"])
+        }
+    }
+}
+
+/// The read-aloud model as a choice. The voice list belongs to the model, so it is read again once
+/// the server has taken the change.
+struct PlaybackModelRow: View {
+    let settings: SettingsStore
+    @Environment(ToastCenter.self) private var toasts
+
+    var body: some View {
+        if let field = settings.registry.field("playback_model"), case let .choice(choices) = field.control {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(field.label).font(PaiTypography.bodyEmphasized.font)
+                Picker(
+                    field.label,
+                    selection: Binding(get: { field.choice }, set: { save($0) })
+                ) {
+                    ForEach(choices, id: \.self) { Text(SettingField.choiceLabel($0)).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                if !field.help.isEmpty {
+                    Text(field.help)
+                        .font(PaiTypography.caption.font)
+                        .foregroundStyle(PaiPalette.Semantic.textMuted)
+                }
+            }
+            .accessibilityIdentifier("setting-playback_model")
+        }
+    }
+
+    private func save(_ model: String) {
+        Task {
+            let saved = await settings.registry.update("playback_model", to: .string(model))
+            if let message = settings.registry.errorMessage, !saved {
+                toasts.show(message, kind: .error)
+            }
+            await settings.playbackVoices.load()
+        }
+    }
+}
+
+/// The billing month's characters read aloud: per model against its free allowance, and per person.
+struct PlaybackUsageSection: View {
+    let store: PlaybackUsageStore
+
+    var body: some View {
+        if let usage = store.usage {
+            Section {
+                ForEach(usage.models) { model in
+                    LabeledContent(model.label) {
+                        Text(Self.modelLine(model))
+                            .multilineTextAlignment(.trailing)
+                    }
+                    .accessibilityIdentifier("playback-usage-\(model.model)")
+                }
+                ForEach(usage.people) { person in
+                    LabeledContent(person.displayName) { Text(Self.count(person.chars)) }
+                }
+            } header: {
+                Text("Read aloud, \(usage.month)")
+            } footer: {
+                Text("\(Self.count(usage.totalChars)) characters this month.")
+            }
+        } else if let error = store.loadError {
+            Section("Read aloud this month") {
+                Text(error)
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.errorText)
+            }
+        }
+    }
+
+    private static func count(_ chars: Int) -> String {
+        chars.formatted(.number.grouping(.automatic))
+    }
+
+    private static func modelLine(_ model: PlaybackMonthUsage.ModelLine) -> String {
+        let used = "\(count(model.chars)) of \(count(model.freeChars)) free"
+        return model.billedUsd > 0 ? "\(used), $\(model.billedUsd.formatted()) billed" : used
     }
 }
 
