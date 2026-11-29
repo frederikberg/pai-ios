@@ -6,6 +6,9 @@ import SwiftUI
 struct TodoHelpScreen: View {
     var body: some View {
         List {
+            Section {
+                TodoHelpText(TodoHelp.intro).font(.subheadline)
+            }
             ForEach(TodoHelp.topics) { topic in
                 TodoHelpTopicSection(topic: topic)
             }
@@ -21,18 +24,24 @@ private struct TodoHelpTopicSection: View {
 
     var body: some View {
         Section {
-            Text(topic.lead).font(.subheadline)
+            TodoHelpText(topic.lead).font(.subheadline)
+            ForEach(topic.paragraphs, id: \.self) { paragraph in
+                TodoHelpText(paragraph).font(.footnote)
+            }
+            ForEach(topic.rules, id: \.self) { rule in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("•").foregroundStyle(topic.color.ink)
+                    TodoHelpText(rule).font(.footnote)
+                }
+            }
             ForEach(topic.entries) { entry in
                 TodoHelpEntryRow(entry: entry, color: topic.color)
-            }
-            if !topic.subtaskModes.isEmpty {
-                TodoHelpExampleTree(color: topic.color)
             }
             ForEach(topic.subtaskModes) { mode in
                 TodoHelpSubtaskPicture(mode: mode, color: topic.color)
             }
             if let note = topic.note {
-                Text(note)
+                TodoHelpText(note)
                     .font(.footnote)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
             }
@@ -67,7 +76,7 @@ private struct TodoHelpEntryRow: View {
                     .font(entry.isCode ? .system(.subheadline, design: .monospaced) : .subheadline)
                     .fontWeight(entry.isCode ? .regular : .semibold)
                     .foregroundStyle(PaiPalette.Semantic.textStrong)
-                Text(entry.text)
+                TodoHelpText(entry.text)
                     .font(.footnote)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
             }
@@ -87,7 +96,7 @@ private struct TodoHelpSubtaskPicture: View {
             Text(mode.name)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(PaiPalette.Semantic.textStrong)
-            Text(mode.text)
+            TodoHelpText(mode.text)
                 .font(.footnote)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
             VStack(alignment: .leading, spacing: 4) {
@@ -103,31 +112,6 @@ private struct TodoHelpSubtaskPicture: View {
     }
 }
 
-/// The list every Subtasks picture is made from; the row that does not match the search is dimmed.
-private struct TodoHelpExampleTree: View {
-    let color: TodoColor
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("The list that is searched")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(PaiPalette.Semantic.textStrong)
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(TodoHelp.subtaskExample) { row in
-                    TodoHelpPictureRow(row: row, color: color)
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(color.chip))
-            Text("Dimmed rows do not match the search.")
-                .font(.caption)
-                .foregroundStyle(PaiPalette.Semantic.textMuted)
-        }
-        .padding(.vertical, 4)
-    }
-}
-
 private struct TodoHelpPictureRow: View {
     let row: TodoHelp.PictureRow
     let color: TodoColor
@@ -136,12 +120,17 @@ private struct TodoHelpPictureRow: View {
         HStack(spacing: 6) {
             Image(systemName: "circle")
                 .font(.system(size: 11))
-                .foregroundStyle(row.matches ? color.ink : PaiPalette.Semantic.textMuted)
+                .foregroundStyle(color.ink)
             Text(row.title)
                 .font(.footnote)
-                .foregroundStyle(row.matches ? PaiPalette.Semantic.textStrong : PaiPalette.Semantic.textMuted)
+                .foregroundStyle(PaiPalette.Semantic.textStrong)
+            if let inside = row.inside {
+                Text("\(inside) inside")
+                    .font(.caption2)
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+            }
             if let parent = row.parent {
-                Text("in \(parent)")
+                Text("of \(parent)")
                     .font(.caption2)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
             }
@@ -149,4 +138,16 @@ private struct TodoHelpPictureRow: View {
         .padding(.leading, CGFloat(row.depth) * 18)
         .accessibilityElement(children: .combine)
     }
+}
+
+/// A help sentence in which `backticked` pieces are set as code.
+private struct TodoHelpText: View {
+    private let text: Text
+
+    init(_ markdown: String) {
+        let parsed: AttributedString? = try? AttributedString(markdown: markdown)
+        text = Text(parsed ?? AttributedString(markdown))
+    }
+
+    var body: some View { text }
 }
