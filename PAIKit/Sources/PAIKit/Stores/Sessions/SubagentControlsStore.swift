@@ -5,7 +5,7 @@ import Observation
 public protocol SubagentControlsApiClient: Sendable {
     func getSubagentControls(sessionId: String) async throws -> SubagentControlsResponse
     func sendSubagentNudge(sessionId: String, text: String) async throws -> SubagentNudgeResponse
-    func interruptSubagent(sessionId: String) async throws -> SubagentInterruptResponse
+    func interruptSubagent(sessionId: String, text: String) async throws -> SubagentNudgeResponse
 }
 
 extension PaiApiClient: SubagentControlsApiClient {}
@@ -14,11 +14,12 @@ extension PaiApiClient: SubagentControlsApiClient {}
 /// `useSubagentControls.ts` and the state half of `SubagentBar.tsx`.
 ///
 /// A subagent cannot be written to directly, so a message goes through its conversation and shows
-/// how far it got; Interrupt stops this one agent and nothing else. Everything offered is what
+/// how far it got; Stop stops this one agent and nothing else, its conversation doing it, and the
+/// text typed, if any, rides along and resumes it ("Stop & send"). Everything offered is what
 /// `GET …/subagent-controls` says, never worked out here. Nothing arrives on the agent's own stream
 /// when those answers change, so the store is re-read on opening, whenever the view reports that
 /// the agent's or its conversation's row moved (``refresh()``), every ``pendingPollInterval``
-/// while a message is still on its way (``pollWhilePending()``), and after a send or an interrupt.
+/// while a message is still on its way (``pollWhilePending()``), and after a send or a stop.
 @MainActor
 @Observable
 public final class SubagentControlsStore {
@@ -38,7 +39,6 @@ public final class SubagentControlsStore {
     public private(set) var isStopping = false
     /// The last send or interrupt that failed, for a toast.
     public private(set) var actionError: String?
-    public var isConfirmingInterrupt = false
 
     public var text: String {
         didSet { Self.drafts.texts[sessionId] = text }
@@ -61,12 +61,17 @@ public final class SubagentControlsStore {
     }
 
     public var hasPending: Bool {
-        response?.nudges.contains { $0.state.isInFlight } ?? false
+        response?.nudges.contains { $0.isInFlight } ?? false
     }
 
-    public var canSend: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSending
+    /// What the typed text says once trimmed; empty means nothing to send.
+    public var typedMessage: String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    public var isBusy: Bool { isSending || isStopping }
+
+    public var canSend: Bool { !typedMessage.isEmpty && !isBusy }
 
     /// Reads the controls again. An answer that arrives after a newer read started is dropped.
     public func refresh() async {
@@ -95,8 +100,8 @@ public final class SubagentControlsStore {
 
     /// Sends the typed text. A failure keeps the text for another try.
     public func send() async {
-        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !message.isEmpty, !isSending else { return }
+        let message = typedMessage
+        guard !message.isEmpty, !isBusy else { return }
         isSending = true
         actionError = nil
         defer { isSending = false }
@@ -109,14 +114,18 @@ public final class SubagentControlsStore {
         }
     }
 
-    /// Stops this agent. The confirmation closes on success; the controls are read again either way.
-    public func interrupt() async {
+    /// Stops this agent; the typed text, if any, goes with it and resumes the agent. The text is
+    /// cleared once the stop was accepted and kept on a failure. The controls are read again
+    /// either way.
+    public func stop() async {
+        guard !isBusy else { return }
+        let message = typedMessage
         isStopping = true
         actionError = nil
         defer { isStopping = false }
         do {
-            _ = try await api.interruptSubagent(sessionId: sessionId)
-            isConfirmingInterrupt = false
+            _ = try await api.interruptSubagent(sessionId: sessionId, text: message)
+            text = ""
         } catch {
             actionError = (error as? PaiError)?.userMessage ?? "Could not stop the agent"
         }

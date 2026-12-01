@@ -1549,11 +1549,16 @@ public struct PaiApiClient: Sendable {
         )
     }
 
-    /// `POST /api/session/{id}/subagent-interrupt` — stops exactly this agent and tells its
-    /// conversation. 409 carries the reason (or that the agent software is too old), 502 the
-    /// worker's own words.
-    public func interruptSubagent(sessionId: String) async throws -> SubagentInterruptResponse {
-        try await send(path: "/api/session/\(sessionId)/subagent-interrupt", method: "POST")
+    /// `POST /api/session/{id}/subagent-interrupt` — the agent's conversation stops exactly this
+    /// agent and, when `text` is not empty, passes the text on to resume it. 409 carries the
+    /// reason the control is off.
+    public func interruptSubagent(sessionId: String, text: String) async throws -> SubagentNudgeResponse {
+        struct Body: Encodable { let text: String }
+        return try await send(
+            path: "/api/session/\(sessionId)/subagent-interrupt",
+            method: "POST",
+            body: try Self.jsonBody(Body(text: text))
+        )
     }
 
     // MARK: App secrets

@@ -230,6 +230,21 @@ final class SessionStoreRowStateTests: XCTestCase {
         XCTAssertEqual(SessionListDomain.sessionHeaderTitle(for: typedOnly), "Explore")
     }
 
+    /// An agent spawned without a name is labelled by what it was spawned to do, ahead of its type.
+    func testSubagentLabelIsNameThenDescriptionThenType() {
+        let unnamed = SessionFixture.make(
+            kind: .subagent, subagentName: nil, subagentType: "Explore", subagentDescription: "Survey the web client")
+        XCTAssertEqual(SessionListDomain.subagentLabel(for: unnamed), "Survey the web client")
+        XCTAssertEqual(SessionListDomain.sessionHeaderTitle(for: unnamed), "Survey the web client")
+
+        let named = SessionFixture.make(
+            kind: .subagent, subagentName: "Aria", subagentType: "Explore", subagentDescription: "Survey")
+        XCTAssertEqual(SessionListDomain.subagentLabel(for: named), "Aria")
+
+        let typeOnly = SessionFixture.make(kind: .subagent, subagentName: nil, subagentType: "Explore")
+        XCTAssertEqual(SessionListDomain.subagentLabel(for: typeOnly), "Explore")
+    }
+
     func testSessionHeaderTitleCarriesTheProjectPrefix() {
         let session = SessionFixture.make(title: "Fix the alerting rule", projectName: "SOCCloud")
         XCTAssertEqual(SessionListDomain.sessionHeaderTitle(for: session), "SOCCloud : Fix the alerting rule")

@@ -99,11 +99,15 @@ final class PaiFixturesTests: XCTestCase {
             SubagentControlsResponse.self, from: Data(PaiFixtures.subagentControls.utf8))
         XCTAssertTrue(response.controls.canNudge)
         XCTAssertTrue(response.controls.canInterrupt)
-        XCTAssertEqual(response.nudges.map(\.state), [.delivered, .delivered, .failed])
-        XCTAssertFalse(response.nudges.contains { $0.state.isInFlight }, "an in-flight message would poll forever")
-        _ = try JSONDecoder().decode(SubagentNudgeResponse.self, from: Data(PaiFixtures.subagentNudgeQueued.utf8))
-        _ = try JSONDecoder().decode(
-            SubagentInterruptResponse.self, from: Data(PaiFixtures.subagentInterrupted.utf8))
+        XCTAssertEqual(response.controls.messageLands, .nextToolRound)
+        XCTAssertEqual(response.nudges.map(\.state), [.stopped, .delivered, .failed])
+        XCTAssertFalse(response.nudges.contains { $0.isInFlight }, "an in-flight message would poll forever")
+        let nudge = try JSONDecoder().decode(
+            SubagentNudgeResponse.self, from: Data(PaiFixtures.subagentNudgeQueued.utf8))
+        XCTAssertEqual(nudge.nudge.kind, .message)
+        let stop = try JSONDecoder().decode(
+            SubagentNudgeResponse.self, from: Data(PaiFixtures.subagentInterrupted.utf8))
+        XCTAssertEqual(stop.nudge.kind, .interrupt)
     }
 
     func testDraftTextFlagReplacesOnlyTheSessionDraft() throws {

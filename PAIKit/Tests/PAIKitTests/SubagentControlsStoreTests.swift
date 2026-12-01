@@ -5,32 +5,56 @@ import XCTest
 @MainActor
 final class SubagentControlsStoreTests: XCTestCase {
     private static let controlsJSON = """
-        {"controls":{"can_nudge":true,"can_interrupt":true,"can_resume_after_interrupt":false,
-        "agent_state":"running","reason":null},
+        {"controls":{"can_nudge":true,"can_interrupt":true,"agent_state":"running",
+        "message_lands":"end_of_turn","reason":null},
         "nudges":[
-        {"id":"n1","text":"first","state":"delivered","error":null,"reworded":false,"created_at":"2026-11-04T10:00:00+00:00"},
-        {"id":"n2","text":"second","state":"relayed","error":null,"reworded":true,"created_at":"2026-11-04T10:01:00+00:00"},
-        {"id":"n3","text":"third","state":"failed","error":"no route","reworded":false,"created_at":"2026-11-04T10:02:00+00:00"},
-        {"id":"n4","text":"fourth","state":"queued","error":null,"reworded":false,"created_at":"2026-11-04T10:03:00+00:00"}]}
+        {"id":"n1","kind":"message","text":"first","state":"delivered","lands":"next_tool_round","error":null,"reworded":false,"created_at":"2026-11-04T10:00:00+00:00"},
+        {"id":"n2","kind":"message","text":"second","state":"relayed","lands":"end_of_turn","error":null,"reworded":true,"created_at":"2026-11-04T10:01:00+00:00"},
+        {"id":"n3","kind":"message","text":"third","state":"failed","lands":null,"error":"no route","reworded":false,"created_at":"2026-11-04T10:02:00+00:00"},
+        {"id":"n4","kind":"interrupt","text":"","state":"stopped","lands":null,"error":null,"reworded":false,"created_at":"2026-11-04T10:03:00+00:00"}]}
         """
 
     private static func decoded(_ json: String = controlsJSON) throws -> SubagentControlsResponse {
         try JSONDecoder().decode(SubagentControlsResponse.self, from: Data(json.utf8))
     }
 
-    func testDecodesTheContractShapeAndKeepsAnUnknownStateReadable() async throws {
+    func testDecodesTheContractShapeAndKeepsAnUnknownValueReadable() async throws {
         let response = try Self.decoded()
         XCTAssertTrue(response.controls.canNudge)
-        XCTAssertFalse(response.controls.canResumeAfterInterrupt)
         XCTAssertEqual(response.controls.agentState, .running)
-        XCTAssertEqual(response.nudges.map(\.state), [.delivered, .relayed, .failed, .queued])
+        XCTAssertEqual(response.controls.messageLands, .endOfTurn)
+        XCTAssertEqual(response.nudges.map(\.kind), [.message, .message, .message, .interrupt])
+        XCTAssertEqual(response.nudges.map(\.state), [.delivered, .relayed, .failed, .stopped])
+        XCTAssertEqual(response.nudges[1].lands, .endOfTurn)
         XCTAssertTrue(response.nudges[1].reworded)
 
         let odd = try Self.decoded(
             Self.controlsJSON.replacingOccurrences(of: "\"running\"", with: "\"napping\"")
-                .replacingOccurrences(of: "\"queued\"", with: "\"parked\""))
+                .replacingOccurrences(of: "\"end_of_turn\",\"reason\"", with: "\"someday\",\"reason\"")
+                .replacingOccurrences(of: "\"relayed\"", with: "\"parked\""))
         XCTAssertEqual(odd.controls.agentState, .unrecognized("napping"))
-        XCTAssertEqual(odd.nudges.last?.state, .unrecognized("parked"))
+        XCTAssertEqual(odd.controls.messageLands, .unrecognized("someday"))
+        XCTAssertEqual(odd.nudges[1].state, .unrecognized("parked"))
+    }
+
+    func testNoMomentToLandReadsAsNil() throws {
+        let none = try Self.decoded(
+            Self.controlsJSON.replacingOccurrences(
+                of: "\"message_lands\":\"end_of_turn\"", with: "\"message_lands\":null"))
+        XCTAssertNil(none.controls.messageLands)
+    }
+
+    /// A stop that carried a message is still going until the message is passed on; a plain stop
+    /// is final the moment it is stopped. Polling follows this.
+    func testAStopWithTextKeepsTheStoreReadingUntilItIsDone() throws {
+        func nudge(_ text: String, _ state: SubagentNudge.Delivery) -> SubagentNudge {
+            SubagentNudge(
+                id: "x", kind: .interrupt, text: text, state: state, error: nil, reworded: false, createdAt: "")
+        }
+        XCTAssertTrue(nudge("go on", .stopped).isInFlight)
+        XCTAssertFalse(nudge("", .stopped).isInFlight)
+        XCTAssertFalse(nudge("go on", .delivered).isInFlight)
+        XCTAssertTrue(nudge("go on", .relayed).isInFlight)
     }
 
     func testListsTheLastThreeMessagesAndPollsOnlyWhileOneIsOnItsWay() async throws {
@@ -75,20 +99,30 @@ final class SubagentControlsStoreTests: XCTestCase {
         XCTAssertEqual(sent, [])
     }
 
-    func testInterruptClosesTheConfirmationOnlyOnSuccess() async throws {
+    func testStopTakesTheTypedTextAlongAndKeepsItWhenTheStopFails() async throws {
         let api = FakeControlsApi(reads: [try Self.decoded()])
         let store = SubagentControlsStore(sessionId: "stop-\(#line)", api: api)
-        store.isConfirmingInterrupt = true
-        await api.failInterrupt(with: PaiError.detail("agent too old", statusCode: 409))
-        await store.interrupt()
-        XCTAssertTrue(store.isConfirmingInterrupt)
-        XCTAssertEqual(store.actionError, "agent too old")
+        store.text = "  skip the tests  "
+        await api.failInterrupt(with: PaiError.detail("not running", statusCode: 409))
+        await store.stop()
+        XCTAssertEqual(store.text, "  skip the tests  ")
+        XCTAssertEqual(store.actionError, "not running")
 
         await api.failInterrupt(with: nil)
-        await store.interrupt()
-        XCTAssertFalse(store.isConfirmingInterrupt)
-        let count = await api.interrupts
-        XCTAssertEqual(count, 2)
+        await store.stop()
+        XCTAssertEqual(store.text, "")
+        XCTAssertNil(store.actionError)
+        let stopped = await api.interrupts
+        XCTAssertEqual(stopped, ["skip the tests", "skip the tests"])
+        XCTAssertNotNil(store.response, "the controls are read again after a stop")
+    }
+
+    func testAPlainStopSendsNoText() async throws {
+        let api = FakeControlsApi(reads: [try Self.decoded()])
+        let store = SubagentControlsStore(sessionId: "plain-\(#line)", api: api)
+        await store.stop()
+        let stopped = await api.interrupts
+        XCTAssertEqual(stopped, [""])
     }
 
     func testTheDraftOutlivesTheStoreForTheSameAgent() async {
@@ -118,7 +152,7 @@ final class SubagentControlsStoreTests: XCTestCase {
 private actor FakeControlsApi: SubagentControlsApiClient {
     private var reads: [SubagentControlsResponse]
     private(set) var sent: [String] = []
-    private(set) var interrupts = 0
+    private(set) var interrupts: [String] = []
     private var sendError: Error?
     private var interruptError: Error?
     private var holding = false
@@ -160,9 +194,12 @@ private actor FakeControlsApi: SubagentControlsApiClient {
             ))
     }
 
-    func interruptSubagent(sessionId: String) async throws -> SubagentInterruptResponse {
-        interrupts += 1
+    func interruptSubagent(sessionId: String, text: String) async throws -> SubagentNudgeResponse {
+        interrupts.append(text)
         if let interruptError { throw interruptError }
-        return SubagentInterruptResponse(stopped: true, named: true)
+        return SubagentNudgeResponse(
+            nudge: SubagentNudge(
+                id: "y", kind: .interrupt, text: text, state: .queued, error: nil, reworded: false,
+                createdAt: "2026-11-04T10:00:00+00:00"))
     }
 }
