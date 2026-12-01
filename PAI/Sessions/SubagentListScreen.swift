@@ -154,8 +154,8 @@ struct SubagentListScreen: View {
     }
 }
 
-/// One subagent — its own name or type, the type badge when both are known, its description, and
-/// when it last did anything. Matches the web's `SubagentPanel.tsx` row.
+/// One subagent — its label (name, else description, else type), the type badge when that is not
+/// the type itself, the description when a name took the label's place, and when it last did anything. Matches the web's `SubagentPanel.tsx` row.
 private struct SubagentRow: View {
     let session: Session
 
@@ -166,11 +166,12 @@ private struct SubagentRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(session.subagentName ?? session.subagentType ?? "an unnamed agent")
+                    let label = SessionListDomain.subagentLabel(for: session)
+                    Text(label ?? "an unnamed agent")
                         .font(PaiTypography.bodyEmphasized.font)
                         .foregroundStyle(PaiPalette.Semantic.textPrimary)
                         .lineLimit(1)
-                    if let type = session.subagentType, session.subagentName != nil {
+                    if let type = session.subagentType, label != type {
                         Text(type)
                             .font(PaiTypography.captionEmphasized.font)
                             .padding(.horizontal, 5)
@@ -179,7 +180,7 @@ private struct SubagentRow: View {
                             .foregroundStyle(PaiPalette.Semantic.textMuted)
                     }
                 }
-                if let description = session.subagentDescription {
+                if let description = session.subagentDescription, session.subagentName != nil {
                     Text(description)
                         .font(PaiTypography.caption.font)
                         .foregroundStyle(PaiPalette.Semantic.textMuted)

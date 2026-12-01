@@ -143,14 +143,20 @@ public enum SessionListDomain {
         return label.isEmpty ? nil : label
     }
 
+    /// What a subagent is called: its name, else the description it was spawned with, else its
+    /// type. Swift port of `subagentLabel` in `sessionState.ts`.
+    public static func subagentLabel(for session: Session) -> String? {
+        session.subagentName ?? session.subagentDescription ?? session.subagentType
+    }
+
     /// What to head a session's chat view with. A subagent is outside the phase-naming rule and
     /// its `title` is normally `nil`, so it falls back to `initial_message` or literally
-    /// "Session" exactly like an ordinary session unless it has a name or type of its own to show
+    /// "Session" exactly like an ordinary session unless it has a label of its own to show
     /// first. Swift port of `sessionState.ts`'s `sessionHeaderTitle`.
     public static func sessionHeaderTitle(for session: Session) -> String {
         let own: String
         if session.kind == .subagent {
-            own = session.subagentName ?? session.subagentType ?? session.title ?? session.initialMessage ?? "Session"
+            own = subagentLabel(for: session) ?? session.title ?? session.initialMessage ?? "Session"
         } else {
             own = session.title ?? session.initialMessage ?? "Session"
         }
