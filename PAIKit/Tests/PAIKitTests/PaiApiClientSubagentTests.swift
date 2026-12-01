@@ -29,13 +29,21 @@ final class PaiApiClientSubagentTests: XCTestCase {
     func testStopCarriesTheTextAndAPlainStopAnEmptyOne() async throws {
         stub(PaiFixtures.subagentInterrupted)
         let answer = try await client().interruptSubagent(sessionId: "a1", text: "go on")
-        XCTAssertEqual(answer.nudge.kind, .interrupt)
+        XCTAssertEqual(answer.nudge?.kind, .interrupt)
         XCTAssertEqual(PaiStubURLProtocol.capturedRequest?.url?.path, "/api/session/a1/subagent-interrupt")
         XCTAssertEqual(PaiStubURLProtocol.capturedRequest?.httpMethod, "POST")
         XCTAssertEqual(try sentText(), "go on")
 
         _ = try await client().interruptSubagent(sessionId: "a1", text: "")
         XCTAssertEqual(try sentText(), "")
+    }
+
+    /// Ending a foreground agent answers with no row; that must decode, not fail the stop.
+    func testAnEndedForegroundAgentAnswersWithoutARow() async throws {
+        stub(#"{"stopped":true,"named":false,"nudge":null}"#)
+        let answer = try await client().interruptSubagent(sessionId: "a1", text: "")
+        XCTAssertTrue(answer.stopped)
+        XCTAssertNil(answer.nudge)
     }
 
     func testAMessageGoesToTheNudgeRoute() async throws {

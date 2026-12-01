@@ -21,6 +21,18 @@ public enum SubagentBarPresenter {
             : "Stop ends what it is doing now; it keeps everything, and a message later resumes it."
     }
 
+    /// The line beside End agent, which stops a foreground agent for good.
+    public static func endHint(confirming: Bool, label: String) -> String {
+        confirming
+            ? "End \(label) for good? Its conversation goes on without it."
+            : "End agent stops it for good; its conversation then goes on without it."
+    }
+
+    public static func endTitle(confirming: Bool, ending: Bool) -> String {
+        if ending { return "Ending…" }
+        return confirming ? "End for good" : "End agent"
+    }
+
     public static func stopTitle(hasText: Bool) -> String { hasText ? "Stop & send" : "Stop" }
 
     public static func stateLabel(_ state: SubagentNudge.Delivery) -> String {

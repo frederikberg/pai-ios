@@ -106,8 +106,8 @@ final class PaiFixturesTests: XCTestCase {
             SubagentNudgeResponse.self, from: Data(PaiFixtures.subagentNudgeQueued.utf8))
         XCTAssertEqual(nudge.nudge.kind, .message)
         let stop = try JSONDecoder().decode(
-            SubagentNudgeResponse.self, from: Data(PaiFixtures.subagentInterrupted.utf8))
-        XCTAssertEqual(stop.nudge.kind, .interrupt)
+            SubagentInterruptResponse.self, from: Data(PaiFixtures.subagentInterrupted.utf8))
+        XCTAssertEqual(stop.nudge?.kind, .interrupt)
     }
 
     func testDraftTextFlagReplacesOnlyTheSessionDraft() throws {

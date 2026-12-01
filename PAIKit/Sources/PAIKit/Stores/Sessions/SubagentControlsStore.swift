@@ -5,7 +5,7 @@ import Observation
 public protocol SubagentControlsApiClient: Sendable {
     func getSubagentControls(sessionId: String) async throws -> SubagentControlsResponse
     func sendSubagentNudge(sessionId: String, text: String) async throws -> SubagentNudgeResponse
-    func interruptSubagent(sessionId: String, text: String) async throws -> SubagentNudgeResponse
+    func interruptSubagent(sessionId: String, text: String) async throws -> SubagentInterruptResponse
 }
 
 extension PaiApiClient: SubagentControlsApiClient {}
@@ -39,6 +39,8 @@ public final class SubagentControlsStore {
     public private(set) var isStopping = false
     /// The last send or interrupt that failed, for a toast.
     public private(set) var actionError: String?
+    /// A foreground agent is ended only after this confirm: it cannot be continued.
+    public var isConfirmingEnd = false
 
     public var text: String {
         didSet { Self.drafts.texts[sessionId] = text }
@@ -67,6 +69,12 @@ public final class SubagentControlsStore {
     /// What the typed text says once trimmed; empty means nothing to send.
     public var typedMessage: String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// An agent its conversation waits on: no message box, and the stop ends it for good.
+    public var endsForGood: Bool {
+        guard let controls else { return false }
+        return controls.canInterrupt && !controls.canResumeAfterInterrupt
     }
 
     public var isBusy: Bool { isSending || isStopping }
@@ -115,17 +123,20 @@ public final class SubagentControlsStore {
     }
 
     /// Stops this agent; the typed text, if any, goes with it and resumes the agent. The text is
-    /// cleared once the stop was accepted and kept on a failure. The controls are read again
+    /// cleared once the stop was accepted and kept on a failure. A foreground agent takes no text
+    /// (it is ended, not resumed) and leaves the typed words alone. The controls are read again
     /// either way.
     public func stop() async {
         guard !isBusy else { return }
-        let message = typedMessage
+        let takesText = controls?.canNudge == true
+        let message = takesText ? typedMessage : ""
         isStopping = true
         actionError = nil
         defer { isStopping = false }
         do {
             _ = try await api.interruptSubagent(sessionId: sessionId, text: message)
-            text = ""
+            if takesText { text = "" }
+            isConfirmingEnd = false
         } catch {
             actionError = (error as? PaiError)?.userMessage ?? "Could not stop the agent"
         }

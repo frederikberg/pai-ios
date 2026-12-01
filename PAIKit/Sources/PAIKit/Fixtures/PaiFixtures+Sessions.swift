@@ -540,6 +540,7 @@ extension PaiFixtures {
           "controls": {
             "can_nudge": true,
             "can_interrupt": true,
+            "can_resume_after_interrupt": true,
             "agent_state": "running",
             "message_lands": "next_tool_round",
             "reason": null
@@ -566,7 +567,8 @@ extension PaiFixtures {
 
     /// `POST /api/session/{id}/subagent-interrupt`.
     public static let subagentInterrupted: String = #"""
-        { "nudge": { "id": "n5", "kind": "interrupt", "text": "", "state": "queued",
+        { "stopped": true, "named": false,
+          "nudge": { "id": "n5", "kind": "interrupt", "text": "", "state": "queued",
                      "lands": null, "error": null,
                      "reworded": false, "created_at": "2026-08-29T09:41:00Z" } }
         """#
