@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class SubagentControlsStoreTests: XCTestCase {
     private static let controlsJSON = """
-        {"controls":{"can_nudge":true,"can_interrupt":true,"agent_state":"running",
+        {"controls":{"can_nudge":true,"can_interrupt":true,"can_resume_after_interrupt":true,"agent_state":"running",
         "message_lands":"end_of_turn","reason":null},
         "nudges":[
         {"id":"n1","kind":"message","text":"first","state":"delivered","lands":"next_tool_round","error":null,"reworded":false,"created_at":"2026-11-04T10:00:00+00:00"},
@@ -102,6 +102,7 @@ final class SubagentControlsStoreTests: XCTestCase {
     func testStopTakesTheTypedTextAlongAndKeepsItWhenTheStopFails() async throws {
         let api = FakeControlsApi(reads: [try Self.decoded()])
         let store = SubagentControlsStore(sessionId: "stop-\(#line)", api: api)
+        await store.refresh()
         store.text = "  skip the tests  "
         await api.failInterrupt(with: PaiError.detail("not running", statusCode: 409))
         await store.stop()
@@ -115,6 +116,38 @@ final class SubagentControlsStoreTests: XCTestCase {
         let stopped = await api.interrupts
         XCTAssertEqual(stopped, ["skip the tests", "skip the tests"])
         XCTAssertNotNil(store.response, "the controls are read again after a stop")
+    }
+
+    private static let foregroundJSON = """
+        {"controls":{"can_nudge":false,"can_interrupt":true,"can_resume_after_interrupt":false,
+        "agent_state":"running","message_lands":null,"reason":"Its conversation is waiting on it."},
+        "nudges":[]}
+        """
+
+    /// A foreground agent is ended, not resumed: nothing typed goes with it, what was typed stays,
+    /// and the confirm closes only once the end was accepted.
+    func testEndingAForegroundAgentSendsNoTextAndClosesTheConfirmOnSuccess() async throws {
+        let api = FakeControlsApi(reads: [try Self.decoded(Self.foregroundJSON)])
+        let store = SubagentControlsStore(sessionId: "fg-\(#line)", api: api)
+        await store.refresh()
+        XCTAssertTrue(store.endsForGood)
+        let ordinary = SubagentControlsStore(
+            sessionId: "ord-\(#line)", api: FakeControlsApi(reads: [try Self.decoded()]))
+        await ordinary.refresh()
+        XCTAssertFalse(ordinary.endsForGood)
+
+        store.text = "left over"
+        store.isConfirmingEnd = true
+        await api.failInterrupt(with: PaiError.detail("gone", statusCode: 409))
+        await store.stop()
+        XCTAssertTrue(store.isConfirmingEnd)
+
+        await api.failInterrupt(with: nil)
+        await store.stop()
+        XCTAssertFalse(store.isConfirmingEnd)
+        XCTAssertEqual(store.text, "left over")
+        let stopped = await api.interrupts
+        XCTAssertEqual(stopped, ["", ""])
     }
 
     func testAPlainStopSendsNoText() async throws {
@@ -194,10 +227,11 @@ private actor FakeControlsApi: SubagentControlsApiClient {
             ))
     }
 
-    func interruptSubagent(sessionId: String, text: String) async throws -> SubagentNudgeResponse {
+    func interruptSubagent(sessionId: String, text: String) async throws -> SubagentInterruptResponse {
         interrupts.append(text)
         if let interruptError { throw interruptError }
-        return SubagentNudgeResponse(
+        return SubagentInterruptResponse(
+            stopped: true, named: true,
             nudge: SubagentNudge(
                 id: "y", kind: .interrupt, text: text, state: .queued, error: nil, reworded: false,
                 createdAt: "2026-11-04T10:00:00+00:00"))

@@ -1550,9 +1550,9 @@ public struct PaiApiClient: Sendable {
     }
 
     /// `POST /api/session/{id}/subagent-interrupt` — the agent's conversation stops exactly this
-    /// agent and, when `text` is not empty, passes the text on to resume it. 409 carries the
-    /// reason the control is off.
-    public func interruptSubagent(sessionId: String, text: String) async throws -> SubagentNudgeResponse {
+    /// agent and, when `text` is not empty, passes the text on to resume it. A foreground agent is
+    /// ended directly and refuses a text. 409 carries the reason the control is off.
+    public func interruptSubagent(sessionId: String, text: String) async throws -> SubagentInterruptResponse {
         struct Body: Encodable { let text: String }
         return try await send(
             path: "/api/session/\(sessionId)/subagent-interrupt",

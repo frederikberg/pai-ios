@@ -89,6 +89,9 @@ struct SubagentBar: View {
                 .background(PaiPalette.Semantic.raisedSurface)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityIdentifier("subagent-read-only")
+            if store.endsForGood {
+                endAgent(store: store)
+            }
         }
 
         if store.controls == nil, let loadError = store.loadError {
@@ -172,13 +175,52 @@ struct SubagentBar: View {
         }
     }
 
+    /// A foreground agent cannot be continued, so ending it asks first; the first tap arms the
+    /// button, the second ends the agent.
+    private func endAgent(store: SubagentControlsStore) -> some View {
+        let confirming = store.isConfirmingEnd
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(SubagentBarPresenter.endHint(confirming: confirming, label: label))
+                .font(PaiTypography.caption.font)
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                if confirming {
+                    Button("Cancel") { store.isConfirmingEnd = false }
+                        .font(PaiTypography.bodyEmphasized.font)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 8)
+                        .disabled(store.isBusy)
+                        .accessibilityIdentifier("subagent-end-cancel")
+                }
+                stopLabelButton(
+                    title: SubagentBarPresenter.endTitle(confirming: confirming, ending: store.isStopping),
+                    store: store
+                ) {
+                    if confirming {
+                        Task { await store.stop() }
+                    } else {
+                        store.isConfirmingEnd = true
+                    }
+                }
+                .accessibilityIdentifier("subagent-end")
+            }
+        }
+    }
+
     /// No confirmation: a stop keeps the agent and everything it had, and a message resumes it.
     private func stopButton(store: SubagentControlsStore) -> some View {
         let title =
             store.isStopping ? "Stopping…" : SubagentBarPresenter.stopTitle(hasText: !store.typedMessage.isEmpty)
-        return Button {
-            Task { await store.stop() }
-        } label: {
+        return stopLabelButton(title: title, store: store) { Task { await store.stop() } }
+            .accessibilityIdentifier("subagent-stop")
+    }
+
+    /// The red-outlined button Stop and End agent share.
+    private func stopLabelButton(
+        title: String, store: SubagentControlsStore, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
             Label(title, systemImage: "stop.fill")
                 .font(PaiTypography.bodyEmphasized.font)
                 .padding(.horizontal, 14)
@@ -191,7 +233,6 @@ struct SubagentBar: View {
         .foregroundStyle(PaiPalette.Semantic.errorText)
         .opacity(store.isBusy ? 0.5 : 1)
         .disabled(store.isBusy)
-        .accessibilityIdentifier("subagent-stop")
     }
 
     private func nudgeRow(_ nudge: SubagentNudge) -> some View {

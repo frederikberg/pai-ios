@@ -17,6 +17,8 @@ public struct SubagentControlsResponse: Decodable, Sendable, Equatable {
 public struct SubagentControls: Decodable, Sendable, Equatable {
     public let canNudge: Bool
     public let canInterrupt: Bool
+    /// False only for a foreground agent, which an interrupt ends for good.
+    public let canResumeAfterInterrupt: Bool
     public let agentState: AgentState
     /// When a message sent now reaches the agent; `nil` when none can be sent.
     public let messageLands: SubagentMessageLands?
@@ -24,10 +26,12 @@ public struct SubagentControls: Decodable, Sendable, Equatable {
     public let reason: String?
 
     public init(
-        canNudge: Bool, canInterrupt: Bool, agentState: AgentState, messageLands: SubagentMessageLands?, reason: String?
+        canNudge: Bool, canInterrupt: Bool, canResumeAfterInterrupt: Bool, agentState: AgentState,
+        messageLands: SubagentMessageLands?, reason: String?
     ) {
         self.canNudge = canNudge
         self.canInterrupt = canInterrupt
+        self.canResumeAfterInterrupt = canResumeAfterInterrupt
         self.agentState = agentState
         self.messageLands = messageLands
         self.reason = reason
@@ -42,6 +46,7 @@ public struct SubagentControls: Decodable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case canNudge = "can_nudge"
         case canInterrupt = "can_interrupt"
+        case canResumeAfterInterrupt = "can_resume_after_interrupt"
         case agentState = "agent_state"
         case messageLands = "message_lands"
         case reason
@@ -161,10 +166,23 @@ extension SubagentNudge.Delivery: Decodable {
     }
 }
 
-/// The answer of `POST /api/session/{id}/subagent-nudge` and of `…/subagent-interrupt`: the row
-/// the request added to the list.
+/// `POST /api/session/{id}/subagent-nudge`'s answer: the row the message added to the list.
 public struct SubagentNudgeResponse: Decodable, Sendable, Equatable {
     public let nudge: SubagentNudge
 
     public init(nudge: SubagentNudge) { self.nudge = nudge }
+}
+
+/// `POST /api/session/{id}/subagent-interrupt`'s answer. `nudge` is the relayed interrupt as a
+/// listed row, or `nil` when a foreground agent was ended directly (`stopped` is still true).
+public struct SubagentInterruptResponse: Decodable, Sendable, Equatable {
+    public let stopped: Bool
+    public let named: Bool
+    public let nudge: SubagentNudge?
+
+    public init(stopped: Bool, named: Bool, nudge: SubagentNudge?) {
+        self.stopped = stopped
+        self.named = named
+        self.nudge = nudge
+    }
 }
