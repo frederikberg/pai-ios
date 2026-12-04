@@ -4,8 +4,9 @@ import Foundation
 public enum ReportPageMessage: Equatable, Sendable {
     /// The page's script runs and listens for `init`.
     case ready
-    /// How far the reader has scrolled, in the page's own pixels.
-    case position(Double)
+    /// How far the reader has scrolled, in the page's own pixels, and the furthest share (0 to 1) of
+    /// the page's height the bottom of the screen has reached; `nil` from a page that sends none.
+    case position(Double, progress: Double?)
     /// A tap on an answer of a decision, or Do it / Other on a could-act item (`answer` the note,
     /// `do it` when none): its line goes into the session's draft. `nil` takes it back.
     case pick(key: String, answer: String?)
@@ -109,7 +110,11 @@ public enum ReportProtocol {
             return .ready
         case .position:
             guard case .number(let y)? = object["y"], y >= 0 else { return nil }
-            return .position(NSDecimalNumber(decimal: y).doubleValue)
+            var progress: Double?
+            if case .number(let share)? = object["progress"], share >= 0, share <= 1 {
+                progress = NSDecimalNumber(decimal: share).doubleValue
+            }
+            return .position(NSDecimalNumber(decimal: y).doubleValue, progress: progress)
         case .pick:
             guard let key = itemKey(object["key"]) else { return nil }
             switch object["answer"] {

@@ -77,9 +77,34 @@ extension MarkdownBlock {
     }
 }
 
+extension MarkdownBlock {
+    /// Every link destination of this block, as written, in reading order.
+    public var linkDestinations: [String] {
+        switch self {
+        case .paragraph(let text), .heading(_, let text):
+            return text.runs.compactMap(\.destination)
+        case .blockQuote(let blocks):
+            return blocks.linkDestinations
+        case .list(let list):
+            return list.items.flatMap { $0.blocks.linkDestinations }
+        case .table(let table):
+            return ([table.header] + table.rows).flatMap { row in row.flatMap { $0.runs.compactMap(\.destination) } }
+        case .codeBlock, .preformattedText, .htmlBlock, .math, .thematicBreak:
+            return []
+        }
+    }
+}
+
 extension [MarkdownBlock] {
     public var plainText: String {
         map(\.plainText).joined(separator: "\n")
+    }
+
+    /// The distinct link destinations of these blocks, in reading order: what a long press on a
+    /// link offers to copy.
+    public var linkDestinations: [String] {
+        var seen = Set<String>()
+        return flatMap(\.linkDestinations).filter { seen.insert($0).inserted }
     }
 }
 
