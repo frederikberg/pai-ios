@@ -224,7 +224,7 @@ struct MeTodayView: View {
         card {
             VStack(alignment: .leading, spacing: 10) {
                 Button {
-                    environment.router.push(.note(id: review.noteId))
+                    if let route = review.route { environment.router.push(route) }
                 } label: {
                     HStack {
                         Text(review.week.map { "Week \($0) review" } ?? review.title)

@@ -373,3 +373,15 @@ private final class FakeReportsApi: DynamicReportsApiClient, @unchecked Sendable
         ReportContinuation(workingDir: nil, text: "")
     }
 }
+
+/// A weekly review filed into the Reports app has no note: the Me overview still decodes, and the
+/// review opens the report.
+final class MeReviewReportTests: XCTestCase {
+    func testAReviewWithoutANoteOpensItsReport() throws {
+        let json =
+            #"{"title": "Week 49 review", "report_id": "r1", "note_id": null, "week": 49, "compass_session_id": null}"#
+        let review = try JSONDecoder().decode(MeReview.self, from: Data(json.utf8))
+        XCTAssertEqual(review.route, .report(id: "r1"))
+        XCTAssertEqual(MeReview(title: "old", noteId: "n1").route, .note(id: "n1"))
+    }
+}
