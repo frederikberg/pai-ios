@@ -4,6 +4,7 @@ import Foundation
 public struct DecisionSlot: Hashable, Sendable {
     /// How many of the card's blocks come before it.
     public let position: Int
+    /// The decision's number, or ``DecisionMarkers/blockKey(position:)`` for a decision block.
     public let number: Int
 
     public init(position: Int, number: Int) {
@@ -27,6 +28,9 @@ public enum InlineDecisionDisplay: Hashable, Sendable {
     /// A resolved decision the reader tapped open: the same line, then its recommendation,
     /// context and options, the answered one marked. Read-only; a tap on the line closes it.
     case reopened(Decision)
+    /// A decision block no card is known for yet (or none was made): its title and body as written,
+    /// in a frame with no answers, so the card replaces it without the reply moving.
+    case blockText(title: String, body: String)
 }
 
 /// An open decision as its card shows it right now.
@@ -80,6 +84,18 @@ public struct InlineDecisionContext: Sendable {
         self.draftAnswers = draftAnswers
         self.cardStates = cardStates
         self.reopened = reopened
+    }
+
+    /// What a decision block draws: the card the server made from it, found by the reply and the
+    /// block's place in it, else its own text. The same for a guest.
+    public func display(ofBlock text: String, position: Int, inMessage messageId: Int) -> InlineDecisionDisplay {
+        guard mayDecide,
+            let made = listed?.first(where: { $0.messageId == messageId && $0.messagePosition == position })
+        else {
+            let read = DecisionMarkers.readBlock(text)
+            return .blockText(title: read.title, body: read.body)
+        }
+        return display(for: made.number)
     }
 
     public func display(for number: Int) -> InlineDecisionDisplay {
@@ -187,6 +203,15 @@ public enum InlineDecisionLayout {
             ]))
     }
 
+    /// A decision block's title line, bold, before any card exists for it.
+    public static func blockTitleBlock(_ title: String) -> MarkdownBlock {
+        .paragraph(InlineText(runs: [InlineRun(text: title, style: .bold)]))
+    }
+
+    public static func blockBodyBlocks(_ body: String) -> [MarkdownBlock] {
+        body.isEmpty ? [] : MarkdownParser.parse(body)
+    }
+
     public static func markerBlock(number: Int) -> MarkdownBlock {
         paragraph("{{D\(number)}}")
     }
@@ -263,6 +288,22 @@ public enum InlineDecisionLayout {
 
         case .marker(let number):
             return .single(height(markerBlock(number: number), at: width))
+
+        case .blockText(let title, let body):
+            let inner = innerWidth(cardWidth: width)
+            let titleHeight = height(blockTitleBlock(title), at: inner)
+            let bodyHeight =
+                MessageContentLayoutComposer.layout(
+                    of: blockBodyBlocks(body), width: inner, environment: environment, metrics: metrics,
+                    measurer: measurer, cache: cache
+                ).totalHeight
+            let sections = [titleHeight, bodyHeight].filter { $0 > 0 }
+            let total =
+                sections.reduce(0, +) + sectionSpacing * Double(max(0, sections.count - 1))
+                + 2 * cardVerticalPadding
+            return Measured(
+                height: total, title: titleHeight, recommendation: 0, chips: 0, context: bodyHeight, answerRows: [],
+                error: 0)
 
         case .resolved(let number, let title, let outcome, _):
             let line = height(

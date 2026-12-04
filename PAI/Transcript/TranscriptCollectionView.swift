@@ -126,7 +126,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     private var observedListing: [Decision]?
     /// The decision numbers each loaded reply embeds, remembered with the text they were read from
     /// so a pass over the window scans only the replies that are new or changed.
-    private var embeddedDecisions: [Int: (content: String, numbers: [Int])] = [:]
+    private var embeddedDecisions: [Int: (content: String, places: [DecisionMarkers.Place])] = [:]
 
     private let measurer = TextKitBlockMeasurer()
     private let cache = BlockHeightCache()
@@ -1116,28 +1116,36 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         recomputeRows(applying: .compensateFromTopVisibleRow)
     }
 
-    /// What each loaded row's decisions show: the ones its reply embeds.
+    /// What each loaded row's decisions show: the ones its reply embeds, by `{{D<n>}}` line or as a
+    /// decision block.
     private func rowDecisions(for messages: [Message]) -> [Int: RowDecisions] {
-        var embeddedByMessage: [Int: [Int]] = [:]
+        var embeddedByMessage: [Int: [DecisionMarkers.Place]] = [:]
         for message in messages where message.type == .assistant {
             guard let content = message.content else { continue }
-            let numbers: [Int]
+            let places: [DecisionMarkers.Place]
             if let known = embeddedDecisions[message.id], known.content == content {
-                numbers = known.numbers
+                places = known.places
             } else {
-                numbers = DecisionMarkers.embeddedNumbers(in: content)
-                embeddedDecisions[message.id] = (content, numbers)
+                places = DecisionMarkers.places(in: content)
+                embeddedDecisions[message.id] = (content, places)
             }
-            guard !numbers.isEmpty else { continue }
-            embeddedByMessage[message.id] = numbers
+            guard !places.isEmpty else { continue }
+            embeddedByMessage[message.id] = places
         }
 
         let context = inlineDecisionContext()
-        let display: (Int) -> InlineDecisionDisplay = { context?.display(for: $0) ?? .marker(number: $0) }
         var result: [Int: RowDecisions] = [:]
-        for (id, numbers) in embeddedByMessage {
+        for (id, places) in embeddedByMessage {
             var row = RowDecisions()
-            for number in numbers { row.displays[number] = display(number) }
+            for place in places {
+                if let text = place.blockText, let position = DecisionMarkers.blockPosition(ofKey: place.key) {
+                    row.displays[place.key] =
+                        (context ?? InlineDecisionContext(mayDecide: false, listed: nil))
+                        .display(ofBlock: text, position: position, inMessage: id)
+                } else {
+                    row.displays[place.key] = context?.display(for: place.key) ?? .marker(number: place.key)
+                }
+            }
             result[id] = row
         }
         return result

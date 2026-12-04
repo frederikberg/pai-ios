@@ -47,6 +47,64 @@ final class InlineDecisionsTests: XCTestCase {
         XCTAssertEqual(DecisionMarkers.split(reply).prefix(2), [.markdown("Intro line"), .decision(1)])
     }
 
+    // MARK: - Decision blocks
+
+    /// A block is found by its place among the reply's blocks, those that made no card counted, and
+    /// one inside a fence stays code.
+    func testDecisionBlocksCountInReadingOrderAndAFencedOneIsCode() {
+        let reply = """
+            Intro
+            > [!decision] First {blocks}
+            > body one
+            Between
+            ```
+            > [!decision] Shown as code
+            ```
+            > [!decision]- Second
+            > body two
+
+            {{D4}}
+            """
+        let segments = DecisionMarkers.split(reply)
+        let blocks = segments.compactMap { segment -> (Int, String)? in
+            if case .block(let position, let text) = segment { (position, text) } else { nil }
+        }
+        XCTAssertEqual(blocks.map(\.0), [0, 1])
+        XCTAssertEqual(blocks[1].1, "> [!decision]- Second\n> body two")
+        XCTAssertTrue(segments.contains(.decision(4)))
+        XCTAssertEqual(
+            DecisionMarkers.places(in: reply).map(\.key),
+            [DecisionMarkers.blockKey(position: 0), DecisionMarkers.blockKey(position: 1), 4])
+        XCTAssertEqual(DecisionMarkers.readBlock(blocks[0].1).title, "First")
+        XCTAssertEqual(DecisionMarkers.readBlock(blocks[0].1).body, "body one")
+        // Neither the Listen text nor a notification carries a block.
+        XCTAssertEqual(DecisionMarkers.withoutMarkers("A\n> [!decision] T\n> b\nB"), "A\nB")
+    }
+
+    func testABlockDrawsTheCardMadeFromItElseItsOwnText() {
+        var made = decision(3)
+        made = Decision(
+            id: "d3", sessionId: "s", number: 3, title: "Title 3", recommendation: "yes", updatedAt: "u3",
+            messageId: 50, messagePosition: 1)
+        let context = InlineDecisionContext(mayDecide: true, listed: [made])
+        let text = "> [!decision] Ship it\n> why"
+
+        if case .open(let open) = context.display(ofBlock: text, position: 1, inMessage: 50) {
+            XCTAssertEqual(open.decision.number, 3)
+        } else {
+            XCTFail("the card made from the block")
+        }
+        for (position, message, listed) in [(0, 50, true), (1, 51, true), (1, 50, false)] {
+            let place = InlineDecisionContext(mayDecide: true, listed: listed ? [made] : nil)
+            XCTAssertEqual(
+                place.display(ofBlock: text, position: position, inMessage: message),
+                .blockText(title: "Ship it", body: "why"))
+        }
+        XCTAssertEqual(
+            InlineDecisionContext(mayDecide: false, listed: nil).display(ofBlock: text, position: 1, inMessage: 50),
+            .blockText(title: "Ship it", body: "why"))
+    }
+
     // MARK: - What a place shows
 
     func testAPlaceShowsTheMarkerToAGuestNothingUntilReadAndTheDecisionOnceRead() {
