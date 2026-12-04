@@ -302,16 +302,20 @@ public struct OpenReportItem: Codable, Sendable, Equatable, Identifiable {
         public let slug: String?
         public let createdAt: String
         public let url: String
+        /// The session that wrote the report, where a could-act item's answer line goes.
+        public let sessionId: String?
 
         enum CodingKeys: String, CodingKey {
             case id, title, kind, slug, url
             case createdAt = "created_at"
+            case sessionId = "session_id"
         }
 
         public init(
             id: String, title: String, kind: DynamicReportKind = .pai, slug: String? = nil, createdAt: String = "",
-            url: String = ""
+            url: String = "", sessionId: String? = nil
         ) {
+            self.sessionId = sessionId
             self.id = id
             self.title = title
             self.kind = kind

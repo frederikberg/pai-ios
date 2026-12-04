@@ -15,8 +15,6 @@ public final class OpenItemsStore {
     public private(set) var busy: Set<String> = []
 
     private let api: DynamicReportsApiClient
-    /// The session each report answers to, read once per report.
-    private var reportSessions: [String: String?] = [:]
     private var loadSequence = 0
     private var appliedLoad = 0
 
@@ -34,9 +32,6 @@ public final class OpenItemsStore {
             appliedLoad = sequence
             acts = items.filter { $0.item.kind == .act && $0.item.present }
             errorMessage = nil
-            // Each report's session, so a line already in its draft shows as "in your message".
-            var seen = Set<String>()
-            for row in acts where seen.insert(row.report.id).inserted { _ = await sessionId(for: row) }
         } catch {
             errorMessage = (error as? PaiError)?.userMessage ?? "The open items could not be loaded."
         }
@@ -50,23 +45,20 @@ public final class OpenItemsStore {
     // MARK: - Could-act items
 
     /// The session whose draft a could-act item's line goes into: its report's session.
-    public func sessionId(for row: OpenReportItem) async -> String? {
-        if let known = reportSessions[row.report.id] { return known }
-        guard let report = try? await api.getDynamicReport(id: row.report.id) else { return nil }
-        reportSessions[row.report.id] = .some(report.sessionId)
-        return report.sessionId
+    public func sessionId(for row: OpenReportItem) -> String? {
+        row.report.sessionId
     }
 
     /// The answer a line of the draft gives the item, if its report's session is known.
     public func answerInDraft(_ row: OpenReportItem, drafts: ComposerDrafts) -> String? {
-        guard case .some(.some(let sessionId)) = reportSessions[row.report.id] else { return nil }
+        guard let sessionId = row.report.sessionId else { return nil }
         return AnswerLines.actAnswer(title: row.item.title, in: drafts.draftText(for: sessionId))
     }
 
     /// Do it (`do it`) or Other (his words): the item's line in its report's session draft, or
     /// removed when `answer` is `nil`.
-    public func write(_ answer: String?, for row: OpenReportItem, drafts: ComposerDrafts) async {
-        guard let sessionId = await sessionId(for: row) else {
+    public func write(_ answer: String?, for row: OpenReportItem, drafts: ComposerDrafts) {
+        guard let sessionId = row.report.sessionId else {
             errorMessage = "This report has no session to send that to."
             return
         }

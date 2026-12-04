@@ -50,7 +50,7 @@ struct SessionDecisionsBanner: View {
             header(summary, decisions: decisions, store: store, drafts: drafts)
             if isOpen {
                 Divider()
-                content(decisions)
+                content(decisions, store: store)
             }
         }
     }
@@ -89,13 +89,13 @@ struct SessionDecisionsBanner: View {
 
     /// One line per decision; a report's decisions as one line that opens the report.
     @ViewBuilder
-    private func content(_ decisions: [Decision]) -> some View {
+    private func content(_ decisions: [Decision], store: DecisionsStore) -> some View {
         let own = decisions.filter { $0.reportId == nil }
         let reports = DecisionsStore.groups(decisions.filter { $0.reportId != nil })
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(reports) { group in
-                    reportLine(group)
+                    reportLine(group, total: store.total(of: group))
                     Divider()
                 }
                 if !own.isEmpty { DecisionListView(decisions: own, offersAllRecommended: false) }
@@ -105,13 +105,13 @@ struct SessionDecisionsBanner: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func reportLine(_ group: DecisionGroup) -> some View {
+    private func reportLine(_ group: DecisionGroup, total: Int?) -> some View {
         Button {
             if let id = group.reportId { environment.router.push(.report(id: id)) }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "doc.richtext")
-                Text("\(group.title) · \(group.decisions.count) open")
+                Text("\(group.title) · \(group.openLine(total: total))")
                     .font(PaiTypography.body.font)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)

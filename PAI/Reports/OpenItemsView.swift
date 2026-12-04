@@ -37,6 +37,7 @@ struct OpenItemsView: View {
 
     private func refresh(_ connection: AppEnvironment.Connection) async {
         await connection.decisions.refresh()
+        await connection.decisions.loadTotals(for: connection.decisions.groups)
         await connection.openItems.refresh()
     }
 
@@ -90,7 +91,7 @@ struct OpenItemsView: View {
             Button {
                 if isOpen { expanded.remove(group.id) } else { expanded.insert(group.id) }
             } label: {
-                groupHead(group, inMessage: inMessage, isOpen: isOpen)
+                groupHead(group, total: connection.decisions.total(of: group), inMessage: inMessage, isOpen: isOpen)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("open-items-group-\(group.id)")
@@ -104,12 +105,13 @@ struct OpenItemsView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(BannerTone.accent.border))
     }
 
-    private func groupHead(_ group: DecisionGroup, inMessage: Int, isOpen: Bool) -> some View {
+    private func groupHead(_ group: DecisionGroup, total: Int?, inMessage: Int, isOpen: Bool) -> some View {
         let count = group.decisions.count
+        let size = group.reportId != nil ? group.openLine(total: total) : (count == 1 ? "1 decision" : "\(count) decisions")
         let kind = group.reportId != nil ? "report" : group.taskName != nil ? "scheduled" : "session"
         return HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(group.title) · \(count == 1 ? "1 decision" : "\(count) decisions")")
+                Text("\(group.title) · \(size)")
                     .font(PaiTypography.bodyEmphasized.font)
                     .multilineTextAlignment(.leading)
                 Text(inMessage > 0 ? "\(kind) · \(inMessage) in your message" : kind)
@@ -139,11 +141,24 @@ struct OpenItemsView: View {
                 Button("Open the report") { environment.router.push(.report(id: reportId)) }
             } else {
                 Button("Open the session") { environment.router.push(.session(id: group.sessionId)) }
+                Button("Continue in a new session") { continueInNewSession(group, connection: connection) }
+                    .accessibilityIdentifier("open-items-continue-\(group.id)")
             }
         }
         .font(PaiTypography.captionEmphasized.font)
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
+    }
+
+    /// Opens the new-session screen on the session's folder with a first line naming it; its
+    /// open decisions move into the new session once the send has created it.
+    private func continueInNewSession(_ group: DecisionGroup, connection: AppEnvironment.Connection) {
+        if let folder = connection.sessions.session(withId: group.sessionId)?.workingDir {
+            connection.drafts.selectWorkingDir(folder)
+        }
+        connection.drafts.setDraftText(key: DraftKey.newSession, text: "Continuing \u{201C}\(group.title)\u{201D}.")
+        SessionContinuationRequest.shared.arm(.init(id: group.sessionId, title: group.title))
+        environment.router.push(.createSession)
     }
 
     // MARK: - You could
@@ -201,7 +216,7 @@ struct OpenItemsView: View {
 
     private func write(_ answer: String?, for row: OpenReportItem) {
         guard let connection = environment.connection else { return }
-        Task { await connection.openItems.write(answer, for: row, drafts: connection.drafts) }
+        connection.openItems.write(answer, for: row, drafts: connection.drafts)
     }
 }
 

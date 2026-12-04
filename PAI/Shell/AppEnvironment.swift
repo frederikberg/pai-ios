@@ -543,6 +543,17 @@ final class AppEnvironment {
                 sessionId: sessionId, passphrase: passphrase, ttlSeconds: ttlSeconds, scope: scope)
         }
         secretGrants.openSession = { [weak self] id in _ = self?.router.openSession(id: id, messageID: nil) }
+        let decisions = DecisionsStore(api: client, capabilities: { [weak me] in me?.capabilities ?? .unknown })
+        outbox.onCreatedFromSession = { [weak decisions, weak toasts] source, created in
+            Task { @MainActor in
+                guard let summary = await decisions?.takeOpenDecisions(from: source, into: created),
+                    summary.refused > 0
+                else { return }
+                toasts?.show(
+                    "\(summary.refused) decision\(summary.refused == 1 ? "" : "s") could not be moved to the new session.",
+                    kind: .error)
+            }
+        }
         connection = Connection(
             requestFactory: factory,
             apiClient: client,
@@ -575,7 +586,7 @@ final class AppEnvironment {
             wakeWordSamples: wakeWordSamples,
             notifications: NotificationCenterStore(api: client, storage: Self.persistentFilterStorage(defaults)),
             transcriptJumps: TranscriptJumpRequests(),
-            decisions: DecisionsStore(api: client, capabilities: { [weak me] in me?.capabilities ?? .unknown }),
+            decisions: decisions,
             reports: ReportListStore(api: client, storage: Self.persistentFilterStorage(defaults)),
             openItems: OpenItemsStore(api: client),
             secretGrants: secretGrants,

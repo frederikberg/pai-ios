@@ -5,6 +5,7 @@ public protocol DecisionsApiClient: Sendable {
     func getOpenDecisions() async throws -> OpenDecisionsResponse
     func getSessionDecisions(sessionId: String) async throws -> SessionDecisionsResponse
     func withdrawDecision(sessionId: String, number: Int) async throws -> Decision
+    func takeDecision(sessionId: String, number: Int, into takerId: String) async throws -> TakenDecision
 }
 
 extension PaiApiClient: DecisionsApiClient {}
@@ -78,6 +79,41 @@ public final class DecisionsStore {
         let blocking = built.filter(\.blocks)
         let rest = built.filter { !$0.blocks }
         return blocking + rest
+    }
+
+    /// Moves every open decision of `sessionId` that no report holds into `target`, a session that
+    /// was just made for them. A decision answered or moved meanwhile is refused by the server and
+    /// counted in `refused`; the others carry on.
+    public func takeOpenDecisions(from sessionId: String, into target: String) async -> TakeSummary {
+        let numbers = decisions(forSession: sessionId).filter { $0.reportId == nil }.map(\.number)
+        var summary = TakeSummary(moved: 0, refused: 0)
+        for number in numbers {
+            do {
+                _ = try await api.takeDecision(sessionId: sessionId, number: number, into: target)
+                summary.moved += 1
+            } catch {
+                summary.refused += 1
+            }
+        }
+        await refresh()
+        return summary
+    }
+
+    /// How many decisions the group's report holds in any state, once its session's listing has
+    /// been read; `nil` before that, and for a group that is not a report's.
+    public func total(of group: DecisionGroup) -> Int? {
+        guard let reportId = group.reportId, let listed = bySession[group.sessionId] else { return nil }
+        let count = listed.filter { $0.reportId == reportId }.count
+        return count > 0 ? count : nil
+    }
+
+    /// Reads the listing of each report group's session that has not been read, for ``total(of:)``.
+    public func loadTotals(for groups: [DecisionGroup]) async {
+        var seen = Set<String>()
+        for group in groups
+        where group.reportId != nil && bySession[group.sessionId] == nil && seen.insert(group.sessionId).inserted {
+            await loadSession(group.sessionId)
+        }
     }
 
     /// Best-effort: a failed read keeps what was shown until the next event or appearance. Re-reads
@@ -195,7 +231,20 @@ public struct DecisionGroup: Sendable, Equatable, Identifiable {
     }
 
     public var id: String { reportId.map { "report:\($0)" } ?? sessionId }
+
+    /// A report's line: "9 of 14 open" once the report's total is known, else "9 open".
+    public func openLine(total: Int?) -> String {
+        guard let total else { return "\(decisions.count) open" }
+        return "\(decisions.count) of \(max(total, decisions.count)) open"
+    }
+
     public var blocks: Bool { decisions.contains(where: \.blocks) }
     /// What the group's head names: the report, else the scheduled task, else the session.
     public var title: String { reportTitle ?? taskName ?? sessionTitle ?? "Untitled session" }
+}
+
+/// What moving a session's open decisions into a new session did.
+public struct TakeSummary: Equatable, Sendable {
+    public var moved: Int
+    public var refused: Int
 }

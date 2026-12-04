@@ -156,3 +156,10 @@ public struct DecisionMovedTo: Codable, Sendable, Hashable {
         self.number = number
     }
 }
+
+/// `POST /api/session/{id}/decisions/{n}/take`: the original, now `moved`, and the open copy under
+/// the taking session's next number.
+public struct TakenDecision: Codable, Sendable, Equatable {
+    public let decision: Decision
+    public let copy: Decision
+}

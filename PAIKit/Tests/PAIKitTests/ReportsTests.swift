@@ -33,6 +33,8 @@ final class ReportsTests: XCTestCase {
         let open = try JSONDecoder().decode(
             OpenReportItemsResponse.self, from: PaiFixtures.data(PaiFixtures.openReportItems))
         XCTAssertEqual(open.items.first?.item.kind, .act)
+        // The list names the report's session, so no detail read is needed to find its draft.
+        XCTAssertEqual(open.items.first?.report.sessionId, "305df4d3-1554-4fc3-be04-39a354a9e619")
     }
 
     func testTheFixtureRoutesAnswerTheScreensRequests() async {
