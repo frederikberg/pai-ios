@@ -16,6 +16,9 @@ struct RecordingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SettingsStore.self) private var settings
     let controller: VoiceRecorderController
+    /// The composer this sheet was opened from: its own kind of recording is listed, the others
+    /// one switch away. `nil` from Settings, which lists everything.
+    var kind: RecordingKind?
     /// Inserts `stt-rec: <text>` into the composer and closes the sheet. `nil` when this sheet is
     /// opened from Settings, which shows the text in a popup instead.
     var onInsertTranscript: ((String) -> Void)?
@@ -27,6 +30,7 @@ struct RecordingsSheet: View {
     /// with a Settings-app toggle flipped while this sheet is open, which is not a case worth
     /// polling for.
     @State private var notificationsAuthorized: Bool?
+    @State private var showingAllKinds = false
     @State private var showingNewRecordingPrompt = false
     @State private var newRecordingName = ""
     @State private var shownTranscript: ShownTranscript?
@@ -49,12 +53,18 @@ struct RecordingsSheet: View {
                         standaloneRecordingInProgressRow
                     }
                 }
-                if settings.recordings.isEmpty && !controller.isRecordingStandalone {
-                    Text("No recordings yet. Recordings you make are kept on this device only.")
+                if kind != nil {
+                    Section {
+                        Toggle("All recordings", isOn: $showingAllKinds)
+                            .accessibilityIdentifier("recordings-all-kinds")
+                    }
+                }
+                if shownRecordings.isEmpty && !controller.isRecordingStandalone {
+                    Text(emptyLine)
                         .font(PaiTypography.caption.font)
                         .foregroundStyle(PaiPalette.Semantic.textMuted)
                 }
-                ForEach(settings.recordings) { meta in
+                ForEach(shownRecordings) { meta in
                     RecordingRow(
                         meta: meta, isTranscribing: controller.retranscribingIds.contains(meta.id),
                         owed: controller.owedTakes[meta.id]?.serverTake,
@@ -119,6 +129,17 @@ struct RecordingsSheet: View {
                 || notificationSettings.authorizationStatus == .provisional
         }
         .accessibilityIdentifier("recordings-sheet")
+    }
+
+    /// The composer's own kind, or everything when the switch is on or no kind was given.
+    private var shownRecordings: [RecordingMeta] {
+        settings.recordings(of: showingAllKinds ? nil : kind)
+    }
+
+    private var emptyLine: String {
+        kind != nil && !showingAllKinds && !settings.recordings.isEmpty
+            ? "No recordings of this kind yet. Turn on All recordings to see the others."
+            : "No recordings yet. Recordings you make are kept on this device only."
     }
 
     /// The voice diagnostics log, at the top whichever door opened the sheet: attached to the

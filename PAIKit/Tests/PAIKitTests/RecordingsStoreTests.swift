@@ -48,6 +48,35 @@ final class RecordingsStoreTests: XCTestCase {
             "the oldest entry's audio must go with it — bytes cannot outlive their metadata")
     }
 
+    /// A composer's Earlier list shows its own kind; the retention cap counts each kind apart, so
+    /// a busy session composer does not push the Todos recordings out.
+    func testTheListFiltersByKindAndEachKindKeepsItsOwnNewest() {
+        let settings = makeSettings(InMemorySettingsStorage())
+        let todosKey = DraftKey.local("todos-compose")
+        settings.saveRecording(RecordingMeta(timestampMs: 1, durationMs: 1000, draftKey: todosKey))
+        for index in 2...(SettingsStore.maxRecordings + 2) {
+            settings.saveRecording(
+                RecordingMeta(timestampMs: Double(index), durationMs: 1000, draftKey: "session-uuid"))
+        }
+        settings.saveRecording(RecordingMeta(timestampMs: 99, durationMs: 1000))
+
+        XCTAssertEqual(settings.recordings(of: .todos).map(\.id), ["1"])
+        XCTAssertEqual(settings.recordings(of: .session).count, SettingsStore.maxRecordings)
+        XCTAssertEqual(settings.recordings(of: .standalone).map(\.id), ["99"])
+        XCTAssertEqual(settings.recordings(of: nil).count, SettingsStore.maxRecordings + 2)
+        XCTAssertTrue(settings.recordings(of: .diary).isEmpty)
+    }
+
+    func testTheDraftKeySurvivesStorageAndATranscriptUpdate() throws {
+        let entry = RecordingMeta(timestampMs: 5, durationMs: 1000, draftKey: SelfReportStore.dictationKey)
+        let decoded = try JSONDecoder().decode(RecordingMeta.self, from: JSONEncoder().encode(entry))
+        XCTAssertEqual(decoded.kind, .diary)
+        XCTAssertEqual(decoded.withTranscript("words", source: .batch, complete: true).kind, .diary)
+        let old = try JSONDecoder().decode(
+            RecordingMeta.self, from: Data(#"{"timestampMs":1,"durationMs":2}"#.utf8))
+        XCTAssertEqual(old.kind, .standalone)
+    }
+
     func testSavingAudioDoesNotItselfKeepAList() async throws {
         // The whole point of the split: this type holds no list, so it cannot disagree with the
         // one that is displayed. Saving twelve without any metadata means twelve stored blobs and

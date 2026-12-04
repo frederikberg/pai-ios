@@ -131,6 +131,12 @@ public struct RecordingMeta: Codable, Sendable, Equatable, Identifiable {
     /// Live or batch, as the take was started; `nil` on a recording from before the choice
     /// existed, which was live unless it is standalone.
     public let sttMode: VoiceSttMode?
+    /// The composer's draft the take dictated into; `nil` for a standalone recording and for one
+    /// made before the key was kept. The Earlier list reads its ``kind`` from it.
+    public let draftKey: String?
+
+    /// Where this take dictated into.
+    public var kind: RecordingKind { RecordingKind.of(draftKey: draftKey) }
 
     public init(
         timestampMs: Double, durationMs: Double, sampleRate: Double? = nil, mic: MicDiagnostics? = nil,
@@ -138,7 +144,7 @@ public struct RecordingMeta: Codable, Sendable, Equatable, Identifiable {
         transcriptSource: RecordingTranscriptSource? = nil, transcriptComplete: Bool? = nil,
         levels: LevelStats? = nil, narrowband: Bool? = nil, mutedMs: Double? = nil,
         transcription: TranscriptionMeta? = nil, name: String? = nil, mode: VoiceMode? = nil,
-        sttMode: VoiceSttMode? = nil
+        sttMode: VoiceSttMode? = nil, draftKey: String? = nil
     ) {
         self.timestampMs = timestampMs
         self.durationMs = durationMs
@@ -155,6 +161,7 @@ public struct RecordingMeta: Codable, Sendable, Equatable, Identifiable {
         self.name = name
         self.mode = mode
         self.sttMode = sttMode
+        self.draftKey = draftKey
     }
 
     public init(from decoder: Decoder) throws {
@@ -174,6 +181,7 @@ public struct RecordingMeta: Codable, Sendable, Equatable, Identifiable {
         name = try? container.decodeIfPresent(String.self, forKey: .name)
         mode = try? container.decodeIfPresent(VoiceMode.self, forKey: .mode)
         sttMode = try? container.decodeIfPresent(VoiceSttMode.self, forKey: .sttMode)
+        draftKey = try? container.decodeIfPresent(String.self, forKey: .draftKey)
     }
 
     /// A copy with the transcript fields replaced — what a re-transcribe, a backfill heal and
@@ -187,7 +195,7 @@ public struct RecordingMeta: Codable, Sendable, Equatable, Identifiable {
             timestampMs: timestampMs, durationMs: durationMs, sampleRate: sampleRate, mic: mic, endedBy: endedBy,
             transcript: transcript, transcriptSource: source, transcriptComplete: complete, levels: levels,
             narrowband: narrowband, mutedMs: mutedMs, transcription: transcription ?? self.transcription, name: name,
-            mode: mode, sttMode: sttMode
+            mode: mode, sttMode: sttMode, draftKey: draftKey
         )
     }
 }

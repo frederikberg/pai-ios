@@ -467,6 +467,7 @@ struct ComposerBar: View {
         .sheet(isPresented: $showingRecordingsSheet) {
             RecordingsSheet(
                 controller: voiceController,
+                kind: RecordingKind.of(draftKey: sessionID),
                 onInsertTranscript: { prefixed in appendTranscript(prefixed, draftStore: draftStore) },
                 onAttachVoiceLog: { log in stageAttachments([log]) }
             )
