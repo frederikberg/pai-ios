@@ -12,6 +12,7 @@ struct RecordScreen: View {
     let draftKey: String
 
     @State private var openedAt = Date()
+    @State private var showingEarlier = false
 
     private var kind: RecordingKind { RecordingKind.of(draftKey: draftKey) }
 
@@ -45,7 +46,19 @@ struct RecordScreen: View {
         }
         .padding(20)
         .background(PaiPalette.Semantic.raisedSurface.ignoresSafeArea())
+        .sheet(isPresented: $showingEarlier) {
+            RecordingsSheet(
+                controller: controller, kind: kind,
+                onInsertTranscript: { prefixed in appendTranscript(prefixed) },
+                onAttachVoiceLog: nil)
+        }
         .accessibilityIdentifier("record-screen")
+    }
+
+    /// An earlier recording's words go on a line of their own at the end of the draft.
+    private func appendTranscript(_ prefixed: String) {
+        let current = drafts.draft(for: draftKey).text
+        drafts.setDraftText(key: draftKey, text: current.isEmpty ? prefixed : "\(current)\n\(prefixed)")
     }
 
     private var header: some View {
@@ -53,6 +66,9 @@ struct RecordScreen: View {
             Text("Dictating into \(kind.place)")
                 .font(PaiTypography.bodyEmphasized.font)
             Spacer()
+            Button("Earlier") { showingEarlier = true }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("record-screen-earlier")
             Text(controller.activeSttMode == .batch ? "Batch" : "Live")
                 .font(PaiTypography.captionEmphasized.font)
                 .padding(.horizontal, 8)

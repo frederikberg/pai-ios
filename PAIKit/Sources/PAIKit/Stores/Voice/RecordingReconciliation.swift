@@ -40,7 +40,8 @@ public enum RecordingReconciliation {
     }
 
     /// Turns one orphaned take's raw WAV header into the `RecordingMeta` the picker renders,
-    /// tagged `.crashed` so the row reads as recovered rather than an ordinary take.
+    /// tagged `.crashed` so the row reads as recovered rather than an ordinary take. `draftKey` is
+    /// the composer the take's ledger names, so a recovered take is listed under its own kind.
     ///
     /// `nil` for a take with no audio in it — the mirror of `persistRecording()`'s own
     /// `guard result.durationMs > 0, audio?.hasData == true`: `start()` opens the file before
@@ -48,7 +49,7 @@ public enum RecordingReconciliation {
     /// not a real timestamp) leaves a 44-byte stub behind. That stub is real, on disk, and must
     /// never be deleted by a startup pass — it is simply not a recording worth surfacing, so it
     /// is left alone and unindexed rather than turned into a misleading zero-second row.
-    public static func metadata(for take: OrphanedTake) -> RecordingMeta? {
+    public static func metadata(for take: OrphanedTake, draftKey: String? = nil) -> RecordingMeta? {
         guard take.dataSize > 0, take.sampleRate > 0, let timestampMs = Double(take.id), timestampMs > 0
         else { return nil }
         let durationMs = Double(take.dataSize) / 2.0 / Double(take.sampleRate) * 1000.0
@@ -56,7 +57,8 @@ public enum RecordingReconciliation {
             timestampMs: timestampMs,
             durationMs: durationMs,
             sampleRate: Double(take.sampleRate),
-            endedBy: .crashed
+            endedBy: .crashed,
+            draftKey: draftKey
         )
     }
 

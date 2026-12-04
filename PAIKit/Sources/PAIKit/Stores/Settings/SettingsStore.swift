@@ -197,7 +197,14 @@ public final class SettingsStore {
         storage.setValue(sentMessages, forKey: Keys.sentMessages)
     }
 
-    /// Keeps the newest ten *evictable* recordings and every recording that is not — an open gap
+    /// The recordings of one kind, newest first; every recording for `nil`. A composer's Earlier
+    /// list shows its own kind, one press from all of them.
+    public func recordings(of kind: RecordingKind?) -> [RecordingMeta] {
+        guard let kind else { return recordings }
+        return recordings.filter { $0.kind == kind }
+    }
+
+    /// Keeps the newest ten *evictable* recordings of each kind and every recording that is not — an open gap
     /// or undelivered text — whatever their count. `all` is newest-first, so counting only the
     /// evictable ones as we walk it and cutting once that count passes the cap evicts the oldest
     /// evictable entries, exactly the FIFO behaviour the flat cap used to give every recording;
@@ -208,14 +215,14 @@ public final class SettingsStore {
         let all = [meta] + recordings
         var kept: [RecordingMeta] = []
         var evicted: [RecordingMeta] = []
-        var evictableSeen = 0
+        var evictableSeen: [RecordingKind: Int] = [:]
         for entry in all {
             guard Self.mayEvict(entry) else {
                 kept.append(entry)
                 continue
             }
-            evictableSeen += 1
-            if evictableSeen <= Self.maxRecordings {
+            evictableSeen[entry.kind, default: 0] += 1
+            if evictableSeen[entry.kind, default: 0] <= Self.maxRecordings {
                 kept.append(entry)
             } else {
                 evicted.append(entry)

@@ -330,6 +330,7 @@ struct CreateSessionView: View {
             .sheet(isPresented: $showingRecordingsSheet) {
                 RecordingsSheet(
                     controller: voiceController,
+                    kind: .session,
                     onInsertTranscript: { prefixed in appendTranscript(prefixed) },
                     onAttachVoiceLog: { log in stageAttachments([log]) }
                 )

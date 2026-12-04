@@ -1695,7 +1695,8 @@ final class VoiceRecorderController {
             transcription: takeLedger.map(Self.transcriptionMeta(for:)),
             name: standaloneName,
             mode: standaloneName == nil ? nil : .offline,
-            sttMode: sttMode
+            sttMode: sttMode,
+            draftKey: takeLedger?.draftKey
         )
         settingsStore.saveRecording(meta)
         // A take reconnecting endlessly, or whose transcription stopped for a fatal reason, was
@@ -1743,7 +1744,8 @@ final class VoiceRecorderController {
             guard let header = audioStorage.sentHeader(id: id) else { continue }
             let take = RecordingReconciliation.OrphanedTake(
                 id: id, sampleRate: header.sampleRate, dataSize: header.dataSize)
-            guard let meta = RecordingReconciliation.metadata(for: take) else { continue }
+            let ledger = LedgerFile.read(from: audioStorage.ledgerURL(id: id))
+            guard let meta = RecordingReconciliation.metadata(for: take, draftKey: ledger?.draftKey) else { continue }
             settingsStore.saveRecording(meta)
         }
 

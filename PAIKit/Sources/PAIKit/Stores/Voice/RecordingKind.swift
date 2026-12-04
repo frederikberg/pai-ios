@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where a take dictates into, read from its draft key. The web's `recordingKindOf` twin.
-public enum RecordingKind: Equatable, Sendable {
+public enum RecordingKind: Hashable, Sendable {
     case session, todos, feedback, diary, standalone
 
     /// Every Todos composer's draft key begins with this.
