@@ -101,7 +101,8 @@ extension PaiFixtures {
               "report": {
                 "id": "5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77", "title": "Launch plan: three decisions",
                 "kind": "session", "slug": null, "created_at": "2026-11-26T18:30:00+00:00",
-                "url": "https://pai.example.invalid/apps/reports/5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77"
+                "url": "https://pai.example.invalid/apps/reports/5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77",
+                "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619"
               },
               "item":
         """# + actItem + #"""

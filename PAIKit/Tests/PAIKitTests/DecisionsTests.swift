@@ -74,6 +74,12 @@ final class DecisionsTests: XCTestCase {
             lock.withLock { _requests.append("withdraw") }
             return Decision(id: "x", sessionId: sessionId, number: number, title: "t", recommendation: "r")
         }
+
+        func takeDecision(sessionId: String, number: Int, into takerId: String) async throws -> TakenDecision {
+            lock.withLock { _requests.append("take \(sessionId) \(number) into \(takerId)") }
+            let original = Decision(id: "x", sessionId: sessionId, number: number, title: "t", recommendation: "r")
+            return TakenDecision(decision: original, copy: original)
+        }
     }
 
     private func makeStore(_ api: FakeApi, known: Bool = true) -> DecisionsStore {
@@ -184,6 +190,60 @@ final class DecisionsTests: XCTestCase {
         XCTAssertEqual(store.groups.map(\.sessionId), ["b", "a"])
         XCTAssertEqual(store.groups.first?.decisions.map(\.number), [1, 5])
         XCTAssertEqual(store.groups.first?.sessionTitle, "Title b")
+    }
+
+    // MARK: - A report's totals line, and continuing a session
+
+    private func inReport(_ number: Int, state: DecisionState = .open) -> Decision {
+        Decision(
+            id: "r-\(number)", sessionId: "s1", number: number, title: "t", recommendation: "yes", state: state,
+            reportId: "r1", reportTitle: "Plan")
+    }
+
+    /// A report with fourteen decisions of which nine are open reads "9 of 14 open" once its
+    /// session's listing is read, and "9 open" until then.
+    func testAReportsLineSaysHowManyOfItsDecisionsAreOpen() async throws {
+        let api = FakeApi()
+        let all = (1...14).map { inReport($0, state: $0 <= 9 ? .open : .answered) } + [decision(15)]
+        api.reads = [OpenDecisionsResponse(decisions: all.filter { $0.state == .open })]
+        api.sessionReads = [SessionDecisionsResponse(decisions: all)]
+        let store = makeStore(api)
+        await store.refresh()
+        let group = try XCTUnwrap(store.groups.first { $0.reportId == "r1" })
+
+        XCTAssertNil(store.total(of: group))
+        XCTAssertEqual(group.openLine(total: store.total(of: group)), "9 open")
+        await store.loadTotals(for: store.groups)
+        XCTAssertEqual(store.total(of: group), 14)
+        XCTAssertEqual(group.openLine(total: store.total(of: group)), "9 of 14 open")
+        XCTAssertNil(store.total(of: try XCTUnwrap(store.groups.first { $0.reportId == nil })))
+    }
+
+    /// Continuing a session moves its own open decisions (not a report's) into the new session.
+    func testContinuingASessionTakesItsPlainOpenDecisionsOnly() async {
+        let api = FakeApi()
+        api.reads = [
+            OpenDecisionsResponse(decisions: [decision(1), decision(2), inReport(3), decision(4, session: "s2")])
+        ]
+        let store = makeStore(api)
+        await store.refresh()
+
+        let summary = await store.takeOpenDecisions(from: "s1", into: "new")
+
+        XCTAssertEqual(summary, TakeSummary(moved: 2, refused: 0))
+        XCTAssertEqual(api.requests.filter { $0.hasPrefix("take") }, ["take s1 1 into new", "take s1 2 into new"])
+    }
+
+    func testTheTakeBodyNamesTheTakingSession() async throws {
+        let row = #"{"id":"i","session_id":"s","number":1,"title":"t","context":"","recommendation":"yes","options":[],"blocks":false,"state":"open","answer":null,"created_at":"c","updated_at":"u","resolved_at":null}"#
+        PaiStubURLProtocol.stub = .init(
+            statusCode: 200, headers: ["Content-Type": "application/json"],
+            body: Data(#"{"decision":\#(row),"copy":\#(row)}"#.utf8))
+        _ = try await makeClient().takeDecision(sessionId: "s", number: 1, into: "n")
+
+        let request = try XCTUnwrap(PaiStubURLProtocol.capturedRequest)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertTrue(request.url?.path.hasSuffix("/api/session/s/decisions/1/take") ?? false)
     }
 
     // MARK: - A read that was overtaken by one that failed

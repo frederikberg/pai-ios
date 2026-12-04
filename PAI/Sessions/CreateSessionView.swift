@@ -68,6 +68,7 @@ struct CreateSessionView: View {
     /// The report this new session continues: named in a chip that leads back to it, and carried
     /// by the send so its open decisions move here.
     @State private var continuedReport: ReportContinuationRequest.Report?
+    @State private var continuedSession: SessionContinuationRequest.Source?
 
     var body: some View {
         NavigationStack {
@@ -128,6 +129,7 @@ struct CreateSessionView: View {
             let store = CreateSessionStore(machines: machines, api: connection.apiClient)
             createSession = store
             continuedReport = ReportContinuationRequest.shared.consume()
+            continuedSession = SessionContinuationRequest.shared.consume()
             // Back on a take that kept recording: the same composition carries on, on the choices
             // it was started with. A take that ended meanwhile is an ordinary new opening.
             let kept = NewSessionReturn.shared.consume()
@@ -391,14 +393,14 @@ struct CreateSessionView: View {
         .accessibilityIdentifier("pregrant-chip")
     }
 
-    /// The report this session continues; the chip goes back to it, which keeps the draft.
-    private func continuationChip(_ report: ReportContinuationRequest.Report) -> some View {
+    /// The report or session this one continues; the chip goes back to it, which keeps the draft.
+    private func continuationChip(title: String, hint: String) -> some View {
         Button {
             dismiss()
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.uturn.backward")
-                Text("Continues \u{201C}\(report.title)\u{201D}").lineLimit(1)
+                Text("Continues \u{201C}\(title)\u{201D}").lineLimit(1)
             }
             .font(PaiTypography.captionEmphasized.font)
             .foregroundStyle(PaiPalette.Semantic.accentText)
@@ -409,7 +411,7 @@ struct CreateSessionView: View {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityHint("Back to the report")
+        .accessibilityHint(hint)
         .accessibilityIdentifier("continuation-chip")
     }
 
@@ -631,7 +633,11 @@ struct CreateSessionView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if let continuedReport { continuationChip(continuedReport) }
+            if let continuedReport {
+                continuationChip(title: continuedReport.title, hint: "Back to the report")
+            } else if let continuedSession {
+                continuationChip(title: continuedSession.title, hint: "Back to the open items")
+            }
             if pregrantArmed, !createSession.isApiSessionSelected {
                 pregrantChip
             }
@@ -836,7 +842,7 @@ struct CreateSessionView: View {
                 message: messageText, files: files, draftAttachmentIds: uploadedAttachmentIds,
                 supersededUploadIds: supersededUploadIds, outbox: outbox,
                 drafts: drafts, clientMessageId: clientMessageId, heldTake: held?.heldTake,
-                fromReport: continuedReport?.id)
+                fromReport: continuedReport?.id, takeFromSession: continuedSession?.id)
             staging.set([], for: DraftKey.newSession)
         }
     }

@@ -142,6 +142,8 @@ public struct OutboxEntry: Codable, Sendable, Equatable, Identifiable {
     public var seenMessageId: Int?
     /// The report a new session continues: the server moves its open decisions there.
     public var fromReport: String?
+    /// The session whose open decisions move into the session this entry creates, once it exists.
+    public var takeFromSession: String?
     public var state: OutboxEntryState
     public var attempts: Int
     public var lastError: String?
@@ -156,7 +158,7 @@ public struct OutboxEntry: Codable, Sendable, Equatable, Identifiable {
         draftAttachmentIds: [String] = [], inlineFiles: [OutboxInlineFile] = [],
         supersededUploadIds: [String]? = nil, clientMode: String? = nil,
         heldTake: HeldTake? = nil, noMemory: Bool? = nil, fromReport: String? = nil,
-        state: OutboxEntryState = .queued, attempts: Int = 0,
+        takeFromSession: String? = nil, state: OutboxEntryState = .queued, attempts: Int = 0,
         lastError: String? = nil,
         createdAt: Date = Date(),
         result: OutboxResult? = nil
@@ -171,6 +173,7 @@ public struct OutboxEntry: Codable, Sendable, Equatable, Identifiable {
         self.heldTake = heldTake
         self.noMemory = noMemory
         self.fromReport = fromReport
+        self.takeFromSession = takeFromSession
         self.state = state
         self.attempts = attempts
         self.lastError = lastError
