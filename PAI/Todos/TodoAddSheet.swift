@@ -192,6 +192,7 @@ struct TodoAddSheet: View {
     /// sheet is more than the type checker takes in one expression.
     var body: some View {
         facts(on: viewer(on: lifecycle))
+            .recordScreen(draftKey: Self.describeKey)
     }
 
     /// The held files' viewer over the sheet. It takes the keyboard; the line gets it back.
@@ -236,10 +237,9 @@ struct TodoAddSheet: View {
     }
 
     /// The work that runs while the sheet is up: reading the line, restoring what was kept,
-    /// clearing the notice, keeping what is typed, sending a finished dictation.
+    /// clearing the notice, keeping what is typed.
     private var lifecycle: some View {
         let noticeId: UUID? = notice?.id
-        let wordsComing: Bool = dictation?.wordsAreOnTheWay ?? false
         return
             sheetBody
             .task(id: draft.text) {
@@ -258,10 +258,6 @@ struct TodoAddSheet: View {
             }
             .onChange(of: entry) { (_: TodoEntryDraft, entry: TodoEntryDraft) in
                 if restored { kept.keep(entry, for: keptKey) }
-            }
-            .onChange(of: wordsComing) { (wasComing: Bool, coming: Bool) in
-                // A take that ends in this field is sent at once, as on the web.
-                if wasComing, !coming, mode == .describe, canSend { send() }
             }
     }
 
@@ -857,7 +853,7 @@ struct TodoAddSheet: View {
 
     private func sendPlainWords() {
         guard canSend else { return }
-        let text = plainWords.wrappedValue
+        let text = VoiceRecordingResult.withoutSttMarkers(plainWords.wrappedValue)
         reading = true
         failure = nil
         // Unstructured, so the todos still arrive when the sheet is closed while the model reads.
@@ -877,7 +873,7 @@ struct TodoAddSheet: View {
 
     /// The plain words as one todo, read by the parser like any line, so they are never lost.
     private func addAsTyped() {
-        let text = plainWords.wrappedValue
+        let text = VoiceRecordingResult.withoutSttMarkers(plainWords.wrappedValue)
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let changeId = todos.capture(text: text, place: place, dismissed: dismissed)
         drafts?.clearDraft(key: Self.describeKey)

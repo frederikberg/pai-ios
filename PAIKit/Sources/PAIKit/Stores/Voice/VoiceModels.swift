@@ -41,4 +41,9 @@ public enum VoiceRecordingState: Sendable, Equatable {
 /// may hold transcription errors.
 public enum VoiceRecordingResult {
     public static let sttPrefix = "stt-rec: "
+
+    /// `text` as the person would read it: dictated text without the marker, trimmed.
+    public static func withoutSttMarkers(_ text: String) -> String {
+        text.replacingOccurrences(of: sttPrefix, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }

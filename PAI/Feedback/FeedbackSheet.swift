@@ -80,6 +80,7 @@ struct FeedbackSheet: View {
         }
         .presentationDetents([.medium, .large])
         .fixtureFact("feedbackSheet", isGuest ? "guest" : "owner")
+        .recordScreen(draftKey: FeedbackWords.draftKey(sessionId: sessionID))
         .accessibilityIdentifier("feedback-sheet")
     }
 

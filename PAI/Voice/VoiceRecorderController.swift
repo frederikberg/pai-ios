@@ -117,6 +117,8 @@ final class VoiceRecorderController {
     /// appended to it rather than replacing it, and it is what a take that transcribed nothing
     /// restores.
     private var preVoiceText = ""
+    /// What the draft held before the running take wrote into it; a cancel puts it back.
+    var textBeforeTake: String { preVoiceText }
     /// The name of the standalone recording running now (`startStandalone(name:sttMode:)`), or
     /// `nil` — a dictation, or nothing at all. A standalone take has no draft; its result lands on
     /// the recording.

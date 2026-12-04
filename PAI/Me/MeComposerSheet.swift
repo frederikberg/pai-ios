@@ -89,6 +89,7 @@ struct MeComposerSheet: View {
         .presentationDragIndicator(.visible)
         .onAppear(perform: seed)
         .task { focused = true }
+        .recordScreen(draftKey: SelfReportStore.dictationKey)
         .accessibilityIdentifier("me-composer")
     }
 

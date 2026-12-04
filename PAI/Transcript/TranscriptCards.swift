@@ -1092,7 +1092,8 @@ struct AssistantProseView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(
-            OptionalCopyAndExpand(text: blocks.map(\.plainText).joined(separator: "\n"), links: blocks.linkDestinations))
+            OptionalCopyAndExpand(text: blocks.map(\.plainText).joined(separator: "\n"), links: blocks.linkDestinations)
+        )
     }
 }
 
