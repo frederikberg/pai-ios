@@ -234,7 +234,7 @@ final class DecisionsTests: XCTestCase {
         let d = decision(9)
 
         store.choose("yes", for: d, drafts: drafts)
-        drafts.texts["s1"]! += "\nAnd tell me when it starts."
+        drafts.texts["s1"]! += "And tell me when it starts."
         store.choose("no", for: d, drafts: drafts)
         XCTAssertEqual(drafts.texts["s1"], "Looks good.\nD9: no\nAnd tell me when it starts.")
         XCTAssertEqual(store.answerInDraft(d, drafts: drafts), "no")
@@ -250,6 +250,6 @@ final class DecisionsTests: XCTestCase {
         let drafts = Drafts()
         drafts.texts["s1"] = "D1: not yet"
         store.writeAllRecommended([decision(1), decision(2, recommendation: "shared")], drafts: drafts)
-        XCTAssertEqual(drafts.texts["s1"], "D1: not yet\nD2: shared")
+        XCTAssertEqual(drafts.texts["s1"], "D1: not yet\nD2: shared\n")
     }
 }

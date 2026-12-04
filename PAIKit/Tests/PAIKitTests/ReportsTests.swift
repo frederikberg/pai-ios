@@ -213,7 +213,7 @@ final class ReportsTests: XCTestCase {
         XCTAssertEqual(state["pick"] as? String, "yes")
         XCTAssertEqual(state["label"] as? String, "D9")
         _ = store.receive(json: message("pick", #""key": "warm", "answer": "do it""#))
-        XCTAssertEqual(drafts.texts["s1"], "Looks good.\nD9: yes\nDo (Warm the build cache…): do it")
+        XCTAssertEqual(drafts.texts["s1"], "Looks good.\nD9: yes\nDo (Warm the build cache…): do it\n")
 
         drafts.texts["s1"] = "Looks good."
         XCTAssertEqual(store.itemStates["q"]?.state, "open")
