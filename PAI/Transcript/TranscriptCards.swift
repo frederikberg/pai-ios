@@ -1237,6 +1237,15 @@ struct MarkdownContentView: View {
                 )
                 .foregroundStyle(PaiPalette.Semantic.textPrimary)
             }
+            // A long press on the block copies the block alone; the row's own menu around it
+            // copies the whole message.
+            .contextMenu {
+                Button {
+                    UIPasteboard.general.string = code
+                } label: {
+                    Label("Copy code", systemImage: "doc.on.doc")
+                }
+            }
 
         case .preformattedText(let text):
             // The transcript's own Thinking card — Claude's raw reasoning, not code, so it wraps

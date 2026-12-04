@@ -22,11 +22,11 @@ public enum AnswerLines {
     }
 
     /// Each decision number a line of the draft answers, with the answer as typed after the colon.
-    /// The first line for a number counts.
+    /// The first line for a number counts; a line with nothing after its colon answers nothing.
     public static func decisionAnswers(in draft: String) -> [Int: String] {
         var found: [Int: String] = [:]
         for line in draft.components(separatedBy: "\n") {
-            guard let (number, answer) = parseDecision(line), found[number] == nil else { continue }
+            guard let (number, answer) = parseDecision(line), found[number] == nil, !answer.isEmpty else { continue }
             found[number] = answer
         }
         return found
@@ -48,7 +48,7 @@ public enum AnswerLines {
         var count = min(actTitleWords, words.count)
         while count < words.count {
             let start = words.prefix(count).joined(separator: " ")
-            if !others.contains(where: { $0 != title && $0.hasPrefix(start) }) { break }
+            if !others.contains(where: { $0 != title && startsTitle($0, start) }) { break }
             count += 1
         }
         return words.prefix(count).joined(separator: " ")
@@ -56,32 +56,41 @@ public enum AnswerLines {
 
     public static func actLine(title: String, others: [String] = [], answer: String) -> String {
         let start = actTitleStart(title, others: others)
-        let shown = start.count < title.trimmingCharacters(in: .whitespaces).count ? "\(start)…" : start
+        let shown = start == title.trimmingCharacters(in: .whitespaces) ? start : "\(start)…"
         return "Do (\(shown)): \(oneLine(answer))"
     }
 
     /// The answer a line of the draft gives the could-act item titled `title`, if any.
     public static func actAnswer(title: String, in draft: String) -> String? {
         for line in draft.components(separatedBy: "\n") {
-            if let (start, answer) = parseAct(line), title.hasPrefix(start) { return answer }
+            if let (start, answer) = parseAct(line), startsTitle(title, start) { return answer.isEmpty ? nil : answer }
         }
         return nil
     }
 
     public static func settingAct(title: String, others: [String] = [], answer: String?, in draft: String) -> String {
         let line = answer.flatMap { oneLine($0).isEmpty ? nil : actLine(title: title, others: others, answer: $0) }
-        return setting(line, in: draft) { line in parseAct(line).map { title.hasPrefix($0.start) } ?? false }
+        return setting(line, in: draft) { line in parseAct(line).map { startsTitle(title, $0.start) } ?? false }
     }
 
     /// How many lines of the draft are answers of either kind: what the composer counts.
     public static func count(in draft: String) -> Int {
-        draft.components(separatedBy: "\n").filter { parseDecision($0) != nil || parseAct($0) != nil }.count
+        draft.components(separatedBy: "\n").filter { line in
+            if let decision = parseDecision(line) { return !decision.answer.isEmpty }
+            return parseAct(line).map { !$0.answer.isEmpty } ?? false
+        }.count
     }
 
     // MARK: Reading and writing lines
 
-    private static let decisionPattern = try! NSRegularExpression(pattern: #"^D([0-9]+)(?: \(.*?\))?:[ \t]*(.*)$"#)
-    private static let actPattern = try! NSRegularExpression(pattern: #"^Do \((.+?)…?\):[ \t]*(.*)$"#)
+    private static let decisionPattern = try! NSRegularExpression(
+        pattern: #"^\s*D([0-9]+)(?:\s*\(.*?\))?\s*:[ \t]*(.*)$"#)
+    private static let actPattern = try! NSRegularExpression(pattern: #"^\s*Do\s*\((.+?)\):[ \t]*(.*)$"#)
+
+    /// Whether a line's title start names this title, case aside.
+    private static func startsTitle(_ title: String, _ start: String) -> Bool {
+        title.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix(start.lowercased())
+    }
 
     static func parseDecision(_ line: String) -> (number: Int, answer: String)? {
         let range = NSRange(line.startIndex..., in: line)
@@ -98,11 +107,15 @@ public enum AnswerLines {
             let startRange = Range(match.range(at: 1), in: line),
             let answerRange = Range(match.range(at: 2), in: line)
         else { return nil }
-        return (String(line[startRange]), line[answerRange].trimmingCharacters(in: .whitespaces))
+        var start = line[startRange].trimmingCharacters(in: .whitespaces)
+        if start.hasSuffix("…") { start = String(start.dropLast()).trimmingCharacters(in: .whitespaces) }
+        guard !start.isEmpty else { return nil }
+        return (start, line[answerRange].trimmingCharacters(in: .whitespaces))
     }
 
-    /// `line` in place of the first line `matches` finds, appended when none does, or that line
-    /// removed when `line` is `nil`.
+    /// `line` in place of the first line `matches` finds, removed when `line` is `nil`, or appended
+    /// after everything typed, ending in a line break so what is typed next starts a line of its
+    /// own instead of running on into the answer.
     private static func setting(_ line: String?, in draft: String, matches: (String) -> Bool) -> String {
         var lines = draft.components(separatedBy: "\n")
         if let index = lines.firstIndex(where: matches) {
@@ -110,10 +123,9 @@ public enum AnswerLines {
             return lines.joined(separator: "\n")
         }
         guard let line else { return draft }
-        let kept = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : draft
-        var trimmed = Substring(kept)
-        while let last = trimmed.last, last.isWhitespace { trimmed = trimmed.dropLast() }
-        return trimmed.isEmpty ? line : "\(trimmed)\n\(line)"
+        var kept = Substring(draft)
+        while let last = kept.last, last.isWhitespace { kept = kept.dropLast() }
+        return kept.isEmpty ? "\(line)\n" : "\(kept)\n\(line)\n"
     }
 
     /// Every line break, with the whitespace around it, becomes one space: an answer that kept
