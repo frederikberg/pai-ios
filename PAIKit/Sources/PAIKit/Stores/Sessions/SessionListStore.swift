@@ -359,6 +359,11 @@ public final class SessionListStore {
         sortSynced()
     }
 
+    /// Puts the row a clone created, or the row a reset changed, into the list.
+    public func adoptForked(_ session: Session) {
+        upsertSession(session)
+    }
+
     /// Puts the row a transfer produced on the target machine into the list, and — for a move,
     /// not a snapshot — marks the source as transferred so its menu stops offering the action
     /// before the next poll says so. Swift port of `session.ts`'s `transferSession` upsert.

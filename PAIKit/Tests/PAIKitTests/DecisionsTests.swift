@@ -235,7 +235,8 @@ final class DecisionsTests: XCTestCase {
     }
 
     func testTheTakeBodyNamesTheTakingSession() async throws {
-        let row = #"{"id":"i","session_id":"s","number":1,"title":"t","context":"","recommendation":"yes","options":[],"blocks":false,"state":"open","answer":null,"created_at":"c","updated_at":"u","resolved_at":null}"#
+        let row =
+            #"{"id":"i","session_id":"s","number":1,"title":"t","context":"","recommendation":"yes","options":[],"blocks":false,"state":"open","answer":null,"created_at":"c","updated_at":"u","resolved_at":null}"#
         PaiStubURLProtocol.stub = .init(
             statusCode: 200, headers: ["Content-Type": "application/json"],
             body: Data(#"{"decision":\#(row),"copy":\#(row)}"#.utf8))
