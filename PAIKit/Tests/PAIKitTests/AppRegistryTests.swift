@@ -20,7 +20,7 @@ final class AppRegistryTests: XCTestCase {
         let putAway: [Route] = [
             .session(id: "a"), .terminal(sessionID: "a"), .createSession, .subagents(parentID: "a"), .notifications,
             .recordings, .arcSpec(specUuid: "a"), .arcSpecList, .arcReport(specUuid: "a", reportUuid: "b"),
-            .arcOverview(specUuid: "a"), .schedulerList, .schedulerTask(id: nil), .computerCall, .usage, .decisions,
+            .arcOverview(specUuid: "a"), .schedulerList, .schedulerTask(id: nil), .computerCall, .usage, .openItems,
             .browserList, .browser(name: "a"), .reports, .report(id: "a"),
         ]
         let kept: [Route] = [

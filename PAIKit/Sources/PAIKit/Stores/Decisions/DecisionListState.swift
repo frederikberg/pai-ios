@@ -1,87 +1,58 @@
 import Foundation
 import Observation
 
-/// What one surface showing a session's decisions (the pin, one session's group in the Decisions
-/// app) holds for itself: which lines are open, the free text being written, whether its Send is
-/// in flight and what the last attempt said. The picks themselves are the session's, in
-/// ``DecisionsStore/picks``, so every surface answers with the same set. Swift port of the local
-/// state in `DecisionList.tsx`.
+/// What one surface listing decisions (the pin, a group in Open items) holds for itself: which
+/// lines are open, whether a Dismiss is in flight and what the last attempt said. The answers
+/// themselves are lines of each session's draft (``AnswerLines``), so every surface shows the same.
 ///
-/// Other… is an answer like the options: choosing it drops the option picked before, it reads as
-/// selected, and the text written is the pick as it stands, so an empty text is no pick.
+/// Other… is an answer like the options: its field's text is the line's answer as typed, so an
+/// empty field is no answer.
 @MainActor
 @Observable
 public final class DecisionListState {
-    public private(set) var expanded: Set<Int> = []
+    public private(set) var expanded: Set<String> = []
     /// The decisions whose Other… was chosen here and whose text field is therefore open.
-    public private(set) var writing: Set<Int> = []
-    /// The text of each decision's field as typed, untrimmed: the pick holds it trimmed, and a
-    /// field that followed the pick would swallow a space typed at the end of a word.
-    private var ownWords: [Int: String] = [:]
-    public private(set) var isSending = false
+    public private(set) var writing: Set<String> = []
     public private(set) var errorMessage: String?
 
     public init() {}
 
-    public func toggleExpanded(_ number: Int) {
-        if expanded.contains(number) { expanded.remove(number) } else { expanded.insert(number) }
+    public func toggleExpanded(_ decision: Decision) {
+        if expanded.contains(decision.id) { expanded.remove(decision.id) } else { expanded.insert(decision.id) }
     }
 
-    /// Whether Other… is the chosen answer: chosen here, or an own-words pick made on another
-    /// surface.
-    public func isOtherChosen(_ decision: Decision, store: DecisionsStore) -> Bool {
-        writing.contains(decision.number) || store.ownWordsPick(for: decision) != nil
+    public func isExpanded(_ decision: Decision) -> Bool { expanded.contains(decision.id) }
+
+    /// Whether Other… is the chosen answer: chosen here, or a line whose answer is none of the
+    /// options.
+    public func isOtherChosen(_ decision: Decision, store: DecisionsStore, drafts: ComposerDrafts) -> Bool {
+        writing.contains(decision.id) || Self.ownWords(decision, store: store, drafts: drafts) != nil
     }
 
-    /// What the field shows: what was typed here, else an own-words pick made elsewhere.
-    public func ownWordsText(for decision: Decision, store: DecisionsStore) -> String {
-        ownWords[decision.number] ?? store.ownWordsPick(for: decision) ?? ""
+    /// The draft's answer for `decision` when it is none of the offered options.
+    public static func ownWords(_ decision: Decision, store: DecisionsStore, drafts: ComposerDrafts) -> String? {
+        guard let answer = store.answerInDraft(decision, drafts: drafts), !decision.options.contains(answer) else {
+            return nil
+        }
+        return answer
     }
 
-    public func setOwnWords(_ text: String, for decision: Decision, store: DecisionsStore) {
-        ownWords[decision.number] = text
-        store.setPick(text, for: decision)
-    }
-
-    /// Chooses Other… with the text held so far, which replaces the option picked before (an
-    /// empty text leaves no pick), or deselects it when it is already chosen.
-    public func toggleOther(_ decision: Decision, store: DecisionsStore) {
-        if isOtherChosen(decision, store: store) {
-            writing.remove(decision.number)
-            if store.ownWordsPick(for: decision) != nil { store.setPick("", for: decision) }
+    /// Chooses Other…, or closes it and removes its line when it is already chosen.
+    public func toggleOther(_ decision: Decision, store: DecisionsStore, drafts: ComposerDrafts) {
+        if isOtherChosen(decision, store: store, drafts: drafts) {
+            writing.remove(decision.id)
+            if Self.ownWords(decision, store: store, drafts: drafts) != nil {
+                store.write(nil, for: decision, drafts: drafts)
+            }
             return
         }
-        writing.insert(decision.number)
-        store.setPick(ownWords[decision.number] ?? "", for: decision)
+        writing.insert(decision.id)
     }
 
-    /// Picks an option, which closes Other…; picking the picked one again takes it back.
-    public func choose(_ option: String, for decision: Decision, store: DecisionsStore) {
-        writing.remove(decision.number)
-        store.pick(option, for: decision)
-    }
-
-    /// Other… where a field cannot grow in place (inside a transcript row, which is measured
-    /// before it is drawn): the owner's words come from a prompt and are picked when it is
-    /// confirmed. Empty words clear an own-words pick and leave an option pick alone.
-    public static func useOwnWords(_ text: String, for decision: Decision, store: DecisionsStore) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty && store.ownWordsPick(for: decision) == nil { return }
-        store.setPick(trimmed, for: decision)
-    }
-
-    /// Sends every answer picked for the session, from whichever surface it was picked on.
-    public func send(sessionId: String, store: DecisionsStore) async {
-        let answers = store.pendingAnswers(sessionId: sessionId)
-        guard !answers.isEmpty, !isSending else { return }
-        isSending = true
-        errorMessage = nil
-        defer { isSending = false }
-        do {
-            try await store.answer(sessionId: sessionId, answers: answers)
-        } catch {
-            errorMessage = Self.message(for: error, fallback: "Could not send the answers")
-        }
+    /// Picks an option, which closes Other…; picking the one in the message again removes it.
+    public func choose(_ option: String, for decision: Decision, store: DecisionsStore, drafts: ComposerDrafts) {
+        writing.remove(decision.id)
+        store.choose(option, for: decision, drafts: drafts)
     }
 
     public func withdraw(_ decision: Decision, store: DecisionsStore) async {
@@ -93,15 +64,61 @@ public final class DecisionListState {
         }
     }
 
-    /// The server's own words for a refusal (its 409 names which decision changed), else the
-    /// fallback.
+    /// The server's own words for a refusal, else the fallback.
     public static func message(for error: Error, fallback: String) -> String {
         if let error = error as? PaiError {
-            if case .http(409, _) = error {
-                return "One of these was answered, withdrawn or changed meanwhile. Nothing was sent."
-            }
+            if case .http(409, _) = error { return "This decision was answered, withdrawn or changed meanwhile." }
             return error.userMessage
         }
         return fallback
     }
+}
+
+/// Where a decision's answer is, as every card, pin line and Open items row shows it.
+public enum DecisionAnswerState: Equatable, Sendable {
+    case open
+    /// A line of the session's draft answers it; sending the draft answers the decision.
+    case inMessage(String)
+    case answered(String?)
+    case withdrawn
+    /// Taken over by another session.
+    case moved(DecisionMovedTo?)
+
+    public static func of(_ decision: Decision, draftAnswer: String?) -> DecisionAnswerState {
+        switch decision.state {
+        case .open: return draftAnswer.map { .inMessage($0) } ?? .open
+        case .answered: return .answered(decision.answer)
+        case .moved: return .moved(decision.movedTo)
+        case .withdrawn, .unrecognized: return .withdrawn
+        }
+    }
+
+    /// The words a chip says.
+    public var label: String {
+        switch self {
+        case .open: "open"
+        case .inMessage(let answer): "in your message: \(answer)"
+        case .answered(let answer): answer.map { "answered: \($0)" } ?? "answered"
+        case .withdrawn: "withdrawn"
+        case .moved(let to): to.map { "moved to D\($0.number) in \($0.sessionTitle ?? "another session")" } ?? "moved"
+        }
+    }
+}
+
+/// The counts the collapsed pin shows: "8 decisions · 5 open · 3 in your message · 1 blocks".
+public struct DecisionPinSummary: Equatable, Sendable {
+    public let total: Int
+    public let open: Int
+    public let inMessage: Int
+    public let blocking: Int
+
+    public init(decisions: [Decision], answers: [Int: String]) {
+        let pending = decisions.filter { $0.state == .open }
+        total = pending.count
+        inMessage = pending.filter { answers[$0.number] != nil }.count
+        open = total - inMessage
+        blocking = pending.filter(\.blocks).count
+    }
+
+    public var headline: String { total == 1 ? "1 decision" : "\(total) decisions" }
 }

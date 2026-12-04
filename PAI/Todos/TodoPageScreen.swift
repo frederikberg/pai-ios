@@ -671,7 +671,9 @@ struct TodoBrowseScreen: View {
     @State private var switching = false
 
     private var browse: TodoBrowse {
-        TodoBrowse.make(me: environment.todos.me, viewCounts: environment.todos.viewCounts)
+        TodoBrowse.make(
+            me: environment.todos.me, viewCounts: environment.todos.viewCounts,
+            viewErrors: environment.todos.viewErrors)
     }
 
     var body: some View {
@@ -735,6 +737,19 @@ struct TodoBrowseScreen: View {
         if let page { environment.router.push(.todosPage(page)) } else { showsSettings = true }
     }
 
+    /// The name, and under it why a saved view no longer reads.
+    private func entryTitle(_ entry: TodoBrowse.Entry) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(entry.title).foregroundStyle(PaiPalette.Semantic.textStrong)
+            if let reason = entry.broken {
+                Text(reason)
+                    .font(.caption)
+                    .foregroundStyle(PaiPalette.amber500)
+                    .lineLimit(2)
+            }
+        }
+    }
+
     private func section(_ title: String, _ entries: [TodoBrowse.Entry]) -> some View {
         Section(title) {
             ForEach(entries) { entry in
@@ -743,12 +758,16 @@ struct TodoBrowseScreen: View {
                 } label: {
                     HStack(spacing: 10) {
                         TodoIdentityIcon(identity: entry.identity)
-                        Text(entry.title).foregroundStyle(PaiPalette.Semantic.textStrong)
+                        entryTitle(entry)
                         if entry.locked {
                             Image(systemName: "lock").font(.caption).foregroundStyle(PaiPalette.Semantic.textFaint)
                         }
                         Spacer()
-                        if let count = entry.count {
+                        if entry.broken != nil {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(PaiPalette.amber500)
+                                .accessibilityLabel("This view no longer reads")
+                        } else if let count = entry.count {
                             Text("\(count)").monospacedDigit().foregroundStyle(PaiPalette.Semantic.textFaint)
                         }
                     }

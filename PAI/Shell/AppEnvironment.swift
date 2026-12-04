@@ -149,9 +149,13 @@ final class AppEnvironment {
         /// App-wide rather than per-screen so `RootView`, which has no `TranscriptCollectionView`
         /// of its own, can still reach whichever one is alive.
         let transcriptJumps: TranscriptJumpRequests
-        /// The open decisions of every session — app-wide because the pin above any transcript and
-        /// the Decisions app read the same list.
+        /// The open decisions of every session — app-wide because the pin above any transcript,
+        /// Open items and the cards in a report page read the same list.
         let decisions: DecisionsStore
+        /// The Reports list, its filters and facets — app-wide for the unread count on its tile.
+        let reports: ReportListStore
+        /// The open could-act items of every report — app-wide for the Open items tile's count.
+        let openItems: OpenItemsStore
         /// Grants running after their sheet closed; app-wide because a request outlives the sheet
         /// and the session screen that started it.
         let secretGrants: SecretGrantRunStore
@@ -506,6 +510,9 @@ final class AppEnvironment {
             toasts?.show(notice.message, kind: kind, action: show)
         }
         let transcript = TranscriptStore()
+        // A send names the newest message its session's view held, so replies it had not seen
+        // are pointed out to the session.
+        outbox.seenMessageIdAtSend = { [weak transcript] sessionId in transcript?.maxMessageId(for: sessionId) }
         let voice = VoiceRecorderController(
             apiClient: client, requestFactory: factory, authToken: { [tokens] in tokens.read() },
             settingsStore: settingsStore, drafts: draftStore, toasts: toasts)
@@ -569,6 +576,8 @@ final class AppEnvironment {
             notifications: NotificationCenterStore(api: client, storage: Self.persistentFilterStorage(defaults)),
             transcriptJumps: TranscriptJumpRequests(),
             decisions: DecisionsStore(api: client, capabilities: { [weak me] in me?.capabilities ?? .unknown }),
+            reports: ReportListStore(api: client, storage: Self.persistentFilterStorage(defaults)),
+            openItems: OpenItemsStore(api: client),
             secretGrants: secretGrants,
             location: LocationReportStore(
                 api: client, settings: settingsStore.registry, cache: defaults,

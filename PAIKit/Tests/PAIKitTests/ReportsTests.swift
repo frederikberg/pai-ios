@@ -3,7 +3,8 @@ import XCTest
 @testable import PAIKit
 
 /// The Reports app's package side: the wire shape, the host side of the page protocol, the
-/// sandbox's decisions, the links that open a report, and the two stores.
+/// sandbox's decisions, the links that open a report, and the stores.
+@MainActor
 final class ReportsTests: XCTestCase {
 
     private func message(_ type: String, _ fields: String = "") -> String {
@@ -12,91 +13,82 @@ final class ReportsTests: XCTestCase {
         """
     }
 
-    // MARK: Wire
-
-    func testTheFixtureReportsDecode() throws {
-        let list = try JSONDecoder().decode(
-            DynamicReportsResponse.self, from: PaiFixtures.data(PaiFixtures.dynamicReports))
-        XCTAssertEqual(list.reports.count, 2)
-        XCTAssertEqual(list.reports[0].answers["d1"], .string("Option B"))
-        XCTAssertNil(list.reports[1].sessionId)
-        XCTAssertEqual(list.reports[1].answers, [:])
-        let one = try JSONDecoder().decode(
-            DynamicReportResponse.self, from: PaiFixtures.data(PaiFixtures.dynamicReportDetail))
-        XCTAssertEqual(one.report.id, PaiFixtures.reportFixtureID)
+    private func json(_ text: String?) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try XCTUnwrap(text).utf8)) as? [String: Any])
     }
 
-    func testTheFixtureRoutesAnswerTheScreensRequests() {
+    // MARK: Wire
+
+    /// The fixtures follow the backend's wire, so a model that drifts from it fails here before a
+    /// phone shows an empty list.
+    func testTheFixtureReportsDecode() async throws {
+        let list = try JSONDecoder().decode(
+            DynamicReportsResponse.self, from: PaiFixtures.data(PaiFixtures.dynamicReports))
+        XCTAssertEqual(list.reports.map(\.kind), [.session, .pai])
+        XCTAssertEqual(list.facets?.families.first?.family, "security")
+        let one = try JSONDecoder().decode(
+            DynamicReportResponse.self, from: PaiFixtures.data(PaiFixtures.dynamicReportDetail))
+        XCTAssertEqual(one.report.items?.map(\.kind), [.decision, .act])
+        XCTAssertEqual(one.report.items?.first?.decision?.reportId, PaiFixtures.reportFixtureID)
+        let open = try JSONDecoder().decode(
+            OpenReportItemsResponse.self, from: PaiFixtures.data(PaiFixtures.openReportItems))
+        XCTAssertEqual(open.items.first?.item.kind, .act)
+    }
+
+    func testTheFixtureRoutesAnswerTheScreensRequests() async {
         for (method, path) in [
             ("GET", "/api/dynamic-reports"), ("GET", "/api/dynamic-reports/anything"),
-            ("GET", "/api/dynamic-reports/anything/page"), ("PUT", "/api/dynamic-reports/anything/answers"),
+            ("GET", "/api/dynamic-reports/anything/page"), ("GET", "/api/dynamic-reports/items"),
+            ("POST", "/api/dynamic-reports/anything/read"), ("POST", "/api/dynamic-reports/anything/viewed"),
+            ("PUT", "/api/dynamic-reports/anything/items/k"), ("POST", "/api/dynamic-reports/anything/continue"),
         ] {
             XCTAssertEqual(PaiFixtureURLProtocol.route(method: method, path: path).status, 200, path)
         }
-        XCTAssertNotNil(Route.named("report", sessionID: "s"))
-        XCTAssertEqual(Route.named("reports", sessionID: "s"), .reports)
     }
 
     // MARK: The page protocol
 
-    func testAWellFormedMessageOfEachTypeParses() {
-        XCTAssertEqual(ReportProtocol.parse(json: message("ready")), .ready)
+    /// The page is untrusted: only well-formed messages of this protocol, within their limits, reach
+    /// the host.
+    func testOnlyWellFormedMessagesWithinTheirLimitsParse() async {
         XCTAssertEqual(
-            ReportProtocol.parse(json: message("answers", #""answers": {"d1": "B", "n": 3, "on": true}"#)),
-            .answers(["d1": .string("B"), "n": .number(3), "on": .bool(true)]))
+            ReportProtocol.parse(json: message("pick", #""key": "k", "answer": null"#)), .pick(key: "k", answer: nil))
         XCTAssertEqual(
-            ReportProtocol.parse(json: message("add-to-message", #""text": "Hello""#)), .addToMessage("Hello"))
-    }
-
-    func testAnythingNotOfThisProtocolIsNil() {
-        XCTAssertNil(ReportProtocol.parse(json: "not json"))
-        XCTAssertNil(ReportProtocol.parse(json: "[]"))
-        XCTAssertNil(ReportProtocol.parse(json: #"{"type": "ready"}"#))
-        XCTAssertNil(ReportProtocol.parse(json: #"{"protocol": "other", "version": 1, "type": "ready"}"#))
-        XCTAssertNil(ReportProtocol.parse(json: #"{"protocol": "pai-report", "version": 2, "type": "ready"}"#))
-        XCTAssertNil(ReportProtocol.parse(json: message("init")), "a host message is not a page message")
-        XCTAssertNil(ReportProtocol.parse(json: message("answers", #""answers": [1]"#)))
-        XCTAssertNil(ReportProtocol.parse(json: message("answers")))
-    }
-
-    func testAddToMessageNeedsTextWithinTheDraftsCeiling() {
-        XCTAssertNil(ReportProtocol.parse(json: message("add-to-message", #""text": "  \n""#)))
-        XCTAssertNil(ReportProtocol.parse(json: message("add-to-message", #""text": 5"#)))
-        XCTAssertNil(ReportProtocol.parse(json: message("add-to-message")))
-        let longest = String(repeating: "a", count: ReportProtocol.addToMessageMaxCharacters)
-        XCTAssertNotNil(ReportProtocol.parse(json: message("add-to-message", #""text": "\#(longest)""#)))
-        XCTAssertNil(ReportProtocol.parse(json: message("add-to-message", #""text": "\#(longest)a""#)))
-    }
-
-    func testTheInitMessageCarriesAnswersAndTheSessionOrAnExplicitNull() throws {
-        func decode(_ json: String) throws -> [String: PaiJSONValue] {
-            guard case .object(let object) = try JSONDecoder().decode(PaiJSONValue.self, from: Data(json.utf8))
-            else { return [:] }
-            return object
+            ReportProtocol.parse(json: message("act", #""key": "k", "action": "dismiss", "note": null"#)),
+            .act(key: "k", action: .dismiss, note: nil))
+        for bad in [
+            message("pick", #""key": "k", "answer": "   ""#), message("vote", #""key": "k", "value": 2"#),
+            message("act", #""key": "k", "action": "send""#), message("answers", #""answers": {}"#),
+            message("add-to-message", #""text": "x""#), message("pick", #""answer": "yes""#),
+            #"{"protocol": "other", "version": 1, "type": "ready"}"#,
+            message("pick", #""key": "k", "answer": "\#(String(repeating: "a", count: 4001))""#),
+        ] {
+            XCTAssertNil(ReportProtocol.parse(json: bad), bad.prefix(80).description)
         }
-        let with = try decode(
-            ReportProtocol.initMessage(answers: ["d1": .string("B")], session: (id: "s1", title: "Plan")))
-        XCTAssertEqual(with["protocol"], .string("pai-report"))
-        XCTAssertEqual(with["version"], .number(1))
-        XCTAssertEqual(with["type"], .string("init"))
-        XCTAssertEqual(with["answers"], .object(["d1": .string("B")]))
-        XCTAssertEqual(with["session"], .object(["id": .string("s1"), "title": .string("Plan")]))
-        let without = try decode(ReportProtocol.initMessage(answers: [:], session: nil))
-        XCTAssertEqual(without["session"], .null, "the page reads a missing session as null")
-        let untitled = try decode(ReportProtocol.initMessage(answers: [:], session: (id: "s1", title: nil)))
-        XCTAssertEqual(untitled["session"], .object(["id": .string("s1"), "title": .null]))
     }
 
-    func testAddingToADraftKeepsItSeparatesWithABlankLineAndNeverAddsTwice() {
-        XCTAssertEqual(ReportProtocol.appendToDraft("", "  A  "), "A")
-        XCTAssertEqual(ReportProtocol.appendToDraft("  \n", "A"), "A")
-        XCTAssertEqual(ReportProtocol.appendToDraft("Hello  \n", "A"), "Hello\n\nA")
-        XCTAssertEqual(ReportProtocol.appendToDraft("Hello\n\nA", "A"), "Hello\n\nA")
+    /// A page published before the report kit is read-only: it is told there is no session and no
+    /// composer, and whatever it sends changes nothing.
+    func testAPagePublishedBeforeTheKitIsReadOnly() async throws {
+        let api = FakeReportsApi()
+        api.detail = report("r1", format: .page, answers: ["d1": .string("B")])
+        let drafts = FakeComposerDrafts()
+        let store = ReportViewerStore(
+            reportID: "r1", api: api, drafts: drafts, decisions: nil, sessionLoads: { _ in true })
+        await store.load()
+
+        let initMessage = try json(store.receive(json: message("ready")))
+        XCTAssertEqual(initMessage["composer"] as? Bool, false)
+        XCTAssertTrue(initMessage["session"] is NSNull)
+        XCTAssertEqual((initMessage["answers"] as? [String: String])?["d1"], "B")
+        XCTAssertNotNil(store.notice, "the screen says it is read-only")
+        XCTAssertNil(store.receive(json: message("pick", #""key": "k", "answer": "yes""#)))
+        XCTAssertEqual(drafts.texts, [:])
     }
 
     // MARK: The sandbox
 
-    func testTheContentRulesBlockTheNetworkExceptTheFontHosts() throws {
+    func testTheContentRulesBlockTheNetworkExceptTheFontHosts() async throws {
         let rules = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(ReportSandbox.contentRules.utf8)) as? [[String: Any]])
         let actions = rules.compactMap { ($0["action"] as? [String: String])?["type"] }
@@ -108,7 +100,7 @@ final class ReportsTests: XCTestCase {
         XCTAssertFalse(filters.contains { $0.contains("|") }, "a url-filter has no alternation")
     }
 
-    func testALinkLeavesThePageOnlyWhenTappedAndConfirmed() {
+    func testALinkLeavesThePageOnlyWhenTappedAndConfirmed() async {
         let web = URL(string: "https://example.com/x")!
         XCTAssertEqual(ReportSandbox.decide(url: web, isTappedLink: true), .confirmOpening(web))
         XCTAssertEqual(ReportSandbox.decide(url: web, isTappedLink: false), .cancel, "a script's redirect")
@@ -119,7 +111,7 @@ final class ReportsTests: XCTestCase {
         }
     }
 
-    func testTheBridgeForwardsOnlyThePagesMessagesOfThisProtocol() {
+    func testTheBridgeForwardsOnlyThePagesMessagesOfThisProtocol() async {
         XCTAssertTrue(ReportSandbox.bridgeScript.contains("messageHandlers.paiReport"))
         XCTAssertTrue(ReportSandbox.bridgeScript.contains("event.source !== window"))
         XCTAssertTrue(ReportSandbox.bridgeScript.contains("'pai-report'"))
@@ -130,17 +122,18 @@ final class ReportsTests: XCTestCase {
     /// A message the bridge does not forward never reaches the host, so the bar would never learn
     /// of the page's answers. Every type the protocol documents, and every one the fixture page
     /// posts, is one the bridge hands over and the parser reads.
-    func testEveryMessageAPagePostsReachesTheHost() throws {
+    func testEveryMessageAPagePostsReachesTheHost() async throws {
         let samples = [
-            "ready": "", "answers": #""answers": {}"#, "add-to-message": #""text": "x""#, "position": #""y": 0"#,
-            "answers-text": #""text": "x", "answered": 1, "total": 1"#,
+            "ready": "", "position": #""y": 0, "progress": 0.5"#, "pick": #""key": "k", "answer": "yes""#,
+            "vote": #""key": "k", "value": -1"#, "act": #""key": "k", "action": "todo", "note": null"#,
+            "blocks": #""blocks": ["a1"]"#,
         ]
         let posted = try NSRegularExpression(pattern: #"type: '([a-z-]+)'"#)
         let page = PaiFixtures.dynamicReportPage
         let fromThePage = posted.matches(in: page, range: NSRange(page.startIndex..., in: page)).compactMap {
             Range($0.range(at: 1), in: page).map { String(page[$0]) }
         }
-        XCTAssertTrue(fromThePage.contains("answers-text"), "the fixture page speaks to the message bar")
+        XCTAssertTrue(fromThePage.contains("pick"), "the fixture page answers through the host")
         for type in Set(samples.keys).union(fromThePage) {
             XCTAssertTrue(ReportSandbox.bridgeScript.contains("'\(type)'"), "\(type) is not forwarded")
             XCTAssertNotNil(ReportProtocol.parse(json: message(type, samples[type] ?? "")), type)
@@ -149,7 +142,7 @@ final class ReportsTests: XCTestCase {
 
     // MARK: Links
 
-    func testALinkOnTheBackendHostOpensTheReport() {
+    func testALinkOnTheBackendHostOpensTheReport() async {
         func parse(_ string: String, host: String? = "pai.example.com") -> ReportLink? {
             ReportLink.parse(URL(string: string)!, backendHost: host)
         }
@@ -164,7 +157,7 @@ final class ReportsTests: XCTestCase {
         XCTAssertNil(parse("https://pai.example.com/apps/notes/\(id)"))
     }
 
-    func testAUniversalLinkAndTheCustomSchemeOpenTheSameScreens() {
+    func testAUniversalLinkAndTheCustomSchemeOpenTheSameScreens() async {
         let id = "5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77"
         XCTAssertEqual(
             DeepLink.from(webURL: URL(string: "https://pai.example.com/apps/reports/\(id)")!), .reports(id: id))
@@ -177,7 +170,7 @@ final class ReportsTests: XCTestCase {
         XCTAssertEqual(DeepLink.reports(id: nil).routes, [.reports])
     }
 
-    func testReportsAreOpenToGuestsAndPutAwayAtNight() {
+    func testReportsAreOpenToGuestsAndPutAwayAtNight() async {
         XCTAssertTrue(Capabilities(role: .guest).canOpenReports)
         XCTAssertTrue(Capabilities(role: .owner).canOpenReports)
         XCTAssertFalse(Capabilities.unknown.canOpenReports)
@@ -186,7 +179,7 @@ final class ReportsTests: XCTestCase {
         XCTAssertEqual(entry?.isNightBlocked, true)
     }
 
-    func testAReportOpenedFromASessionLeavesTheSessionUnderneath() {
+    func testAReportOpenedFromASessionLeavesTheSessionUnderneath() async {
         let router = Router(gate: .ready)
         router.push(.session(id: "s1"))
         router.surface(.report(id: "r1"))
@@ -196,312 +189,187 @@ final class ReportsTests: XCTestCase {
         XCTAssertEqual(router.path.count, 2, "a link tapped twice does not stack two")
     }
 
-    // MARK: List store
-
-    @MainActor
-    func testTheListPagesOnTheOldestCreatedAtAndStopsOnAShortPage() async {
-        let api = FakeReportsApi()
-        let full = (0..<ReportListStore.pageSize).map {
-            report("r\($0)", created: "2026-11-\(String(format: "%02d", 28 - $0 % 27))")
-        }
-        api.pages = [full, [report("old1", created: "2026-01-01"), report("r0", created: "2026-11-28")]]
-        let store = ReportListStore(api: api)
-        await store.load()
-        XCTAssertTrue(store.hasMore)
-        let oldest = store.reports[ReportListStore.pageSize - 1].createdAt
-        await store.loadMore()
-        XCTAssertEqual(store.reports.count, ReportListStore.pageSize + 1, "an id seen twice is kept once")
-        XCTAssertEqual(store.reports.last?.id, "old1")
-        XCTAssertFalse(store.hasMore)
-        XCTAssertEqual(api.listCalls, [nil, oldest])
-    }
-
-    @MainActor
-    func testAFailedListSaysSoAndKeepsWhatWasShown() async {
-        let api = FakeReportsApi()
-        api.pages = [[report("r1", created: "2026-11-01")]]
-        let store = ReportListStore(api: api)
-        await store.load()
-        api.listError = PaiError.transport("offline")
-        await store.load()
-        XCTAssertNotNil(store.errorMessage)
-        XCTAssertEqual(store.reports.count, 1)
-    }
-
     // MARK: Viewer store
 
-    @MainActor
-    private func viewer(
-        report: DynamicReport? = nil, api: FakeReportsApi = FakeReportsApi(),
-        drafts: FakeComposerDrafts = FakeComposerDrafts()
-    ) async -> (ReportViewerStore, FakeReportsApi, FakeComposerDrafts) {
-        api.detail = report ?? self.report("r1", created: "2026-11-01", session: "s1", answers: ["d1": .string("A")])
-        let store = ReportViewerStore(reportID: "r1", api: api, drafts: drafts, scheduler: InstantScheduler())
-        await store.load()
-        return (store, api, drafts)
-    }
-
-    @MainActor
-    func testLoadingFetchesTheReportAndItsPage() async {
-        let (store, api, _) = await viewer()
-        XCTAssertEqual(store.report?.id, "r1")
-        XCTAssertEqual(store.pageHTML, "<html>page</html>")
-        XCTAssertNil(store.errorMessage)
-        XCTAssertEqual(api.pageFetches, ["r1"])
-    }
-
-    @MainActor
-    func testAMissingReportSaysItDoesNotExist() async {
+    /// A tap on a decision writes its short line into its session's draft, after what is typed,
+    /// and is answered with the item's state, naming that key; removing the line opens it again.
+    func testAPickWritesTheLineAndIsAnsweredWithTheItemsState() async throws {
         let api = FakeReportsApi()
-        api.detailError = PaiError.http(statusCode: 404, reason: "Not Found")
+        api.detail = report(
+            "r1", items: [decisionItem("q", number: 9), actItem("warm", title: "Warm the build cache now")])
+        let drafts = FakeComposerDrafts()
+        drafts.texts["s1"] = "Looks good."
         let store = ReportViewerStore(
-            reportID: "gone", api: api, drafts: FakeComposerDrafts(), scheduler: InstantScheduler())
+            reportID: "r1", api: api, drafts: drafts, decisions: nil, sessionLoads: { _ in true })
         await store.load()
-        XCTAssertEqual(store.errorMessage, "This report does not exist, or is not yours.")
-        XCTAssertNil(store.pageHTML)
+
+        let opening = try json(store.receive(json: message("ready")))
+        XCTAssertEqual((opening["can"] as? [String: Bool])?["send"], true)
+
+        let reply = try json(store.receive(json: message("pick", #""key": "q", "answer": "yes""#)))
+        XCTAssertEqual(reply["type"] as? String, "items")
+        let state = try XCTUnwrap((reply["items"] as? [String: [String: Any]])?["q"])
+        XCTAssertEqual(state["state"] as? String, "drafted")
+        XCTAssertEqual(state["pick"] as? String, "yes")
+        XCTAssertEqual(state["label"] as? String, "D9")
+        _ = store.receive(json: message("pick", #""key": "warm", "answer": "do it""#))
+        XCTAssertEqual(drafts.texts["s1"], "Looks good.\nD9: yes\nDo (Warm the build cache…): do it")
+
+        drafts.texts["s1"] = "Looks good."
+        XCTAssertEqual(store.itemStates["q"]?.state, "open")
+        XCTAssertEqual(store.itemStates["warm"]?.state, "open")
     }
 
-    @MainActor
-    func testReadyIsAnsweredWithTheStoredAnswersAndTheSession() throws {
-        let store = ReportViewerStore(
-            reportID: "r1", api: FakeReportsApi(), drafts: FakeComposerDrafts(), scheduler: InstantScheduler())
-        XCTAssertNotNil(store.receive(json: message("ready")), "even before the report loaded, init is answered")
-    }
-
-    @MainActor
-    func testTheInitAnswersCarryWhatWasStored() async throws {
-        let (store, _, _) = await viewer()
-        let reply = try XCTUnwrap(store.receive(json: message("ready")))
-        XCTAssertTrue(reply.contains(#""d1":"A""#))
-        XCTAssertTrue(reply.contains(#""id":"s1""#))
-        XCTAssertNil(store.receive(json: "garbage"))
-    }
-
-    @MainActor
-    func testReportedAnswersAreStoredWholeAfterTheDebounce() async {
-        let (store, api, _) = await viewer()
-        _ = store.receive(json: message("answers", #""answers": {"d1": "B"}"#))
-        XCTAssertTrue(store.isUnsaved)
-        await waitUntil { !store.isUnsaved }
-        XCTAssertEqual(api.putAnswers, [["d1": .string("B")]])
-    }
-
-    @MainActor
-    func testAFailedWriteIsRepeatedUntilItLands() async {
-        let (store, api, _) = await viewer()
-        api.putFailures = 1
-        _ = store.receive(json: message("answers", #""answers": {"d1": "C"}"#))
-        await waitUntil { !store.isUnsaved }
-        XCTAssertEqual(api.putAttempts, 2)
-        XCTAssertEqual(api.putAnswers, [["d1": .string("C")]])
-    }
-
-    @MainActor
-    func testLeavingWritesWhatIsStillResting() async {
+    /// Without a session to write to, or for a decision no longer open, the page hears why.
+    func testAPickThatCannotBeCarriedOutIsAnsweredWithFailed() async throws {
         let api = FakeReportsApi()
+        api.detail = report("r1", items: [decisionItem("q", number: 9, state: .answered)])
+        let drafts = FakeComposerDrafts()
         let store = ReportViewerStore(
-            reportID: "r1", api: api, drafts: FakeComposerDrafts(), scheduler: NeverScheduler())
-        api.detail = report("r1", created: "2026-11-01")
+            reportID: "r1", api: api, drafts: drafts, decisions: nil, sessionLoads: { _ in true })
         await store.load()
-        _ = store.receive(json: message("answers", #""answers": {"d1": "Z"}"#))
-        XCTAssertTrue(api.putAnswers.isEmpty)
+        let reply = try json(store.receive(json: message("pick", #""key": "q", "answer": "yes""#)))
+        XCTAssertEqual(reply["type"] as? String, "failed")
+        XCTAssertEqual(reply["key"] as? String, "q")
+        XCTAssertEqual(drafts.texts, [:])
+    }
+
+    /// Todo on an item whose line is in the message takes the line out, and a refused write tells
+    /// the page instead of leaving the tap unanswered.
+    func testTodoTakesTheLineOutAndARefusalIsDeliveredAsFailed() async throws {
+        let api = FakeReportsApi()
+        api.detail = report("r1", items: [actItem("warm", title: "Warm the cache")])
+        api.itemError = PaiError.transport("offline")
+        let drafts = FakeComposerDrafts()
+        drafts.texts["s1"] = "Hi\nDo (Warm the cache): do it"
+        let store = ReportViewerStore(
+            reportID: "r1", api: api, drafts: drafts, decisions: nil, sessionLoads: { _ in true })
+        await store.load()
+        var delivered: [String] = []
+        store.deliver = { delivered.append($0) }
+
+        _ = store.receive(json: message("act", #""key": "warm", "action": "todo", "note": null"#))
+        XCTAssertEqual(drafts.texts["s1"], "Hi")
+        await waitUntil { !delivered.isEmpty }
+        XCTAssertEqual(try json(delivered.last)["type"] as? String, "failed")
+    }
+
+    /// Leaving records the time on screen and marks the report read at its version with the
+    /// page's fingerprints; a report the reader marked unread stays unread when he leaves.
+    func testLeavingMarksReadUnlessTheReaderMarkedItUnread() async throws {
+        let api = FakeReportsApi()
+        api.detail = report("r1", version: 3)
+        var now = Date(timeIntervalSince1970: 0)
+        let store = ReportViewerStore(
+            reportID: "r1", api: api, drafts: FakeComposerDrafts(), decisions: nil, scheduler: NeverScheduler(),
+            clock: { now })
+        await store.load()
+        store.appeared()
+        _ = store.receive(json: message("blocks", #""blocks": ["a1", "b2"]"#))
+        now = now.addingTimeInterval(42)
         await store.leave()
-        XCTAssertEqual(api.putAnswers, [["d1": .string("Z")]])
-        XCTAssertFalse(store.isUnsaved)
+        XCTAssertEqual(api.viewed, [42])
+        XCTAssertEqual(api.reads.first?.version, 3)
+        XCTAssertEqual(api.reads.first?.blocks ?? [], ["a1", "b2"])
+
+        let again = ReportViewerStore(
+            reportID: "r1", api: api, drafts: FakeComposerDrafts(), decisions: nil, scheduler: NeverScheduler())
+        await again.load()
+        again.appeared()
+        _ = await again.markUnread()
+        await again.leave()
+        XCTAssertEqual(api.reads.count, 1, "marked unread, not read again on leaving")
     }
 
-    @MainActor
-    func testAddToMessagePutsTheTextIntoThatSessionsComposerUnsentWithANotice() async {
-        let drafts = FakeComposerDrafts()
-        drafts.texts["s1"] = "Earlier words"
-        let (store, _, _) = await viewer(drafts: drafts)
-        _ = store.receive(json: message("add-to-message", #""text": "Decision 1: A""#))
-        XCTAssertEqual(drafts.texts["s1"], "Earlier words\n\nDecision 1: A")
-        XCTAssertEqual(drafts.focusRequests, 1)
-        XCTAssertEqual(store.notice?.sessionId, "s1")
-        XCTAssertEqual(drafts.texts.count, 1, "no other session's draft is touched")
-        store.dismissNotice()
-        XCTAssertNil(store.notice)
-    }
+    // MARK: List store
 
-    @MainActor
-    func testAddToMessageOfAReportWithoutASessionSaysThereIsNoMessage() async {
-        let drafts = FakeComposerDrafts()
-        let (store, _, _) = await viewer(report: report("r1", created: "2026-11-01", session: nil), drafts: drafts)
-        _ = store.receive(json: message("add-to-message", #""text": "x""#))
-        XCTAssertTrue(drafts.texts.isEmpty)
-        XCTAssertNil(store.notice?.sessionId)
-        XCTAssertNotNil(store.notice)
-    }
-
-    /// The answers ride with the next message until the reader leaves them out, a message carried
-    /// them or the draft already holds them; changed answers are offered again.
-    @MainActor
-    func testTheAnswersAreOfferedOnceAndAgainOnlyWhenChanged() async {
+    func testUnreadComeFirstAndTheFiltersAreKeptOnTheDevice() async throws {
         let api = FakeReportsApi()
-        api.detail = report("r1", created: "2026-11-01", session: "s1")
-        let drafts = FakeComposerDrafts()
-        let sent = FakeSentAnswers()
-        let store = ReportViewerStore(
-            reportID: "r1", api: api, drafts: drafts, scheduler: InstantScheduler(), sentAnswers: sent,
-            sessionLoads: { _ in true })
-        await store.load()
-        let reply = store.receive(json: message("ready")) ?? ""
-        XCTAssertTrue(reply.contains(#""composer":true"#), reply)
-        XCTAssertTrue(reply.contains(#""acks":true"#), reply)
-
-        func says(_ text: String, answered: Int) {
-            _ = store.receive(
-                json: message("answers-text", #""text": "\#(text)", "answered": \#(answered), "total": 3"#))
-        }
-        says("", answered: 0)
-        XCTAssertNil(store.rider, "nothing answered, nothing to carry")
-        says("D1: A", answered: 1)
-        XCTAssertEqual(store.rider?.text, "D1: A")
-        store.leaveAnswersOut()
-        XCTAssertNil(store.rider)
-        says("D1: B", answered: 1)
-        XCTAssertEqual(store.rider?.text, "D1: B", "changed answers are offered again")
-        store.answersWereSent("D1: B")
-        XCTAssertNil(store.rider)
-        XCTAssertTrue(sent.wasSent("D1: B", reportID: "r1"))
-        says("D1: C", answered: 1)
-        drafts.texts["s1"] = "see D1: C"
-        XCTAssertNil(store.rider, "the draft already holds them")
-    }
-
-    /// No bar, and nothing offered, for a report whose session this reader cannot open.
-    @MainActor
-    func testAReportWhoseSessionDoesNotLoadHasNoMessageBar() async {
-        let (store, _, _) = await viewer()
-        let reply = store.receive(json: message("ready")) ?? ""
-        XCTAssertTrue(reply.contains(#""composer":false"#), reply)
-        _ = store.receive(json: message("answers-text", #""text": "D1: A", "answered": 1, "total": 1"#))
-        XCTAssertNil(store.rider)
-    }
-
-    /// The page is told when a write failed and when everything it reported is stored.
-    @MainActor
-    func testThePageIsToldWhetherItsAnswersAreStored() async {
-        let (store, api, _) = await viewer()
-        var told: [String] = []
-        store.deliver = { told.append($0) }
-        api.putFailures = 1
-        _ = store.receive(json: message("answers", #""answers": {"d1": "C"}"#))
-        await waitUntil { !store.isUnsaved }
-        XCTAssertEqual(told, [ReportProtocol.savedMessage(false), ReportProtocol.savedMessage(true)])
-    }
-
-    func testThePagesPositionAndAnswersTextParse() {
-        XCTAssertEqual(ReportProtocol.parse(json: message("position", #""y": 412.5"#)), .position(412.5))
-        XCTAssertNil(ReportProtocol.parse(json: message("position", #""y": -1"#)))
+        api.list = [
+            report("old-unread", created: "1", unread: true), report("new", created: "2"),
+            report("u2", created: "3", unread: true),
+        ]
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "reports-test-\(UUID().uuidString)"))
+        let store = ReportListStore(api: api, storage: defaults)
+        await store.setQuery(ReportListQuery(text: "disk", kind: .pai, family: "security", unreadOnly: true))
+        XCTAssertEqual(store.shown.map(\.id), ["old-unread", "u2", "new"])
         XCTAssertEqual(
-            ReportProtocol.parse(json: message("answers-text", #""text": "D1: A", "answered": 1, "total": 2"#)),
-            .answersText(ReportAnswersText(text: "D1: A", answered: 1, total: 2)))
-        XCTAssertNil(ReportProtocol.parse(json: message("answers-text", #""text": "x", "answered": 1.5, "total": 2"#)))
-    }
+            Set(api.queries.last?.queryItems.map { "\($0.name)=\($0.value ?? "")" } ?? []),
+            ["q=disk", "kind=pai", "family=security", "unread=true"])
 
-    func testTextAReportAddedBeforeIsReplacedWhereItStands() {
-        XCTAssertEqual(
-            ReportProtocol.appendToDraft("Hello\n\nD1: A\n\nBye", "D1: B", replacing: "D1: A"), "Hello\n\nD1: B\n\nBye")
-        XCTAssertEqual(ReportProtocol.appendToDraft("Hello", "D1: B", replacing: "D1: A"), "Hello\n\nD1: B")
-    }
-
-    @MainActor
-    func testDeletingTellsTheCaller() async {
-        let (store, api, _) = await viewer()
-        let gone = await store.delete()
-        XCTAssertTrue(gone)
-        XCTAssertTrue(store.isDeleted)
-        XCTAssertEqual(api.deleted, ["r1"])
-        api.deleteError = PaiError.transport("offline")
-        let again = await store.delete()
-        XCTAssertFalse(again)
-        XCTAssertEqual(store.notice?.text, "The report could not be deleted.")
+        let restored = ReportListStore(api: api, storage: defaults)
+        XCTAssertEqual(restored.query, ReportListQuery(kind: .pai, family: "security", unreadOnly: true))
     }
 
     // MARK: Helpers
 
     private func report(
-        _ id: String, created: String, session: String? = "s1", answers: [String: PaiJSONValue] = [:]
+        _ id: String, created: String = "2026-11-26T18:30:00+00:00", format: DynamicReportFormat = .content,
+        version: Int = 1, unread: Bool = false, items: [ReportItem] = [], answers: [String: PaiJSONValue]? = nil
     ) -> DynamicReport {
         DynamicReport(
-            id: id, title: "T \(id)", sessionId: session, sessionTitle: session == nil ? nil : "Session",
-            url: "https://x/apps/reports/\(id)", answers: answers, createdAt: created, updatedAt: created)
+            id: id, title: "T \(id)", sessionId: "s1", sessionTitle: "Session", url: "https://x/apps/reports/\(id)",
+            createdAt: created, updatedAt: created, format: format, version: version, unread: unread, items: items,
+            answers: answers)
     }
 
-    @MainActor
+    private func decisionItem(_ key: String, number: Int, state: DecisionState = .open) -> ReportItem {
+        ReportItem(
+            key: key, kind: .decision, title: "Q",
+            decision: Decision(
+                id: "d\(number)", sessionId: "s1", number: number, title: "Q", recommendation: "yes", state: state,
+                answer: state == .answered ? "no" : nil))
+    }
+
+    private func actItem(_ key: String, title: String) -> ReportItem {
+        ReportItem(key: key, kind: .act, title: title)
+    }
+
     private func waitUntil(_ condition: @MainActor () -> Bool) async {
         for _ in 0..<200 where !condition() { try? await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertTrue(condition(), "timed out")
     }
 }
 
-private struct InstantScheduler: DraftScheduler {
-    func sleep(seconds: TimeInterval) async throws {}
-}
-
 private struct NeverScheduler: DraftScheduler {
     func sleep(seconds: TimeInterval) async throws { try await Task.sleep(nanoseconds: 3_600_000_000_000) }
 }
 
-private final class FakeSentAnswers: ReportSentAnswers, @unchecked Sendable {
-    private var texts: [String: String] = [:]
-    func wasSent(_ text: String, reportID: String) -> Bool { texts[reportID] == text }
-    func remember(_ text: String, reportID: String) { texts[reportID] = text }
-}
-
 @MainActor
-private final class FakeComposerDrafts: ReportComposerDrafts {
+private final class FakeComposerDrafts: ComposerDrafts {
     var texts: [String: String] = [:]
-    var focusRequests = 0
     func draftText(for key: String) -> String { texts[key] ?? "" }
     func setDraftText(key: String, text: String) { texts[key] = text }
-    func requestComposerFocus() { focusRequests += 1 }
 }
 
 private final class FakeReportsApi: DynamicReportsApiClient, @unchecked Sendable {
-    var pages: [[DynamicReport]] = []
-    var listCalls: [String?] = []
-    var listError: Error?
+    var list: [DynamicReport] = []
+    var queries: [ReportListQuery] = []
     var detail: DynamicReport?
-    var detailError: Error?
-    var pageFetches: [String] = []
-    var putAnswers: [[String: PaiJSONValue]] = []
-    var putAttempts = 0
-    var putFailures = 0
-    var deleted: [String] = []
-    var deleteError: Error?
+    var itemError: Error?
+    var viewed: [Int] = []
+    var reads: [(version: Int, blocks: [String]?)] = []
 
-    func listDynamicReports(before: String?) async throws -> [DynamicReport] {
-        listCalls.append(before)
-        if let listError { throw listError }
-        return pages.isEmpty ? [] : pages.removeFirst()
+    func listDynamicReports(_ query: ReportListQuery, before: String?) async throws -> DynamicReportsResponse {
+        queries.append(query)
+        return DynamicReportsResponse(reports: list)
     }
-
-    func getDynamicReport(id: String) async throws -> DynamicReport {
-        if let detailError { throw detailError }
+    func getDynamicReport(id: String) async throws -> DynamicReport { try XCTUnwrap(detail) }
+    func getDynamicReportPage(id: String) async throws -> String { "<html>page</html>" }
+    func deleteDynamicReport(id: String) async throws {}
+    func markDynamicReportRead(id: String, version: Int, blocks: [String]?) async throws -> DynamicReport {
+        reads.append((version, blocks))
         return try XCTUnwrap(detail)
     }
-
-    func getDynamicReportPage(id: String) async throws -> String {
-        pageFetches.append(id)
-        if let detailError { throw detailError }
-        return "<html>page</html>"
+    func markDynamicReportUnread(id: String) async throws -> DynamicReport { try XCTUnwrap(detail) }
+    func markAllDynamicReportsRead() async throws {}
+    func recordDynamicReportViewed(id: String, seconds: Int) async throws { viewed.append(seconds) }
+    func putReportItem(reportId: String, key: String, change: ReportItemChange) async throws -> ReportItem {
+        if let itemError { throw itemError }
+        return ReportItem(key: key, kind: .act, title: "x", state: "todo")
     }
-
-    func putDynamicReportAnswers(id: String, answers: [String: PaiJSONValue]) async throws -> DynamicReport {
-        putAttempts += 1
-        if putFailures > 0 {
-            putFailures -= 1
-            throw PaiError.transport("offline")
-        }
-        putAnswers.append(answers)
-        return try XCTUnwrap(detail)
-    }
-
-    func deleteDynamicReport(id: String) async throws {
-        if let deleteError { throw deleteError }
-        deleted.append(id)
+    func getOpenReportItems() async throws -> [OpenReportItem] { [] }
+    func continueDynamicReport(id: String) async throws -> ReportContinuation {
+        ReportContinuation(workingDir: nil, text: "")
     }
 }

@@ -9,7 +9,7 @@ public protocol OutboxSending: Sendable {
         draftAttachmentIds: [String], supersededUploadIds: [String], sessionType: String?, workingDir: String?,
         agent: String?, model: String?,
         thinking: String?, clientMode: String?, heldTake: HeldTake?, noMemory: Bool?, mailVerdictToken: String?,
-        draftVersion: Int?
+        draftVersion: Int?, seenMessageId: Int?, fromReport: String?
     ) async throws -> PostMessageResponse
 }
 
@@ -139,6 +139,9 @@ public final class OutboxStore {
     /// The version of a draft row as its composer knows it, read when an entry is queued
     /// (`OutboxEntry.draftVersion`).
     public var draftVersionAtSend: (@MainActor (_ draftKey: String) -> Int?)?
+    /// The newest message a session's transcript view holds, read when an entry for that session
+    /// is queued (`OutboxEntry.seenMessageId`).
+    public var seenMessageIdAtSend: (@MainActor (_ sessionId: String) -> Int?)?
     /// Called when an entry leaves the queue without having reached the server: discarded, pulled
     /// back by Undo send, or refused.
     public var onAbandoned: (@MainActor (OutboxEntry) -> Void)?
@@ -378,6 +381,9 @@ public final class OutboxStore {
     public func enqueue(_ entry: OutboxEntry, inlineFileData: [String: Data] = [:]) {
         var entry = entry
         if entry.draftVersion == nil { entry.draftVersion = draftVersionAtSend?(entry.draftKey) }
+        if entry.seenMessageId == nil, let sessionId = entry.target.sessionId {
+            entry.seenMessageId = seenMessageIdAtSend?(sessionId)
+        }
         entries.append(entry)
         persist()
         for (localId, data) in inlineFileData {
@@ -463,7 +469,7 @@ public final class OutboxStore {
                 workingDir: entry.target.workingDir, agent: entry.target.agent, model: entry.target.model,
                 thinking: entry.target.thinking, clientMode: entry.clientMode, heldTake: entry.heldTake,
                 noMemory: entry.noMemory, mailVerdictToken: mailVerdictToken?(entry.target),
-                draftVersion: entry.draftVersion
+                draftVersion: entry.draftVersion, seenMessageId: entry.seenMessageId, fromReport: entry.fromReport
             )
             guard let current = entries.firstIndex(where: { $0.id == entry.id }) else { return }
             if response.withdrawn {

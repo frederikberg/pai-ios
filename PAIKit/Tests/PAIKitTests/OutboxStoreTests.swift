@@ -31,6 +31,8 @@ private final class FakeOutboxApi: OutboxSending, @unchecked Sendable {
         return _calls
     }
 
+    private var _seenIds: [Int?] = []
+    var seenIds: [Int?] { lock.withLock { _seenIds } }
     private var _heldTakes: [HeldTake?] = []
     var heldTakes: [HeldTake?] {
         lock.lock()
@@ -72,8 +74,9 @@ private final class FakeOutboxApi: OutboxSending, @unchecked Sendable {
         draftAttachmentIds: [String], supersededUploadIds: [String], sessionType: String?, workingDir: String?,
         agent: String?, model: String?,
         thinking: String?, clientMode: String?, heldTake: HeldTake?, noMemory: Bool?,
-        mailVerdictToken: String?, draftVersion: Int?
+        mailVerdictToken: String?, draftVersion: Int?, seenMessageId: Int?, fromReport: String?
     ) async throws -> PostMessageResponse {
+        lock.withLock { _seenIds.append(seenMessageId) }
         recordHeldTake(heldTake)
         record(
             (
@@ -116,6 +119,29 @@ final class OutboxStoreTests: XCTestCase {
         XCTAssertEqual(store.entries.first?.result, OutboxResult(sessionId: "s1", messageId: 42))
         XCTAssertEqual(sending.calls.count, 1)
         XCTAssertEqual(sending.calls[0].clientMessageId, entry.clientMessageId)
+    }
+
+    /// What the session view held is read once, at Send: a reply that lands while the message
+    /// waits to be retried must not count as seen. A new session names nothing.
+    func testTheSeenMessageIsTheOneHeldAtSendForEveryRetry() async {
+        let sending = FakeOutboxApi()
+        sending.failuresRemaining = 1
+        sending.failureToThrow = .transport("offline")
+        let store = OutboxStore(api: sending, storage: OutboxInMemoryStorage())
+        var newest = 7
+        store.seenMessageIdAtSend = { _ in newest }
+        store.enqueue(OutboxEntry(target: .session(sessionId: "s1"), text: "hello"))
+        newest = 9
+
+        await waitUntil(timeout: 5) { store.entries.first?.state == .sent }
+        XCTAssertEqual(sending.seenIds, [7, 7])
+
+        store.enqueue(
+            OutboxEntry(
+                target: .newSession(agent: nil, sessionType: nil, workingDir: nil, model: nil, thinking: nil),
+                text: "new"))
+        await waitUntil(timeout: 5) { sending.seenIds.count == 3 }
+        XCTAssertEqual(sending.seenIds.last, .some(nil))
     }
 
     /// `client_message_id` is never re-minted for a retry — resending the identical id is the

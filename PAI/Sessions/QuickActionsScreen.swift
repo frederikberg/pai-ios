@@ -215,7 +215,7 @@ struct QuickActionsScreen: View {
         case .ultrafast, .ultrafastCall, .ultrafastCamera: PaiPalette.green500
         case .pauseNotifications:
             pushPausedUntil == nil ? PaiPalette.Semantic.textSecondary : PaiPalette.amber500
-        case .findNote, .newNote, .notes, .alarm, .weather, .canteen, .scheduler, .decisions, .usage,
+        case .findNote, .newNote, .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage,
             .cameraImport, .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk:
             PaiPalette.Semantic.textSecondary
         }
@@ -236,7 +236,7 @@ struct QuickActionsScreen: View {
         case .fastCall: "quick-fast-call"
         case .findNote: "quick-find-note"
         case .newNote: "quick-new-note"
-        case .notes, .alarm, .weather, .canteen, .scheduler, .decisions, .usage, .cameraImport, .todos, .newTodo,
+        case .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage, .cameraImport, .todos, .newTodo,
             .searchTodos, .todosSwitcher, .todosDesk, .pauseNotifications:
             "quick-\(action.rawValue)"
         }
@@ -285,7 +285,7 @@ struct QuickActionsScreen: View {
         case .todosDesk: TodosEntry.openDesk(environment)
         case .pauseNotifications: Task { await togglePushPause() }
         // The app itself, as the Apps list opens it: where it was left, Back leading to the start.
-        case .notes, .alarm, .weather, .canteen, .scheduler, .decisions, .usage, .cameraImport:
+        case .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage, .cameraImport:
             guard let entry = action.appEntry else { return }
             environment.open(entry)
         case .home, .ultrafast, .homeCall, .ultrafastCall, .ultrafastCamera, .fastSession, .fastCall:

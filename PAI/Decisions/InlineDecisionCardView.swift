@@ -5,25 +5,23 @@ import SwiftUI
 /// collection-view cell, so anything that opens a prompt or sends a request goes through the
 /// controller, which owns the session's store and re-measures the row when the answer lands.
 struct InlineDecisionActions {
-    /// Pick an answer without sending it, or take back the one already picked.
+    /// Write the answer as the decision's line in the session's draft, or take the line out when
+    /// it already says this answer.
     let pick: @MainActor (Decision, String) -> Void
-    /// Ask for the owner's own words in a prompt, then pick them; where they are already the pick,
-    /// the prompt starts from them and can take them back.
+    /// Ask for the owner's own words in a prompt, then write them as the line; where the line
+    /// already holds own words, the prompt starts from them and can take them out.
     let ownWords: @MainActor (Decision) -> Void
     /// Withdraw one answered in the conversation, after a confirmation.
     let dismiss: @MainActor (Decision) -> Void
-    /// Add every answer picked for the session to the composer's message.
-    let addToMessage: @MainActor () -> Void
-    let clearPicks: @MainActor () -> Void
     /// Open a resolved decision's full card again, or close it back to its line.
     let toggleReopened: @MainActor (Int) -> Void
 }
 
-/// One decision where a reply embeds it: while open, the
-/// card the pin opens to (title, recommendation, context, its answers, Other…, Dismiss, Add to
-/// message), answered through the session's shared picks; once resolved, one line with its answer or that
-/// it was withdrawn, which a tap opens to the read-only card and closes again; for a guest or a
-/// number the session never had, the marker text. Swift port of the web's `InlineDecision.tsx`.
+/// One decision where a reply embeds it: while open, the card the pin opens to (title,
+/// recommendation, context, its answers, Other…, Dismiss), amber with its answer while a line of
+/// the session's draft carries it; once resolved, one line with what became of it, which a tap
+/// opens to the read-only card and closes again; for a number the session never had, the marker
+/// text. Swift port of the web's `InlineDecision.tsx`.
 ///
 /// Every section is pinned to the height `InlineDecisionLayout` measured for it, and every text is
 /// drawn by the transcript's own markdown view, which the measurer mirrors, so the card is exactly
@@ -40,8 +38,8 @@ struct InlineDecisionCardView: View {
             case .marker(let number):
                 MarkdownContentView(blocks: [InlineDecisionLayout.markerBlock(number: number)])
                     .frame(maxWidth: .infinity, alignment: .leading)
-            case .resolved(let number, let title, let answer):
-                resolved(number: number, title: title, answer: answer)
+            case .resolved(let number, let title, let outcome, let answered):
+                resolved(number: number, title: title, outcome: outcome, answered: answered)
             case .reopened(let reopened):
                 ReopenedDecisionCard(decision: reopened, measured: decision.measured, actions: actions)
             case .open(let open):
@@ -51,18 +49,21 @@ struct InlineDecisionCardView: View {
         .frame(height: decision.measured.height, alignment: .top)
     }
 
-    private func resolved(number: Int, title: String, answer: String?) -> some View {
+    private func resolved(number: Int, title: String, outcome: String, answered: Bool) -> some View {
         Button {
             actions?.toggleReopened(number)
         } label: {
             MarkdownContentView(
-                blocks: [InlineDecisionLayout.resolvedBlock(number: number, title: title, answer: answer)]
+                blocks: [InlineDecisionLayout.resolvedBlock(number: number, title: title, outcome: outcome)]
             )
             .foregroundStyle(PaiPalette.Semantic.textSecondary)
             .padding(.horizontal, InlineDecisionLayout.cardHorizontalPadding)
             .padding(.vertical, InlineDecisionLayout.resolvedVerticalPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(PaiPalette.Semantic.borderDefault))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(answered ? DecisionTone.answered : PaiPalette.Semantic.borderDefault)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -89,7 +90,7 @@ private struct ReopenedDecisionCard: View {
                         blocks: [
                             InlineDecisionLayout.resolvedBlock(
                                 number: decision.number, title: decision.title,
-                                answer: InlineDecisionLayout.resolvedAnswer(decision))
+                                outcome: InlineDecisionLayout.resolvedOutcome(decision))
                         ]
                     )
                     .foregroundStyle(PaiPalette.Semantic.textSecondary)
@@ -198,9 +199,6 @@ private struct OpenDecisionCard: View {
                 }
             }
             answerGrid
-            if measured.sendBar > 0 {
-                section(measured.sendBar) { sendBar }
-            }
             if measured.error > 0, let message = open.errorMessage {
                 section(measured.error) {
                     MarkdownContentView(blocks: [InlineDecisionLayout.errorBlock(message)])
@@ -214,7 +212,10 @@ private struct OpenDecisionCard: View {
         .padding(.vertical, InlineDecisionLayout.cardVerticalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(BannerTone.accent.background, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(BannerTone.accent.border))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(open.inMessage == nil ? BannerTone.accent.border : DecisionTone.inMessage)
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inline-decision-\(decision.number)")
     }
@@ -226,7 +227,7 @@ private struct OpenDecisionCard: View {
     private var chips: some View {
         HStack(spacing: 6) {
             if decision.blocks { chip("blocks", tone: .red) }
-            if let picked = open.picked { chip("Picked: \(picked)", tone: .accent) }
+            if let answer = open.inMessage { chip("In your message: \(answer)", tone: .amber) }
             Spacer(minLength: 0)
         }
     }
@@ -269,11 +270,11 @@ private struct OpenDecisionCard: View {
         let muted: Bool
         switch answer {
         case .option(let option):
-            selected = open.picked == option
+            selected = open.inMessage == option
             dashed = false
             muted = false
         case .ownWords:
-            selected = open.picked.map { !decision.options.contains($0) } ?? false
+            selected = open.inMessage.map { !decision.options.contains($0) } ?? false
             dashed = true
             muted = false
         case .dismiss:
@@ -286,7 +287,7 @@ private struct OpenDecisionCard: View {
             selected ? .white : muted ? PaiPalette.Semantic.textSecondary : PaiPalette.Semantic.textPrimary
         let border: Color =
             selected
-            ? PaiPalette.primary500 : muted ? PaiPalette.Semantic.borderDefault : PaiPalette.Semantic.borderStrong
+            ? DecisionTone.inMessage : muted ? PaiPalette.Semantic.borderDefault : PaiPalette.Semantic.borderStrong
         return Button {
             switch answer {
             case .option(let option): actions?.pick(decision, option)
@@ -299,7 +300,7 @@ private struct OpenDecisionCard: View {
                 .padding(.horizontal, InlineDecisionLayout.optionHorizontalPadding)
                 .padding(.vertical, InlineDecisionLayout.optionVerticalPadding)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .background(selected ? PaiPalette.primary500 : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                .background(selected ? DecisionTone.inMessage : Color.clear, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(
                     RoundedRectangle(cornerRadius: 8)
                         .strokeBorder(border, style: StrokeStyle(lineWidth: 1, dash: dashed ? [4] : []))
@@ -317,39 +318,6 @@ private struct OpenDecisionCard: View {
         case .option(let option): "inline-decision-\(decision.number)-option-\(option)"
         case .ownWords: "inline-decision-\(decision.number)-own-words"
         case .dismiss: "inline-decision-\(decision.number)-dismiss"
-        }
-    }
-
-    private var sendBar: some View {
-        let label = open.pendingCount == 1 ? "Add answer to message" : "Add \(open.pendingCount) answers to message"
-        return HStack(spacing: 8) {
-            Button {
-                actions?.addToMessage()
-            } label: {
-                Text(label)
-                    .font(PaiTypography.markdownBody.font)
-                    .lineLimit(1)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .frame(maxHeight: .infinity)
-                    .background(PaiPalette.primary500, in: RoundedRectangle(cornerRadius: 8))
-            }
-            .buttonStyle(.plain)
-            .disabled(open.isSending || actions == nil)
-            .accessibilityIdentifier("inline-decision-\(decision.number)-add-to-message")
-            Button {
-                actions?.clearPicks()
-            } label: {
-                Text("Clear")
-                    .font(PaiTypography.markdownBody.font)
-                    .lineLimit(1)
-                    .foregroundStyle(PaiPalette.Semantic.accentText)
-                    .padding(.horizontal, 10)
-                    .frame(maxHeight: .infinity)
-            }
-            .buttonStyle(.plain)
-            .disabled(open.isSending || actions == nil)
-            Spacer(minLength: 0)
         }
     }
 }

@@ -490,6 +490,17 @@ public struct PaiApiClient: Sendable {
             window: nil)
     }
 
+    /// The sessions whose id or conversation id matches `id`, across every namespace the caller
+    /// may see: how a pasted session id is resolved.
+    public func findSessions(id: String) async throws -> [Session] {
+        try await send(
+            path: "/api/sessions",
+            query: [
+                URLQueryItem(name: "q", value: id), URLQueryItem(name: "limit", value: "10"),
+                URLQueryItem(name: "namespace", value: "*"),
+            ])
+    }
+
     /// The browse form with a time window: only sessions whose last activity falls inside it.
     /// `since` keeps meaning the incremental sync, so the window travels under its own names.
     public func getSessions(
@@ -670,7 +681,9 @@ public struct PaiApiClient: Sendable {
         heldTake: HeldTake? = nil,
         noMemory: Bool? = nil,
         mailVerdictToken: String? = nil,
-        draftVersion: Int? = nil
+        draftVersion: Int? = nil,
+        seenMessageId: Int? = nil,
+        fromReport: String? = nil
     ) async throws -> PostMessageResponse {
         let boundary = "PAIKit-\(UUID().uuidString)"
         var body = Data()
@@ -679,6 +692,12 @@ public struct PaiApiClient: Sendable {
         if let draftVersion {
             Self.appendFormField(&body, boundary: boundary, name: "draft_version", value: String(draftVersion))
         }
+        // The newest reply the sender's view held: the session is told about replies newer than it.
+        if let seenMessageId {
+            Self.appendFormField(&body, boundary: boundary, name: "seen_message_id", value: String(seenMessageId))
+        }
+        // A new session continuing a report: the server moves the report's open decisions into it.
+        if let fromReport { Self.appendFormField(&body, boundary: boundary, name: "from_report", value: fromReport) }
         for file in files {
             Self.appendFormFile(&body, boundary: boundary, name: "files", file: file)
         }
@@ -1281,37 +1300,16 @@ public struct PaiApiClient: Sendable {
 
     // MARK: Decisions
 
-    /// `GET /api/decisions` — every open decision across the owner's sessions, newest first.
-    /// Owner-only: a guest gets 403, so callers gate on `Capabilities.canOpenDecisions`.
+    /// `GET /api/decisions` — every open decision across the caller's sessions, newest first.
     public func getOpenDecisions() async throws -> OpenDecisionsResponse {
         try await send(path: "/api/decisions")
     }
 
     /// `GET /api/session/{id}/decisions?state=all` — one session's decisions in every state, by
-    /// number: what its transcript draws where a reply embeds them. Owner-only, like the rest.
+    /// number: what its transcript draws where a reply embeds them.
     public func getSessionDecisions(sessionId: String) async throws -> SessionDecisionsResponse {
         try await send(
             path: "/api/session/\(sessionId)/decisions", query: [URLQueryItem(name: "state", value: "all")])
-    }
-
-    /// `POST /api/session/{id}/decisions/answer` — the answers reach the session as one message.
-    /// A decision that is no longer open (or moved since `updatedAt`) answers 409 before anything
-    /// is sent, its `message` surfacing as the error's text. A repeated `clientMessageId` sends
-    /// nothing again.
-    public func answerDecisions(
-        sessionId: String, answers: [DecisionAnswer], clientMessageId: String
-    ) async throws -> AnswerDecisionsResponse {
-        struct Body: Encodable {
-            let answers: [DecisionAnswer]
-            let clientMessageId: String
-            enum CodingKeys: String, CodingKey {
-                case answers
-                case clientMessageId = "client_message_id"
-            }
-        }
-        return try await send(
-            path: "/api/session/\(sessionId)/decisions/answer", method: "POST",
-            body: try Self.jsonBody(Body(answers: answers, clientMessageId: clientMessageId)))
     }
 
     /// `POST /api/session/{id}/decisions/{number}/withdraw` — drops a decision the owner already

@@ -865,7 +865,10 @@ struct TodoViewsSettings: View {
             }
         }
         .navigationDestination(isPresented: $adding) { TodoViewSettingsScreen(viewId: nil) }
-        .task { openFixtureState() }
+        .task {
+            openFixtureState()
+            await store.refreshViewCounts()
+        }
         .fixtureFact("todosSettingsViews", String(views.count))
     }
 
@@ -875,7 +878,15 @@ struct TodoViewsSettings: View {
         } label: {
             HStack(spacing: 10) {
                 TodoIdentityIcon(identity: identity)
-                Text(view.name).foregroundStyle(PaiPalette.Semantic.textStrong)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(view.name).foregroundStyle(PaiPalette.Semantic.textStrong)
+                    if let reason = store.viewErrors[view.id] {
+                        Label(reason, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(PaiPalette.amber500)
+                            .lineLimit(2)
+                    }
+                }
                 Spacer()
                 Button {
                     send([TodoSettingsOps.favourite(view, !view.pinned)])

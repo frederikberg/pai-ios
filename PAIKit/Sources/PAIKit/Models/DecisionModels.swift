@@ -6,12 +6,15 @@ import Foundation
 /// a state added later (it is just not open).
 public enum DecisionState: Sendable, Hashable {
     case open, answered, withdrawn
+    /// Taken over by another session, which asks it again under its own number
+    /// (``Decision/movedTo``).
+    case moved
     case unrecognized(String)
 }
 
 extension DecisionState: Codable {
     private static let knownValues: [String: DecisionState] = [
-        "open": .open, "answered": .answered, "withdrawn": .withdrawn,
+        "open": .open, "answered": .answered, "withdrawn": .withdrawn, "moved": .moved,
     ]
 
     public init(from decoder: Decoder) throws {
@@ -25,6 +28,7 @@ extension DecisionState: Codable {
         case .open: try container.encode("open")
         case .answered: try container.encode("answered")
         case .withdrawn: try container.encode("withdrawn")
+        case .moved: try container.encode("moved")
         case let .unrecognized(raw): try container.encode(raw)
         }
     }
@@ -57,9 +61,17 @@ public struct Decision: Codable, Sendable, Hashable, Identifiable {
     /// decision that changed since it was shown.
     public let updatedAt: String
     public let resolvedAt: String?
+    /// The report whose page holds this decision, and its title; `nil` for one no report holds.
+    public let reportId: String?
+    public let reportTitle: String?
+    /// Where a decision another session took over went; `nil` unless ``state`` is `moved`.
+    public let movedTo: DecisionMovedTo?
 
     enum CodingKeys: String, CodingKey {
         case id, number, title, context, recommendation, options, blocks, state, answer
+        case reportId = "report_id"
+        case reportTitle = "report_title"
+        case movedTo = "moved_to"
         case sessionId = "session_id"
         case sessionTitle = "session_title"
         case taskId = "task_id"
@@ -74,7 +86,8 @@ public struct Decision: Codable, Sendable, Hashable, Identifiable {
         number: Int, title: String,
         context: String = "", recommendation: String, options: [String] = ["yes", "no"], blocks: Bool = false,
         state: DecisionState = .open, answer: String? = nil, createdAt: String = "", updatedAt: String = "",
-        resolvedAt: String? = nil
+        resolvedAt: String? = nil, reportId: String? = nil, reportTitle: String? = nil,
+        movedTo: DecisionMovedTo? = nil
     ) {
         self.id = id
         self.sessionId = sessionId
@@ -92,6 +105,9 @@ public struct Decision: Codable, Sendable, Hashable, Identifiable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.resolvedAt = resolvedAt
+        self.reportId = reportId
+        self.reportTitle = reportTitle
+        self.movedTo = movedTo
     }
 
     /// Whether `option` is the recommendation, ignoring case and surrounding space.
@@ -122,36 +138,21 @@ public struct SessionDecisionsResponse: Codable, Sendable, Equatable {
     }
 }
 
-/// One answer of `POST /api/session/{id}/decisions/answer`.
-public struct DecisionAnswer: Codable, Sendable, Equatable {
+/// The session that took a decision over, and the number it asks it under there.
+public struct DecisionMovedTo: Codable, Sendable, Hashable {
+    public let sessionId: String
+    public let sessionTitle: String?
     public let number: Int
-    public let answer: String
-    /// The decision's `updatedAt` as it was shown; the server answers 409 when it moved on.
-    public let updatedAt: String?
 
     enum CodingKeys: String, CodingKey {
-        case number, answer
-        case updatedAt = "updated_at"
+        case number
+        case sessionId = "session_id"
+        case sessionTitle = "session_title"
     }
 
-    public init(number: Int, answer: String, updatedAt: String? = nil) {
+    public init(sessionId: String, sessionTitle: String? = nil, number: Int) {
+        self.sessionId = sessionId
+        self.sessionTitle = sessionTitle
         self.number = number
-        self.answer = answer
-        self.updatedAt = updatedAt
-    }
-}
-
-public struct AnswerDecisionsResponse: Codable, Sendable, Equatable {
-    public let status: String
-    /// The one message the answers became, as the session received it.
-    public let message: String
-    public let duplicate: Bool
-    public let answered: [Decision]
-
-    public init(status: String = "accepted", message: String, duplicate: Bool = false, answered: [Decision]) {
-        self.status = status
-        self.message = message
-        self.duplicate = duplicate
-        self.answered = answered
     }
 }

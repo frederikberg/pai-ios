@@ -65,6 +65,9 @@ struct CreateSessionView: View {
     /// The session a call-mode send created, held until this sheet has finished leaving: the call
     /// screen is pushed from `onDisappear`, never while the dismissal is still running.
     @State private var callToOpenAfterDismiss: String?
+    /// The report this new session continues: named in a chip that leads back to it, and carried
+    /// by the send so its open decisions move here.
+    @State private var continuedReport: ReportContinuationRequest.Report?
 
     var body: some View {
         NavigationStack {
@@ -124,6 +127,7 @@ struct CreateSessionView: View {
             guard createSession == nil, let connection = environment.connection else { return }
             let store = CreateSessionStore(machines: machines, api: connection.apiClient)
             createSession = store
+            continuedReport = ReportContinuationRequest.shared.consume()
             // Back on a take that kept recording: the same composition carries on, on the choices
             // it was started with. A take that ended meanwhile is an ordinary new opening.
             let kept = NewSessionReturn.shared.consume()
@@ -386,6 +390,28 @@ struct CreateSessionView: View {
         .accessibilityIdentifier("pregrant-chip")
     }
 
+    /// The report this session continues; the chip goes back to it, which keeps the draft.
+    private func continuationChip(_ report: ReportContinuationRequest.Report) -> some View {
+        Button {
+            dismiss()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.uturn.backward")
+                Text("Continues \u{201C}\(report.title)\u{201D}").lineLimit(1)
+            }
+            .font(PaiTypography.captionEmphasized.font)
+            .foregroundStyle(PaiPalette.Semantic.accentText)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(PaiPalette.Semantic.raisedSurface, in: Capsule())
+            .overlay(Capsule().strokeBorder(PaiPalette.Semantic.borderDefault, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityHint("Back to the report")
+        .accessibilityIdentifier("continuation-chip")
+    }
+
     private func togglePregrant() {
         guard pregrantArmed else {
             showingPregrantSheet = true
@@ -604,6 +630,7 @@ struct CreateSessionView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
+            if let continuedReport { continuationChip(continuedReport) }
             if pregrantArmed, !createSession.isApiSessionSelected {
                 pregrantChip
             }
@@ -807,7 +834,8 @@ struct CreateSessionView: View {
             createSession.enqueueSend(
                 message: messageText, files: files, draftAttachmentIds: uploadedAttachmentIds,
                 supersededUploadIds: supersededUploadIds, outbox: outbox,
-                drafts: drafts, clientMessageId: clientMessageId, heldTake: held?.heldTake)
+                drafts: drafts, clientMessageId: clientMessageId, heldTake: held?.heldTake,
+                fromReport: continuedReport?.id)
             staging.set([], for: DraftKey.newSession)
         }
     }

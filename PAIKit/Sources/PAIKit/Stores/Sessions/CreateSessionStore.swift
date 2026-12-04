@@ -355,7 +355,8 @@ public final class CreateSessionStore {
     public func enqueueSend(
         message: String, files: [PaiFileUpload] = [], draftAttachmentIds: [String] = [],
         supersededUploadIds: [String] = [], outbox: OutboxStore,
-        drafts: DraftStore? = nil, clientMessageId: String = UUID().uuidString, heldTake: HeldTake? = nil
+        drafts: DraftStore? = nil, clientMessageId: String = UUID().uuidString, heldTake: HeldTake? = nil,
+        fromReport: String? = nil
     ) {
         let inlineFiles = files.map { file in
             OutboxInlineFile(localId: UUID().uuidString, filename: file.filename, mimeType: file.mimeType)
@@ -375,7 +376,8 @@ public final class CreateSessionStore {
                     model: keepsChoice ? selectedModel : nil,
                     thinking: keepsChoice ? selectedThinking : nil),
                 text: message, draftAttachmentIds: draftAttachmentIds, inlineFiles: inlineFiles,
-                supersededUploadIds: supersededUploadIds, heldTake: heldTake, noMemory: noMemory ? true : nil
+                supersededUploadIds: supersededUploadIds, heldTake: heldTake, noMemory: noMemory ? true : nil,
+                fromReport: fromReport
             ),
             inlineFileData: inlineFileData)
         drafts?.clearAfterSend(key: DraftKey.newSession)

@@ -522,8 +522,8 @@ struct RootView: View {
         case .usage:
             UsageView()
                 .appsButton()
-        case .decisions:
-            DecisionsView()
+        case .openItems:
+            OpenItemsScreen()
                 .appsButton()
         case .reports:
             ReportListScreen()
@@ -747,10 +747,24 @@ struct RootView: View {
                 onDecisionsChanged: { [weak decisions = connection.decisions] in
                     Task { await decisions?.refresh() }
                 },
+                onReportsChanged: { [weak reports = connection.reports, weak openItems = connection.openItems] in
+                    Task {
+                        await reports?.refreshFacets()
+                        await openItems?.refresh()
+                    }
+                },
                 onActivity: {},
-                onConnected: { [weak sessions = connection.sessions, weak decisions = connection.decisions] in
+                onConnected: {
+                    [
+                        weak sessions = connection.sessions, weak decisions = connection.decisions,
+                        weak reports = connection.reports, weak openItems = connection.openItems
+                    ] in
                     sessions?.requestSync()
-                    Task { await decisions?.refresh() }
+                    Task {
+                        await decisions?.refresh()
+                        await reports?.refreshFacets()
+                        await openItems?.refresh()
+                    }
                 },
                 onDisconnected: {}
             )

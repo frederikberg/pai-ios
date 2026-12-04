@@ -120,9 +120,9 @@ public enum Route: Hashable, Sendable {
     /// Plan usage — reached from Apps' "Usage" row and by tapping the usage figure in a
     /// session's header. Carries no identity concern of its own.
     case usage
-    /// Every open decision across the owner's sessions — reached from Apps' "Decisions" row.
-    /// Carries no identity concern of its own.
-    case decisions
+    /// Open items: every open decision and could-act item — reached from Apps' "Open items" row
+    /// and the Reports app's second tab. Carries no identity concern of its own.
+    case openItems
     /// The agent's live browser sessions — reached from Apps' "Browser" row. Carries no identity
     /// concern of its own, the same reason `.canteen` does not.
     case browserList
@@ -188,7 +188,7 @@ public enum Route: Hashable, Sendable {
         case (.computerCall, .computerCall): return true
         case (.canteen, .canteen): return true
         case (.usage, .usage): return true
-        case (.decisions, .decisions): return true
+        case (.openItems, .openItems): return true
         case (.browserList, .browserList): return true
         case (.browser(let a), .browser(let b)): return a == b
         case (.reports, .reports): return true
@@ -264,7 +264,7 @@ public enum Route: Hashable, Sendable {
             hasher.combine(21)
         case .usage:
             hasher.combine(22)
-        case .decisions:
+        case .openItems:
             hasher.combine(23)
         case .browserList:
             hasher.combine(24)
@@ -312,7 +312,7 @@ extension Route {
         switch self {
         case .session, .terminal, .createSession, .subagents, .notifications, .recordings, .arcSpec, .arcSpecList,
             .arcReport, .arcOverview, .schedulerList, .schedulerTask, .reminder, .computerCall, .usage,
-            .decisions, .browserList, .browser, .reports, .report, .sessions:
+            .openItems, .browserList, .browser, .reports, .report, .sessions:
             true
         case .settings, .notes, .note, .noteContainers, .notePreview, .apps, .quickActions, .canteen, .alarm,
             .weather, .cameraImport, .me, .todos, .todosBrowse, .todosPage, .todosSearch:
@@ -400,7 +400,7 @@ extension Route {
         case "computerCall": return .computerCall
         case "canteen": return .canteen
         case "usage": return .usage
-        case "decisions": return .decisions
+        case "decisions", "openItems": return .openItems
         case "reports": return .reports
         case "report": return .report(id: PaiFixtures.reportFixtureID)
         case "alarm": return .alarm
@@ -658,7 +658,7 @@ public final class Router {
             case .settings, .createSession, .subagents, .notes, .note, .noteContainers, .notePreview,
                 .notifications, .recordings, .arcSpec, .apps, .arcSpecList, .arcReport, .arcOverview,
                 .schedulerList, .schedulerTask, .reminder, .quickActions, .computerCall, .canteen, .usage,
-                .decisions, .browserList, .browser, .reports, .report, .alarm, .weather, .cameraImport, .me, .todos,
+                .openItems, .browserList, .browser, .reports, .report, .alarm, .weather, .cameraImport, .me, .todos,
                 .todosBrowse,
                 .todosPage, .todosSearch, .sessions:
                 continue
@@ -676,7 +676,7 @@ public final class Router {
             case .session, .terminal, .settings, .createSession, .subagents, .notes, .noteContainers,
                 .notifications, .recordings, .arcSpec, .apps, .arcSpecList, .arcReport, .arcOverview,
                 .schedulerList, .schedulerTask, .reminder, .quickActions, .computerCall, .canteen, .usage,
-                .decisions, .browserList, .browser, .reports, .report, .alarm, .weather, .cameraImport, .me, .todos,
+                .openItems, .browserList, .browser, .reports, .report, .alarm, .weather, .cameraImport, .me, .todos,
                 .todosBrowse,
                 .todosPage, .todosSearch, .sessions:
                 continue

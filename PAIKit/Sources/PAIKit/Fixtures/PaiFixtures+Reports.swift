@@ -1,113 +1,170 @@
 import Foundation
 
-/// The Reports app: the list, one report with a stored answer, and a page that speaks the host
-/// protocol (`ReportProtocol`) — it asks for `init`, reports its answers and, under a host with the
-/// message bar, their text; under one without it has an Add to message button — so the screenshot
-/// workflow photographs the web view and the bridge works end to end. Its session is the fixture
-/// session, so the bar is there.
+/// The Reports app: a list with one Session report and one PAI report, the detail of the Session
+/// report with a decision (the fixture session's D3, a real card) and a could-act item, the open
+/// could-act items, and a page that speaks the host protocol (`ReportProtocol`): it asks for
+/// `init`, draws each item's state from `init` and `items`, and posts `pick`, `act` and `vote`, so
+/// the screenshot workflow photographs the web view and the bridge works end to end. Its session
+/// is the fixture session, so the composer is there.
 extension PaiFixtures {
 
     /// The report every fixture report route answers under, whatever id is asked for.
     public static let reportFixtureID = "5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77"
 
+    private static let sessionReportRow = #"""
+        "id": "5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77",
+        "title": "Launch plan: three decisions",
+        "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
+        "session_title": "Launch planning",
+        "url": "https://pai.example.invalid/apps/reports/5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77",
+        "answers": {},
+        "decisions": {"answered": 0, "total": 1},
+        "created_at": "2026-11-26T18:30:00+00:00",
+        "updated_at": "2026-11-26T18:45:00+00:00",
+        "kind": "session", "format": "content", "slug": null, "family": null,
+        "summary": "Which rollout, and whether to warm the cache first.",
+        "version": 1, "unread": true, "read_at": null, "read_minutes": 3,
+        "open_items": {"decisions": 1, "acts": 1}
+        """#
+
     public static let dynamicReports = #"""
         {
           "reports": [
             {
-              "id": "5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77",
-              "title": "Launch plan: three decisions",
-              "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
-              "session_title": "Launch planning",
-              "url": "https://pai.example.invalid/apps/reports/5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77",
-              "answers": {"d1": "Option B"},
-              "created_at": "2026-11-26T18:30:00+00:00",
-              "updated_at": "2026-11-26T18:45:00+00:00"
-            },
-            {
-              "id": "5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d78",
-              "title": "Cost comparison",
-              "session_id": null,
-              "session_title": null,
-              "url": "https://pai.example.invalid/apps/reports/5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d78",
-              "answers": {},
-              "created_at": "2026-11-20T09:00:00+00:00",
-              "updated_at": "2026-11-20T09:00:00+00:00"
+        """# + sessionReportRow + #"""
+                },
+                {
+                  "id": "5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d78",
+                  "title": "Security digest",
+                  "session_id": null,
+                  "session_title": null,
+                  "url": "https://pai.example.invalid/apps/reports/5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d78",
+                  "answers": {},
+                  "decisions": {"answered": 0, "total": 0},
+                  "created_at": "2026-11-20T09:00:00+00:00",
+                  "updated_at": "2026-11-20T09:00:00+00:00",
+                  "kind": "pai", "format": "markdown", "slug": "security-digest", "family": "security",
+                  "summary": "Two advisories touch your setup; one is already patched.",
+                  "version": 1, "unread": false, "read_at": "2026-11-20T10:00:00+00:00", "read_minutes": 6,
+                  "open_items": {"decisions": 0, "acts": 0}
+                }
+              ],
+              "facets": {
+                "unread": 1,
+                "kinds": {"session": 1, "pai": 1},
+                "families": [{"family": "security", "total": 1, "unread": 0}]
+              }
             }
-          ]
+            """#
+
+    private static let actItem = #"""
+        {
+          "key": "warm-cache", "kind": "act", "title": "Warm the build cache before the rollout",
+          "detail": "A cold cache doubles the first build.", "options": null, "blocks": false,
+          "state": "open", "pick": null, "other": false, "vote": 0, "decision": null, "todo_id": null,
+          "present": true, "updated_at": "2026-11-26T18:45:00+00:00"
         }
         """#
 
     public static let dynamicReportDetail = #"""
         {
           "report": {
-            "id": "5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77",
-            "title": "Launch plan: three decisions",
-            "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
-            "session_title": "Launch planning",
-            "url": "https://pai.example.invalid/apps/reports/5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77",
-            "answers": {"d1": "Option B"},
-            "created_at": "2026-11-26T18:30:00+00:00",
-            "updated_at": "2026-11-26T18:45:00+00:00"
-          }
-        }
+        """# + sessionReportRow + #"""
+            ,
+                "seen": null,
+                "items": [
+                  {
+                    "key": "rollout", "kind": "decision", "title": "Merge the release branch and tag it",
+                    "detail": "", "options": null, "blocks": true, "state": "open", "pick": null, "other": false,
+                    "vote": 0, "todo_id": null, "present": true, "updated_at": "2026-11-26T18:45:00+00:00",
+                    "decision": {
+                      "id": "7c1f0c3e-52b1-4b3a-9a60-0c2b6f1d8a01",
+                      "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
+                      "session_title": "Fixture session", "number": 3,
+                      "title": "Merge the release branch and tag it", "context": "", "recommendation": "yes",
+                      "options": ["yes", "no"], "blocks": true, "state": "open", "answer": null,
+                      "created_at": "2026-09-01T08:15:00.506812+00:00",
+                      "updated_at": "2026-09-01T08:15:00.506812+00:00", "resolved_at": null,
+                      "report_id": "5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77", "report_title": "Launch plan: three decisions"
+                    }
+                  },
+            """# + actItem + #"""
+                ]
+              }
+            }
+            """#
+
+    public static let openReportItems = #"""
+        {
+          "items": [
+            {
+              "report": {
+                "id": "5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77", "title": "Launch plan: three decisions",
+                "kind": "session", "slug": null, "created_at": "2026-11-26T18:30:00+00:00",
+                "url": "https://pai.example.invalid/apps/reports/5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77"
+              },
+              "item":
+        """# + actItem + #"""
+                }
+              ]
+            }
+            """#
+
+    public static let reportItemWritten = #"{"item": "# + actItem + "}"
+
+    public static let reportContinuation = #"""
+        {"working_dir": "/home/fixture/launch", "text": "Continuing the report \"Launch plan: three decisions\"."}
         """#
 
-    /// What `GET .../page` serves.
+    /// What `GET .../page` serves: a small stand-in for the report kit.
     public static let dynamicReportPage = #"""
         <!doctype html>
         <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Launch plan: three decisions</title>
         <style>
           body { font: 16px -apple-system, sans-serif; margin: 16px; color: #1c2430; }
-          h1 { font-size: 22px; } .opt { display: block; margin: 8px 0; padding: 10px; border: 1px solid #c7d0dc; border-radius: 8px; }
-          .opt.on { border-color: #2f6fdd; background: #eaf1fd; }
-          button { font: inherit; padding: 10px 14px; border-radius: 8px; border: 0; background: #2f6fdd; color: #fff; }
+          .card { border: 1px solid #c7d0dc; border-radius: 10px; padding: 12px; margin: 12px 0; }
+          .card.drafted { border-color: #d39b1c; background: #fdf4e1; }
+          .card.answered { border-color: #2f9d5a; background: #e6f6ec; }
+          button { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid #c7d0dc; background: #fff; margin: 4px 4px 0 0; }
+          .state { font-size: 13px; color: #6b7686; margin-top: 6px; }
         </style></head>
         <body>
           <h1>Launch plan</h1>
-          <p>Which rollout do you want?</p>
-          <div id="options"></div>
-          <button id="add">Add to message</button>
+          <div class="card" id="rollout"><b>D3</b> Merge the release branch and tag it<br>
+            <button data-answer="yes">yes</button><button data-answer="no">no</button>
+            <div class="state"></div></div>
+          <div class="card" id="warm-cache"><b>You could</b> Warm the build cache before the rollout<br>
+            <button data-answer="do it">Do it</button><button data-act="todo">Todo</button><button data-act="dismiss">Not for me</button>
+            <div class="state"></div></div>
           <script>
-            var answers = {};
-            var composer = false;
-            function say() {
-              if (!composer) return;
-              window.parent.postMessage({protocol: 'pai-report', version: 1, type: 'answers-text',
-                text: answers.d1 ? 'Launch plan: ' + answers.d1 : '', answered: answers.d1 ? 1 : 0, total: 1}, '*');
-            }
-            var options = ['Option A', 'Option B', 'Option C'];
+            function post(m) { m.protocol = 'pai-report'; m.version = 1; window.parent.postMessage(m, '*'); }
+            var items = {};
             function draw() {
-              var box = document.getElementById('options');
-              box.innerHTML = '';
-              options.forEach(function (name) {
-                var el = document.createElement('button');
-                el.className = 'opt' + (answers.d1 === name ? ' on' : '');
-                el.textContent = name;
-                el.onclick = function () {
-                  answers.d1 = name;
-                  window.parent.postMessage({protocol: 'pai-report', version: 1, type: 'answers', answers: answers}, '*');
-                  say();
-                  draw();
-                };
-                box.appendChild(el);
+              Object.keys(items).forEach(function (key) {
+                var el = document.getElementById(key); if (!el) return;
+                var s = items[key];
+                el.className = 'card ' + s.state;
+                el.querySelector('.state').textContent = s.state === 'drafted' ? 'In your message: ' + s.pick
+                  : s.state === 'answered' ? 'Answered: ' + s.answer : s.state;
               });
             }
+            document.querySelectorAll('[data-answer]').forEach(function (b) {
+              b.onclick = function () {
+                var key = b.closest('.card').id, s = items[key] || {};
+                post({type: 'pick', key: key, answer: s.state === 'drafted' && s.pick === b.dataset.answer ? null : b.dataset.answer});
+              };
+            });
+            document.querySelectorAll('[data-act]').forEach(function (b) {
+              b.onclick = function () { post({type: 'act', key: b.closest('.card').id, action: b.dataset.act, note: null}); };
+            });
             window.addEventListener('message', function (e) {
               var m = e.data;
-              if (!m || m.protocol !== 'pai-report' || m.type !== 'init') return;
-              answers = m.answers || {};
-              composer = m.composer === true;
-              document.getElementById('add').style.display = composer ? 'none' : '';
-              say();
-              draw();
+              if (!m || m.protocol !== 'pai-report') return;
+              if (m.type === 'init' || m.type === 'items') { items = m.items || {}; draw(); }
+              if (m.type === 'init') post({type: 'blocks', blocks: ['a1', 'b2', 'c3']});
             });
-            document.getElementById('add').onclick = function () {
-              window.parent.postMessage({protocol: 'pai-report', version: 1, type: 'add-to-message',
-                text: 'Launch plan: ' + (answers.d1 || 'no choice yet')}, '*');
-            };
-            draw();
-            window.parent.postMessage({protocol: 'pai-report', version: 1, type: 'ready'}, '*');
+            post({type: 'ready'});
           </script>
         </body></html>
         """#

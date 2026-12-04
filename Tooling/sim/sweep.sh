@@ -663,10 +663,10 @@ if want me-where; then
 fi
 
 if want report-bar; then
-  # A report that came from a session: the session's message bar under the page, with the chip
-  # that says the stored answer goes with the message.
+  # A report that came from a session: the session's composer under the page, holding no answer
+  # line yet (`bar,<answer lines in the draft>`).
   screenshot report-bar -PaiFixtureRoute report
-  fact_assert report-bar reportBar answers
+  fact_assert report-bar reportBar "bar,0"
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 

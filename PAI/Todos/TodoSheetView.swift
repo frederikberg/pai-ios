@@ -68,6 +68,9 @@ struct TodoScreen: View {
     @State private var editingDescription = false
     @State private var pickingPhoto = false
     @State private var pickingFile = false
+    /// The Link a session prompt is open, and what was pasted into it.
+    @State private var linkingSession = false
+    @State private var pastedSession = ""
     @State private var preview: FilePreviewTarget?
     @State private var showsAllChanges = false
     /// The toast of the last change made here, which the next change's toast replaces.
@@ -145,6 +148,15 @@ struct TodoScreen: View {
         }
         .sheet(isPresented: $pickingPhoto) { PhotoAttachmentPicker(onPicked: attach) }
         .sheet(isPresented: $pickingFile) { FileAttachmentPicker(onPicked: attach) }
+        .alert("Link a session", isPresented: $linkingSession) {
+            TextField("Session id or link", text: $pastedSession)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Link") { linkSession(pastedSession) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Paste the session's id, its conversation id or a link to it.")
+        }
         .navigationDestination(isPresented: $editingDescription) {
             if let todo { TodoDescriptionScreen(todo: todo, canEdit: blocked == nil, store: store) }
         }
@@ -640,6 +652,10 @@ struct TodoScreen: View {
                         Menu {
                             Button("Photo", systemImage: "photo") { pickingPhoto = true }
                             Button("File", systemImage: "doc") { pickingFile = true }
+                            Button("Link a session", systemImage: "link") {
+                                pastedSession = ""
+                                linkingSession = true
+                            }
                         } label: {
                             Label("Add a file or photo", systemImage: "plus")
                                 .font(.subheadline)
@@ -653,6 +669,29 @@ struct TodoScreen: View {
                 .background(RoundedRectangle(cornerRadius: 14).fill(PaiPalette.Semantic.panelBackground))
             }
             .fixtureFact("todosFiles", String(attached.count))
+        }
+    }
+
+    /// Resolves a pasted session id to the session it names, then links it with Undo.
+    private func linkSession(_ text: String) {
+        guard let id = TodoSessionLink.pastedId(text) else {
+            toasts.show(TodoSessionLink.notAnId, kind: .error)
+            return
+        }
+        guard let client = environment.connection?.apiClient else { return }
+        Task {
+            do {
+                let rows = try await client.findSessions(id: id)
+                guard let session = TodoSessionLink.session(for: id, in: rows) else {
+                    toasts.show(TodoSessionLink.notFound, kind: .error)
+                    return
+                }
+                undoable(
+                    [TodoFieldOps.linkSession(todoId, sessionId: session.id)],
+                    "Linked \u{201C}\(session.title ?? "the session")\u{201D}")
+            } catch {
+                toasts.show("Could not look that up; try again.", kind: .error)
+            }
         }
     }
 

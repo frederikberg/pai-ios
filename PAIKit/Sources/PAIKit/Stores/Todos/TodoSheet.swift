@@ -76,6 +76,14 @@ public enum TodoFieldOps {
         ])
     }
 
+    /// Links a session to a todo, the shape an agent's link has: the session's own id, no label.
+    public static func linkSession(_ todoId: String, sessionId: String, linkId: String = UUID().uuidString) -> TodoOp {
+        TodoOp(fields: [
+            "op": .string("link.add"), "id": .string(linkId), "todo": .string(todoId), "kind": .string("session"),
+            "target": .string(sessionId),
+        ])
+    }
+
     /// Moves a todo, with its subtasks, to another list.
     public static func move(_ todoId: String, toList list: String) -> TodoOp {
         TodoOp(fields: ["op": .string("todo.move"), "todo": .string(todoId), "list": .string(list)])
