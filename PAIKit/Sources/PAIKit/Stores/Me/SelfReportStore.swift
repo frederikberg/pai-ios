@@ -98,7 +98,7 @@ public final class SelfReportStore {
     public static let draftKey = "me-composer"
     public static let outboxKey = "me-outbox"
     /// The draft key the diary composer's text and its dictation use.
-    public static let dictationKey = DraftKey.local("me-composer")
+    public nonisolated static let dictationKey = DraftKey.local("me-composer")
     public static let pageSize = 50
 
     public private(set) var entries: [SelfReport] = []

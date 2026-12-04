@@ -41,7 +41,8 @@ final class MarkdownParserTests: XCTestCase {
     /// A long press on a link offers its address: every destination, from lists and quotes too,
     /// once each and in reading order.
     func testLinkDestinationsAreCollectedOnceInReadingOrder() {
-        let source = "See [a](https://a.example) and [again](https://a.example).\n\n- [b](https://b.example)\n\n> <https://c.example>"
+        let source =
+            "See [a](https://a.example) and [again](https://a.example).\n\n- [b](https://b.example)\n\n> <https://c.example>"
         XCTAssertEqual(
             MarkdownParser.parse(source).linkDestinations,
             ["https://a.example", "https://b.example", "https://c.example"])
