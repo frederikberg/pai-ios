@@ -78,6 +78,9 @@ struct TranscriptRowContent: View {
     /// row rather than per-card, since every pending card this message could ever have is the
     /// same synthesised user bubble.
     var onPullBackIntoComposer: () -> Void = {}
+    /// Opens "From this message" (clone, reset) for this row's message; `nil` where the session
+    /// does not offer it. Only a prompt and a reply carry it.
+    var onFork: (() -> Void)? = nil
     /// The time to draw above this row, or `nil` for the rows between. Decided by the caller,
     /// which is the only place that can see the row above this one — and decided identically for
     /// the height, since a separator the height reserved and the view omitted is a gap.
@@ -123,6 +126,7 @@ struct TranscriptRowContent: View {
                         messageID: message.id,
                         isPendingBubble: message.isPendingBubble,
                         onPullBackIntoComposer: onPullBackIntoComposer,
+                        onFork: onFork,
                         highlightsByBlockIndex: highlightsByBlockIndex(forCardIndex: cardIndex),
                         decisionActions: decisionActions
                     )
@@ -207,6 +211,7 @@ struct TranscriptCardKindView: View {
     /// route cannot do, since there is nothing pending left to withdraw by the time a row is real.
     var isPendingBubble: Bool = false
     var onPullBackIntoComposer: () -> Void = {}
+    var onFork: (() -> Void)? = nil
     var highlightsByBlockIndex: [Int: [TranscriptHighlightSpan]] = [:]
     var decisionActions: InlineDecisionActions? = nil
 
@@ -262,7 +267,8 @@ struct TranscriptCardKindView: View {
                 UserBubbleView(
                     text: text, attachmentPaths: attachmentPaths, sessionID: sessionID, apiClient: apiClient,
                     highlights: highlightsByBlockIndex[0] ?? [],
-                    pullBackAction: isPendingBubble ? onPullBackIntoComposer : nil)
+                    pullBackAction: isPendingBubble ? onPullBackIntoComposer : nil,
+                    forkAction: isPendingBubble ? nil : onFork)
             }
 
         case .relayedBubble(let text, let sender, let group):
@@ -283,7 +289,8 @@ struct TranscriptCardKindView: View {
                 AssistantProseView(
                     blocks: card.plan.blocks, sessionID: sessionID, apiClient: apiClient,
                     messageID: messageID, replyText: text, highlights: highlightsByBlockIndex,
-                    items: card.items, decisions: card.decisions, decisionActions: decisionActions)
+                    items: card.items, decisions: card.decisions, decisionActions: decisionActions,
+                    forkAction: onFork)
             }
 
         case .agentMessage(let sender, _):
@@ -579,9 +586,11 @@ extension View {
     /// rarely read start to end, and the fixed monospace width `ToolBodyText` already gives them
     /// is the more useful reading shape for that content.
     func transcriptRowCopyAndExpand(
-        text: String, links: [String] = [], pullBackAction: (() -> Void)? = nil
+        text: String, links: [String] = [], pullBackAction: (() -> Void)? = nil, forkAction: (() -> Void)? = nil
     ) -> some View {
-        modifier(TranscriptRowExpandableCopy(text: text, links: links, pullBackAction: pullBackAction))
+        modifier(
+            TranscriptRowExpandableCopy(
+                text: text, links: links, pullBackAction: pullBackAction, forkAction: forkAction))
     }
 }
 
@@ -592,12 +601,14 @@ private struct OptionalCopyAndExpand: ViewModifier {
     let text: String
     var links: [String] = []
     var pullBackAction: (() -> Void)? = nil
+    var forkAction: (() -> Void)? = nil
 
     func body(content: Content) -> some View {
         if text.isEmpty {
             content
         } else {
-            content.transcriptRowCopyAndExpand(text: text, links: links, pullBackAction: pullBackAction)
+            content.transcriptRowCopyAndExpand(
+                text: text, links: links, pullBackAction: pullBackAction, forkAction: forkAction)
         }
     }
 }
@@ -608,6 +619,7 @@ private struct TranscriptRowExpandableCopy: ViewModifier {
     let text: String
     var links: [String] = []
     var pullBackAction: (() -> Void)? = nil
+    var forkAction: (() -> Void)? = nil
     @State private var isShowingFullScreen = false
 
     func body(content: Content) -> some View {
@@ -631,6 +643,13 @@ private struct TranscriptRowExpandableCopy: ViewModifier {
                         pullBackAction()
                     } label: {
                         Label("Pull back into composer", systemImage: "arrow.uturn.backward")
+                    }
+                }
+                if let forkAction {
+                    Button {
+                        forkAction()
+                    } label: {
+                        Label("Clone or reset from here…", systemImage: "arrow.triangle.branch")
                     }
                 }
                 Button {
@@ -940,6 +959,8 @@ struct UserBubbleView: View {
     /// composer" to the ordinary copy/expand context menu below. `nil` for every ordinary
     /// message, where there is nothing pending left to withdraw.
     var pullBackAction: (() -> Void)? = nil
+    /// "Clone from here / Reset to here" for this prompt; `nil` when the session does not offer it.
+    var forkAction: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .trailing, spacing: TranscriptRowMetrics.attachmentChipSpacing) {
@@ -956,7 +977,7 @@ struct UserBubbleView: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, TranscriptRowMetrics.bubbleGutter)
-        .modifier(OptionalCopyAndExpand(text: text, pullBackAction: pullBackAction))
+        .modifier(OptionalCopyAndExpand(text: text, pullBackAction: pullBackAction, forkAction: forkAction))
     }
 }
 
@@ -1067,6 +1088,7 @@ struct AssistantProseView: View {
     var items: [MeasuredItem] = []
     var decisions: [MeasuredDecision] = []
     var decisionActions: InlineDecisionActions? = nil
+    var forkAction: (() -> Void)? = nil
 
     var body: some View {
         // No bubble, no gutter and no padding of its own: `ProseRowView` owns this row's whole
@@ -1092,7 +1114,9 @@ struct AssistantProseView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(
-            OptionalCopyAndExpand(text: blocks.map(\.plainText).joined(separator: "\n"), links: blocks.linkDestinations)
+            OptionalCopyAndExpand(
+                text: blocks.map(\.plainText).joined(separator: "\n"), links: blocks.linkDestinations,
+                forkAction: forkAction)
         )
     }
 }

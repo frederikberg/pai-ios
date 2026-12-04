@@ -20,6 +20,7 @@ struct SessionDetailView: View {
     @Environment(ToastCenter.self) private var toasts
     @State private var searchState = TranscriptSearchState()
     @State private var isPresentingActionsSheet = false
+    @State private var forkTarget: MessageForkTarget?
     /// Search this session was picked in the actions sheet: the search opens once the sheet has
     /// left, since a field focused behind a sheet that is still leaving gets no keyboard.
     @State private var searchesAfterActions = false
@@ -77,7 +78,8 @@ struct SessionDetailView: View {
                                 atBottom: $0.readPositionAtBottom ?? false,
                                 savedAt: $0.readPositionSavedAt.flatMap(IsoTimestamp.date(from:)))
                         },
-                        onPullBackIntoComposer: { Task { await pullPendingBackIntoComposer() } }
+                        onPullBackIntoComposer: { Task { await pullPendingBackIntoComposer() } },
+                        onForkMessage: forkOpener
                     )
                     .overlay { TranscriptLoadState(sessionID: sessionID) }
                     .overlay(alignment: .top) { TranscriptOlderPageState(sessionID: sessionID) }
@@ -143,6 +145,22 @@ struct SessionDetailView: View {
                 sessionId: sessionID,
                 onSearch: { searchesAfterActions = true },
                 onOpenTerminal: { environment.router.push(.terminal(sessionID: sessionID)) })
+        }
+        .sheet(item: $forkTarget) { target in
+            MessageForkSheet(sessionId: sessionID, messageId: target.messageId)
+        }
+        // A reset gives the session another conversation file: the transcript is read again from
+        // its tail, here and on every other device that has it open.
+        .onChange(of: currentSession?.claudeSessionId) { old, new in
+            guard old != nil, new != old, let api = environment.connection?.apiClient else { return }
+            Task {
+                guard
+                    let entries = try? await api.getMessages(
+                        sessionId: sessionID, page: .tail(limit: TranscriptStore.tailLimit))
+                else { return }
+                transcript.resetToTail(
+                    sessionId: sessionID, entries: entries, requestedLimit: TranscriptStore.tailLimit)
+            }
         }
         .sheet(isPresented: $isPresentingModelPicker) {
             if let modelSwitch, let session = currentSession {
@@ -465,6 +483,12 @@ struct SessionDetailView: View {
         guard searchesAfterActions else { return }
         searchesAfterActions = false
         searchState.open()
+    }
+
+    /// Opens "From this message" for a message, or `nil` when this session does not offer it.
+    private var forkOpener: ((Int) -> Void)? {
+        guard let session = currentSession, MessageFork.isOffered(for: session) else { return nil }
+        return { (messageId: Int) in forkTarget = MessageForkTarget(messageId: messageId) }
     }
 
     private var currentSession: Session? {

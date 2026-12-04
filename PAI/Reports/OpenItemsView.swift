@@ -107,7 +107,8 @@ struct OpenItemsView: View {
 
     private func groupHead(_ group: DecisionGroup, total: Int?, inMessage: Int, isOpen: Bool) -> some View {
         let count = group.decisions.count
-        let size = group.reportId != nil ? group.openLine(total: total) : (count == 1 ? "1 decision" : "\(count) decisions")
+        let size =
+            group.reportId != nil ? group.openLine(total: total) : (count == 1 ? "1 decision" : "\(count) decisions")
         let kind = group.reportId != nil ? "report" : group.taskName != nil ? "scheduled" : "session"
         return HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {

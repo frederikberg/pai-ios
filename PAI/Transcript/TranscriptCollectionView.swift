@@ -101,6 +101,10 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     private let outbox: OutboxStore
     /// See ``TranscriptCollectionView/onPullBackIntoComposer``'s own doc comment.
     private let onPullBackIntoComposer: () -> Void
+    /// Opens "From this message" for a message; `nil` while the session does not offer it. Set
+    /// again by the screen's `updateUIViewController`, since the session may only get its
+    /// conversation after the transcript opens; rows already drawn keep what they had.
+    var onForkMessage: ((Int) -> Void)?
     /// Owns the same `Authorization` header every other transport applies, per
     /// `PaiRequestFactory`'s own doc comment. `PaiApiClient` keeps its own copy private, so the
     /// stream needs one passed in rather than reached for through the client.
@@ -2219,6 +2223,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                         self?.toggleReveal(messageId: messageId, cardIndex: index)
                     },
                     onPullBackIntoComposer: self.onPullBackIntoComposer,
+                    onFork: self.onForkMessage.map { fork in { fork(messageId) } },
                     timeSeparator: row.timeSeparator,
                     highlights: highlights,
                     currentHit: self.currentSearchHit(forMessageId: messageId, among: highlights),
@@ -2285,16 +2290,22 @@ struct TranscriptCollectionView: UIViewControllerRepresentable {
     /// way regardless of which pending bubble's context menu triggered it — the route withdraws
     /// everything pending for the session, not one row at a time.
     var onPullBackIntoComposer: () -> Void = {}
+    /// See ``TranscriptCollectionViewController/onForkMessage``.
+    var onForkMessage: ((Int) -> Void)? = nil
 
     func makeUIViewController(context: Context) -> TranscriptCollectionViewController {
-        TranscriptCollectionViewController(
+        let controller = TranscriptCollectionViewController(
             sessionID: sessionID, store: store, apiClient: apiClient, settings: settings, outbox: outbox,
             requestFactory: requestFactory, searchState: searchState, decisions: decisions, drafts: drafts,
             initialJumpMessageID: initialJumpMessageID,
             jumpRequests: jumpRequests, persistedReadPosition: persistedReadPosition,
             onPullBackIntoComposer: onPullBackIntoComposer
         )
+        controller.onForkMessage = onForkMessage
+        return controller
     }
 
-    func updateUIViewController(_ uiViewController: TranscriptCollectionViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: TranscriptCollectionViewController, context: Context) {
+        uiViewController.onForkMessage = onForkMessage
+    }
 }

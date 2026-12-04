@@ -859,6 +859,18 @@ public struct PaiApiClient: Sendable {
         )
     }
 
+    /// `POST /api/session/{id}/clone` or `/reset` with the message to cut at. A refusal throws
+    /// `PaiError.detail` carrying the server's own message.
+    public func forkSession(sessionId: String, messageId: Int, action: ForkAction) async throws -> ForkResponse {
+        struct Body: Encodable {
+            let messageId: Int
+            enum CodingKeys: String, CodingKey { case messageId = "message_id" }
+        }
+        return try await send(
+            path: "/api/session/\(sessionId)/\(action.rawValue)", method: "POST",
+            body: try Self.jsonBody(Body(messageId: messageId)))
+    }
+
     public func deleteSession(sessionId: String) async throws -> DeleteResponse {
         try await send(path: "/api/session/\(sessionId)", method: "DELETE", body: nil, contentType: nil)
     }
