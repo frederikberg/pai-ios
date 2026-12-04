@@ -38,6 +38,8 @@ struct InlineDecisionCardView: View {
             case .marker(let number):
                 MarkdownContentView(blocks: [InlineDecisionLayout.markerBlock(number: number)])
                     .frame(maxWidth: .infinity, alignment: .leading)
+            case .blockText(let title, let body):
+                blockText(title: title, body: body)
             case .resolved(let number, let title, let outcome, let answered):
                 resolved(number: number, title: title, outcome: outcome, answered: answered)
             case .reopened(let reopened):
@@ -47,6 +49,29 @@ struct InlineDecisionCardView: View {
             }
         }
         .frame(height: decision.measured.height, alignment: .top)
+    }
+
+    /// A decision block as written, in a plain frame with no answers; each section is pinned to
+    /// the height measured for it.
+    private func blockText(title: String, body: String) -> some View {
+        VStack(alignment: .leading, spacing: InlineDecisionLayout.sectionSpacing) {
+            if decision.measured.title > 0 {
+                MarkdownContentView(blocks: [InlineDecisionLayout.blockTitleBlock(title)])
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .frame(height: decision.measured.title, alignment: .top)
+            }
+            if decision.measured.context > 0 {
+                MarkdownContentView(blocks: InlineDecisionLayout.blockBodyBlocks(body))
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .frame(height: decision.measured.context, alignment: .top)
+            }
+        }
+        .padding(.horizontal, InlineDecisionLayout.cardHorizontalPadding)
+        .padding(.vertical, InlineDecisionLayout.cardVerticalPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(PaiPalette.Semantic.borderDefault))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("inline-decision-block")
     }
 
     private func resolved(number: Int, title: String, outcome: String, answered: Bool) -> some View {

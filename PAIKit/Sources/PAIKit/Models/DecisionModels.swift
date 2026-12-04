@@ -66,12 +66,18 @@ public struct Decision: Codable, Sendable, Hashable, Identifiable {
     public let reportTitle: String?
     /// Where a decision another session took over went; `nil` unless ``state`` is `moved`.
     public let movedTo: DecisionMovedTo?
+    /// The reply a decision block of that reply made this card, and the block's place among the
+    /// reply's blocks; `nil` for a decision no reply block wrote.
+    public let messageId: Int?
+    public let messagePosition: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, number, title, context, recommendation, options, blocks, state, answer
         case reportId = "report_id"
         case reportTitle = "report_title"
         case movedTo = "moved_to"
+        case messageId = "message_id"
+        case messagePosition = "message_position"
         case sessionId = "session_id"
         case sessionTitle = "session_title"
         case taskId = "task_id"
@@ -87,7 +93,7 @@ public struct Decision: Codable, Sendable, Hashable, Identifiable {
         context: String = "", recommendation: String, options: [String] = ["yes", "no"], blocks: Bool = false,
         state: DecisionState = .open, answer: String? = nil, createdAt: String = "", updatedAt: String = "",
         resolvedAt: String? = nil, reportId: String? = nil, reportTitle: String? = nil,
-        movedTo: DecisionMovedTo? = nil
+        movedTo: DecisionMovedTo? = nil, messageId: Int? = nil, messagePosition: Int? = nil
     ) {
         self.id = id
         self.sessionId = sessionId
@@ -108,6 +114,8 @@ public struct Decision: Codable, Sendable, Hashable, Identifiable {
         self.reportId = reportId
         self.reportTitle = reportTitle
         self.movedTo = movedTo
+        self.messageId = messageId
+        self.messagePosition = messagePosition
     }
 
     /// Whether `option` is the recommendation, ignoring case and surrounding space.

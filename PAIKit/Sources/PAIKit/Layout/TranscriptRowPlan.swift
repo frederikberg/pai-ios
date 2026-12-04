@@ -400,6 +400,11 @@ public enum TranscriptRowPlan {
                     case .markdown(let text): blocks += MarkdownParser.parse(text)
                     case .decision(let number):
                         slots.append(.decision(DecisionSlot(position: blocks.count, number: number)))
+                    case .block(let position, _):
+                        slots.append(
+                            .decision(
+                                DecisionSlot(
+                                    position: blocks.count, number: DecisionMarkers.blockKey(position: position))))
                     }
                 }
             }
