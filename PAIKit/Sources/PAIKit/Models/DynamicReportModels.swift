@@ -36,9 +36,11 @@ public struct DynamicReport: Codable, Sendable, Equatable, Identifiable {
     /// What the reader answered in a page published before the report kit (`format` `page`),
     /// shown as stored; such a page is read-only.
     public let answers: [String: PaiJSONValue]?
+    /// How many decisions the report holds and how many are answered.
+    public let decisions: ReportDecisionCount?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, url, kind, format, slug, family, summary, version, unread, items, seen, answers
+        case id, title, url, kind, format, slug, family, summary, version, unread, items, seen, answers, decisions
         case sessionId = "session_id"
         case sessionTitle = "session_title"
         case createdAt = "created_at"
@@ -53,7 +55,8 @@ public struct DynamicReport: Codable, Sendable, Equatable, Identifiable {
         updatedAt: String, kind: DynamicReportKind = .session, format: DynamicReportFormat = .content,
         slug: String? = nil, family: String? = nil, summary: String? = nil, version: Int = 1, unread: Bool = false,
         readAt: String? = nil, readMinutes: Int = 1, openItems: ReportOpenItems = ReportOpenItems(),
-        items: [ReportItem]? = nil, seen: [String]? = nil, answers: [String: PaiJSONValue]? = nil
+        items: [ReportItem]? = nil, seen: [String]? = nil, answers: [String: PaiJSONValue]? = nil,
+        decisions: ReportDecisionCount? = nil
     ) {
         self.id = id
         self.title = title
@@ -75,6 +78,7 @@ public struct DynamicReport: Codable, Sendable, Equatable, Identifiable {
         self.items = items
         self.seen = seen
         self.answers = answers
+        self.decisions = decisions
     }
 }
 
@@ -88,7 +92,7 @@ extension DynamicReport {
             updatedAt: updatedAt, kind: kind, format: format, slug: slug, family: family, summary: summary,
             version: version, unread: unread ?? self.unread, readAt: readAt ?? self.readAt,
             readMinutes: readMinutes, openItems: openItems ?? self.openItems, items: items ?? self.items, seen: seen,
-            answers: answers)
+            answers: answers, decisions: decisions)
     }
 }
 
@@ -131,6 +135,17 @@ public enum DynamicReportFormat: LenientWireEnum, Encodable {
         case .markdown: try container.encode("markdown")
         case .unrecognized(let raw): try container.encode(raw)
         }
+    }
+}
+
+/// How many decisions a report holds and how many of them are answered.
+public struct ReportDecisionCount: Codable, Sendable, Equatable {
+    public let answered: Int
+    public let total: Int
+
+    public init(answered: Int, total: Int) {
+        self.answered = answered
+        self.total = total
     }
 }
 
@@ -191,6 +206,12 @@ public struct ReportItem: Codable, Sendable, Equatable, Identifiable {
     public let vote: Int
     public let decision: Decision?
     public let todoId: String?
+    /// A decision's options as marked in the page, whether the writer waits on it, and whether
+    /// `pick` is an answer in the reader's own words; the card behind a decision is what the
+    /// app draws.
+    public let options: [ReportItemOption]?
+    public let blocks: Bool?
+    public let other: Bool?
     /// False once a republish no longer holds the item.
     public let present: Bool
     public let updatedAt: String
@@ -198,7 +219,7 @@ public struct ReportItem: Codable, Sendable, Equatable, Identifiable {
     public var id: String { key }
 
     enum CodingKeys: String, CodingKey {
-        case key, kind, title, detail, state, pick, vote, decision, present
+        case key, kind, title, detail, state, pick, vote, decision, present, options, blocks, other
         case todoId = "todo_id"
         case updatedAt = "updated_at"
     }
@@ -217,9 +238,19 @@ public struct ReportItem: Codable, Sendable, Equatable, Identifiable {
         self.vote = vote
         self.decision = decision
         self.todoId = todoId
+        self.options = nil
+        self.blocks = nil
+        self.other = nil
         self.present = present
         self.updatedAt = updatedAt
     }
+}
+
+/// One option of a decision marked in a report.
+public struct ReportItemOption: Codable, Sendable, Equatable {
+    public let label: String
+    public let text: String
+    public let recommended: Bool
 }
 
 /// `facets` of the list: counts over the caller's whole list, whatever the filters.
