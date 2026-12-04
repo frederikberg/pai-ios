@@ -597,20 +597,34 @@ public struct MeNote: Decodable, Sendable, Equatable, Identifiable {
 /// The latest weekly review, when one newer than seven days exists.
 public struct MeReview: Decodable, Sendable, Equatable {
     public let title: String
-    public let noteId: String
+    /// The review in the Reports app; nil for one filed before the app held reports.
+    public let reportId: String?
+    /// The note a review filed before the app held reports kept; nil otherwise.
+    public let noteId: String?
     public let week: Int?
     /// The compass-talk session the latest review names; nil hides the Compass button.
     public let compassSessionId: String?
 
-    public init(title: String, noteId: String, week: Int? = nil, compassSessionId: String? = nil) {
+    public init(
+        title: String, reportId: String? = nil, noteId: String? = nil, week: Int? = nil,
+        compassSessionId: String? = nil
+    ) {
         self.title = title
+        self.reportId = reportId
         self.noteId = noteId
         self.week = week
         self.compassSessionId = compassSessionId
     }
 
+    /// Where the review opens: its report, else the note an older review kept.
+    public var route: Route? {
+        if let reportId { return .report(id: reportId) }
+        return noteId.map { .note(id: $0) }
+    }
+
     enum CodingKeys: String, CodingKey {
         case title, week
+        case reportId = "report_id"
         case noteId = "note_id"
         case compassSessionId = "compass_session_id"
     }

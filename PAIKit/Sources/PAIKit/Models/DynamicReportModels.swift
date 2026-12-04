@@ -206,12 +206,6 @@ public struct ReportItem: Codable, Sendable, Equatable, Identifiable {
     public let vote: Int
     public let decision: Decision?
     public let todoId: String?
-    /// A decision's options as marked in the page, whether the writer waits on it, and whether
-    /// `pick` is an answer in the reader's own words; the card behind a decision is what the
-    /// app draws.
-    public let options: [ReportItemOption]?
-    public let blocks: Bool?
-    public let other: Bool?
     /// False once a republish no longer holds the item.
     public let present: Bool
     public let updatedAt: String
@@ -219,7 +213,7 @@ public struct ReportItem: Codable, Sendable, Equatable, Identifiable {
     public var id: String { key }
 
     enum CodingKeys: String, CodingKey {
-        case key, kind, title, detail, state, pick, vote, decision, present, options, blocks, other
+        case key, kind, title, detail, state, pick, vote, decision, present
         case todoId = "todo_id"
         case updatedAt = "updated_at"
     }
@@ -238,19 +232,9 @@ public struct ReportItem: Codable, Sendable, Equatable, Identifiable {
         self.vote = vote
         self.decision = decision
         self.todoId = todoId
-        self.options = nil
-        self.blocks = nil
-        self.other = nil
         self.present = present
         self.updatedAt = updatedAt
     }
-}
-
-/// One option of a decision marked in a report.
-public struct ReportItemOption: Codable, Sendable, Equatable {
-    public let label: String
-    public let text: String
-    public let recommended: Bool
 }
 
 /// `facets` of the list: counts over the caller's whole list, whatever the filters.
