@@ -19,11 +19,11 @@ public enum InlineDecisionDisplay: Hashable, Sendable {
     /// The session's decisions are not read yet. Draws nothing and takes no room, so a marker
     /// never flashes up as text before its card replaces it.
     case loading
-    /// The card the pin opens to: title, recommendation, context, the answers, and the bar that adds them to the message.
+    /// The card the pin opens to: title, recommendation, context and the answers.
     case open(InlineOpenDecision)
-    /// One line: the title and the answer, or `nil` for a decision that was withdrawn. A tap
-    /// opens it as ``reopened(_:)``.
-    case resolved(number: Int, title: String, answer: String?)
+    /// One line: the title and what became of it (``InlineDecisionLayout/resolvedOutcome(_:)``),
+    /// green when it was answered. A tap opens it as ``reopened(_:)``.
+    case resolved(number: Int, title: String, outcome: String, answered: Bool)
     /// A resolved decision the reader tapped open: the same line, then its recommendation,
     /// context and options, the answered one marked. Read-only; a tap on the line closes it.
     case reopened(Decision)
@@ -32,18 +32,16 @@ public enum InlineDecisionDisplay: Hashable, Sendable {
 /// An open decision as its card shows it right now.
 public struct InlineOpenDecision: Hashable, Sendable {
     public let decision: Decision
-    /// The answer picked for it, from whichever surface.
-    public let picked: String?
-    /// How many of the session's picks the bar here would add to the message; the bar shows when any.
-    public let pendingCount: Int
+    /// The answer a line of the session's draft gives it: "in your message".
+    public let inMessage: String?
+    /// A Dismiss from this card is in flight.
     public let isSending: Bool
     /// What this card's last Dismiss attempt was refused with.
     public let errorMessage: String?
 
-    public init(decision: Decision, picked: String?, pendingCount: Int, isSending: Bool, errorMessage: String?) {
+    public init(decision: Decision, inMessage: String?, isSending: Bool = false, errorMessage: String? = nil) {
         self.decision = decision
-        self.picked = picked
-        self.pendingCount = pendingCount
+        self.inMessage = inMessage
         self.isSending = isSending
         self.errorMessage = errorMessage
     }
@@ -56,8 +54,8 @@ public struct InlineDecisionContext: Sendable {
     public let mayDecide: Bool
     /// The session's decisions in every state, `nil` until first read.
     public let listed: [Decision]?
-    public let picks: [Int: DecisionPick]
-    public let pendingCount: Int
+    /// The answers the session's draft carries, by decision number (``AnswerLines``).
+    public let draftAnswers: [Int: String]
     /// Per decision number: a Send or Dismiss from its card in flight, and its last refusal.
     public let cardStates: [Int: CardState]
     /// The resolved decisions the reader opened again, by number.
@@ -74,13 +72,12 @@ public struct InlineDecisionContext: Sendable {
     }
 
     public init(
-        mayDecide: Bool, listed: [Decision]?, picks: [Int: DecisionPick] = [:], pendingCount: Int = 0,
+        mayDecide: Bool, listed: [Decision]?, draftAnswers: [Int: String] = [:],
         cardStates: [Int: CardState] = [:], reopened: Set<Int> = []
     ) {
         self.mayDecide = mayDecide
         self.listed = listed
-        self.picks = picks
-        self.pendingCount = pendingCount
+        self.draftAnswers = draftAnswers
         self.cardStates = cardStates
         self.reopened = reopened
     }
@@ -94,12 +91,13 @@ public struct InlineDecisionContext: Sendable {
             let state = cardStates[number]
             return .open(
                 InlineOpenDecision(
-                    decision: decision, picked: picks[number]?.text, pendingCount: pendingCount,
-                    isSending: state?.isSending ?? false, errorMessage: state?.errorMessage))
-        case .answered, .withdrawn, .unrecognized:
+                    decision: decision, inMessage: draftAnswers[number], isSending: state?.isSending ?? false,
+                    errorMessage: state?.errorMessage))
+        case .answered, .withdrawn, .moved, .unrecognized:
             if reopened.contains(number) { return .reopened(decision) }
             return .resolved(
-                number: number, title: decision.title, answer: InlineDecisionLayout.resolvedAnswer(decision))
+                number: number, title: decision.title, outcome: InlineDecisionLayout.resolvedOutcome(decision),
+                answered: decision.state == .answered)
         }
     }
 }
@@ -114,19 +112,17 @@ public enum InlineDecisionLayout {
 
     public static let cardHorizontalPadding: Double = 12
     public static let cardVerticalPadding: Double = 10
-    /// The gap between the card's sections (title, recommendation, chips, context, answers, Send).
+    /// The gap between the card's sections (title, recommendation, chips, context, answers).
     public static let sectionSpacing: Double = 8
     /// A resolved decision's one line, inside its own border.
     public static let resolvedVerticalPadding: Double = 8
-    /// The chips beside an open decision (blocks, the pick) sit on one caption line with this
+    /// The chips beside an open decision (blocks, the answer in the message) sit on one caption line with this
     /// padding above and below.
     public static let chipVerticalPadding: Double = 2
     public static let optionColumnSpacing: Double = 8
     public static let optionRowSpacing: Double = 8
     public static let optionHorizontalPadding: Double = 10
     public static let optionVerticalPadding: Double = 8
-    /// The Send bar is one line of prose in a button with this padding above and below.
-    public static let sendBarVerticalPadding: Double = 8
     /// Options sit in a grid of this many columns, so every button's width is known before layout.
     public static let optionColumns = 2
 
@@ -165,14 +161,14 @@ public enum InlineDecisionLayout {
         }
     }
 
-    /// Whether the chip line shows: the decision blocks the agent, or an answer is picked.
+    /// Whether the chip line shows: the decision blocks the agent, or the draft answers it.
     public static func showsChips(_ open: InlineOpenDecision) -> Bool {
-        open.decision.blocks || open.picked != nil
+        open.decision.blocks || open.inMessage != nil
     }
 
-    /// What a resolved decision's line says it was answered with, `nil` for one withdrawn.
-    public static func resolvedAnswer(_ decision: Decision) -> String? {
-        decision.state == .answered ? decision.answer ?? "" : nil
+    /// What a resolved decision's line says became of it.
+    public static func resolvedOutcome(_ decision: Decision) -> String {
+        DecisionAnswerState.of(decision, draftAnswer: nil).label
     }
 
     /// A reopened decision's option grid: its options only, since Other… and Dismiss answer an
@@ -181,13 +177,13 @@ public enum InlineDecisionLayout {
         decision.options.map(Answer.option)
     }
 
-    /// A resolved decision's line: number and title, then the answer or that it was withdrawn.
-    public static func resolvedBlock(number: Int, title: String, answer: String?) -> MarkdownBlock {
+    /// A resolved decision's line: number and title, then what became of it.
+    public static func resolvedBlock(number: Int, title: String, outcome: String) -> MarkdownBlock {
         .paragraph(
             InlineText(runs: [
                 InlineRun(text: "D\(number)", style: .bold),
                 InlineRun(text: " \(title)"),
-                InlineRun(text: answer.map { " — answered: \($0)" } ?? " — withdrawn"),
+                InlineRun(text: " — \(outcome)"),
             ]))
     }
 
@@ -216,17 +212,15 @@ public enum InlineDecisionLayout {
         public let context: Double
         /// One height per row of the answer grid.
         public let answerRows: [Double]
-        /// `0` when the Send bar is not drawn.
-        public let sendBar: Double
         /// `0` when there is no refusal to show.
         public let error: Double
 
         public static let zero = Measured(
-            height: 0, title: 0, recommendation: 0, chips: 0, context: 0, answerRows: [], sendBar: 0, error: 0)
+            height: 0, title: 0, recommendation: 0, chips: 0, context: 0, answerRows: [], error: 0)
 
         public init(
             height: Double, title: Double, recommendation: Double, chips: Double, context: Double,
-            answerRows: [Double], sendBar: Double, error: Double
+            answerRows: [Double], error: Double
         ) {
             self.height = height
             self.title = title
@@ -234,14 +228,12 @@ public enum InlineDecisionLayout {
             self.chips = chips
             self.context = context
             self.answerRows = answerRows
-            self.sendBar = sendBar
             self.error = error
         }
 
         static func single(_ height: Double) -> Measured {
             Measured(
-                height: height, title: 0, recommendation: 0, chips: 0, context: 0, answerRows: [], sendBar: 0,
-                error: 0)
+                height: height, title: 0, recommendation: 0, chips: 0, context: 0, answerRows: [], error: 0)
         }
     }
 
@@ -272,9 +264,9 @@ public enum InlineDecisionLayout {
         case .marker(let number):
             return .single(height(markerBlock(number: number), at: width))
 
-        case .resolved(let number, let title, let answer):
+        case .resolved(let number, let title, let outcome, _):
             let line = height(
-                resolvedBlock(number: number, title: title, answer: answer), at: innerWidth(cardWidth: width))
+                resolvedBlock(number: number, title: title, outcome: outcome), at: innerWidth(cardWidth: width))
             return .single(line + 2 * resolvedVerticalPadding)
 
         case .open(let open):
@@ -292,21 +284,20 @@ public enum InlineDecisionLayout {
             let answerRows = gridRows(answers(decision), of: decision, cardWidth: width, height: height(_:at:))
             let grid = gridHeight(answerRows)
 
-            let sendBar = open.pendingCount > 0 ? metrics.proseLineHeight + 2 * sendBarVerticalPadding : 0
             let error = open.errorMessage.map { height(errorBlock($0), at: inner) } ?? 0
 
-            let sections = [title, recommendation, chips, context, grid, sendBar, error].filter { $0 > 0 }
+            let sections = [title, recommendation, chips, context, grid, error].filter { $0 > 0 }
             let total =
                 sections.reduce(0, +) + sectionSpacing * Double(max(0, sections.count - 1))
                 + 2 * cardVerticalPadding
             return Measured(
                 height: total, title: title, recommendation: recommendation, chips: chips, context: context,
-                answerRows: answerRows, sendBar: sendBar, error: error)
+                answerRows: answerRows, error: error)
 
         case .reopened(let decision):
             let inner = innerWidth(cardWidth: width)
             let line = height(
-                resolvedBlock(number: decision.number, title: decision.title, answer: resolvedAnswer(decision)),
+                resolvedBlock(number: decision.number, title: decision.title, outcome: resolvedOutcome(decision)),
                 at: inner)
             let recommendation = height(recommendationBlock(decision), at: inner)
             let context =
@@ -321,7 +312,7 @@ public enum InlineDecisionLayout {
                 + 2 * resolvedVerticalPadding
             return Measured(
                 height: total, title: line, recommendation: recommendation, chips: 0, context: context,
-                answerRows: answerRows, sendBar: 0, error: 0)
+                answerRows: answerRows, error: 0)
         }
     }
 

@@ -74,7 +74,23 @@ extension View {
 }
 
 /// One app as a tile: the start screen and the sleep screen are grids of these.
+/// The number an app's tile and row carry: open items waiting, unread reports.
+@MainActor
+enum AppCount {
+    static func of(_ entry: AppEntry, in connection: AppEnvironment.Connection?) -> Int? {
+        guard let connection else { return nil }
+        let count: Int
+        switch entry.id {
+        case AppRegistry.openItemsID: count = connection.openItems.count(decisions: connection.decisions)
+        case AppRegistry.reportsID: count = connection.reports.facets?.unread ?? 0
+        default: return nil
+        }
+        return count > 0 ? count : nil
+    }
+}
+
 struct AppTile: View {
+    @Environment(AppEnvironment.self) private var environment
     let entry: AppEntry
     let identifier: String
     let open: () -> Void
@@ -91,6 +107,7 @@ struct AppTile: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, minHeight: 86)
+            .overlay(alignment: .topTrailing) { badge }
             .background(PaiPalette.Semantic.raisedSurface)
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(PaiPalette.Semantic.borderDefault, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 16))
@@ -98,6 +115,19 @@ struct AppTile: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
+    }
+
+    @ViewBuilder private var badge: some View {
+        if let count = AppCount.of(entry, in: environment.connection) {
+            Text(count > 99 ? "99+" : "\(count)")
+                .font(PaiTypography.captionEmphasized.font)
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(PaiPalette.primary500, in: Capsule())
+                .padding(8)
+        }
     }
 }
 

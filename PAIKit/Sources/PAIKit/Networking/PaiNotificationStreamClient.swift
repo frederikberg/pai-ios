@@ -39,9 +39,12 @@ public final class PaiNotificationStreamClient {
         /// incremental sync the list already runs, never a second way of deriving the rows.
         /// Optional with a no-op default, like `PaiSseClient.Callbacks.onArc`.
         public var onSessionsChanged: @MainActor @Sendable () -> Void
-        /// A decision was added, changed or resolved somewhere (owner streams only). Carries
-        /// nothing; the open ones are only ever read one way, `GET /api/decisions`.
+        /// A decision was added, changed or resolved somewhere. Carries nothing; the open ones
+        /// are only ever read one way, `GET /api/decisions`.
         public var onDecisionsChanged: @MainActor @Sendable () -> Void
+        /// A report of the caller's list was published, read, deleted or had an item change.
+        /// Carries nothing; the list and its facets are read again.
+        public var onReportsChanged: @MainActor @Sendable () -> Void
         /// Fired for every successfully-parsed record, including a bare `ping` with no
         /// `onNotification`/`onRead` counterpart — see `PaiSseClient.Callbacks.onActivity`.
         public var onActivity: @MainActor @Sendable () -> Void
@@ -53,6 +56,7 @@ public final class PaiNotificationStreamClient {
             onRead: @escaping @MainActor @Sendable (SseNotificationReadEvent) -> Void,
             onSessionsChanged: @escaping @MainActor @Sendable () -> Void = {},
             onDecisionsChanged: @escaping @MainActor @Sendable () -> Void = {},
+            onReportsChanged: @escaping @MainActor @Sendable () -> Void = {},
             onActivity: @escaping @MainActor @Sendable () -> Void,
             onConnected: @escaping @MainActor @Sendable () -> Void,
             onDisconnected: @escaping @MainActor @Sendable () -> Void
@@ -61,6 +65,7 @@ public final class PaiNotificationStreamClient {
             self.onRead = onRead
             self.onSessionsChanged = onSessionsChanged
             self.onDecisionsChanged = onDecisionsChanged
+            self.onReportsChanged = onReportsChanged
             self.onActivity = onActivity
             self.onConnected = onConnected
             self.onDisconnected = onDisconnected
@@ -196,6 +201,9 @@ public final class PaiNotificationStreamClient {
 
         case "decisions":
             callbacks.onDecisionsChanged()
+
+        case "reports":
+            callbacks.onReportsChanged()
 
         case "ping":
             break  // No-op handler that exists only to advance `lastEventTime`, already done above.

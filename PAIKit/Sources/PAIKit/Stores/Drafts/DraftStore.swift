@@ -619,3 +619,14 @@ public final class DraftStore {
         drafts[key] = entry
     }
 }
+
+/// The message drafts an answer line is written into: `DraftStore` in the app, a fake in a test.
+@MainActor
+public protocol ComposerDrafts: AnyObject {
+    func draftText(for key: String) -> String
+    func setDraftText(key: String, text: String)
+}
+
+extension DraftStore: ComposerDrafts {
+    public func draftText(for key: String) -> String { draft(for: key).text }
+}

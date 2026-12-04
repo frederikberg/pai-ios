@@ -61,6 +61,8 @@ public final class TodosStore {
     public private(set) var childIds: [String: [String]] = [:]
     /// The number beside each view (`GET /views/counts`), by view id; absent for a view of days.
     public private(set) var viewCounts: [String: Int] = [:]
+    /// Why a saved view no longer reads, by view id (`GET /views/counts`); absent for one that reads.
+    public private(set) var viewErrors: [String: String] = [:]
     /// Counts up whenever what a page shows may have changed: a change the server took, or a read
     /// that found news. Pages ask again when it moves.
     public private(set) var readTick = 0
@@ -1351,8 +1353,13 @@ public final class TodosStore {
         do {
             let answer = try await backend.todosViewCounts()
             var counts: [String: Int] = [:]
-            for view in answer.views { if let count = view.count { counts[view.id] = count } }
+            var errors: [String: String] = [:]
+            for view in answer.views {
+                if let count = view.count { counts[view.id] = count }
+                if let error = view.error { errors[view.id] = error }
+            }
             viewCounts = counts
+            viewErrors = errors
             scheduleCacheWrite()
         } catch {
             note(error)

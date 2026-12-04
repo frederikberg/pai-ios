@@ -21,7 +21,8 @@ public enum QuickAction: String, CaseIterable, Sendable {
     case weather
     case canteen
     case scheduler
-    case decisions
+    /// Open items; the raw value is what arrangements saved before kept.
+    case openItems = "decisions"
     case usage
     case cameraImport
     case todos
@@ -48,7 +49,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
             case .weather: "weather"
             case .canteen: "canteen"
             case .scheduler: "scheduler"
-            case .decisions: AppRegistry.decisionsID
+            case .openItems: AppRegistry.openItemsID
             case .usage: "usage"
             case .cameraImport: "camera-import"
             default: nil
@@ -75,7 +76,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .todosSwitcher: "Go to"
         case .todosDesk: "Desk"
         case .pauseNotifications: "Pause push"
-        case .notes, .alarm, .weather, .canteen, .scheduler, .decisions, .usage, .cameraImport:
+        case .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage, .cameraImport:
             appEntry?.title ?? rawValue
         }
     }
@@ -97,7 +98,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .todosSwitcher: "View or list"
         case .todosDesk: "In full"
         case .pauseNotifications: "This iPhone"
-        case .notes, .alarm, .weather, .canteen, .scheduler, .decisions, .usage, .cameraImport: "Open"
+        case .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage, .cameraImport: "Open"
         }
     }
 
@@ -121,7 +122,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .todosSwitcher: "arrow.right.circle.fill"
         case .todosDesk: "pin.fill"
         case .pauseNotifications: "bell.slash.fill"
-        case .notes, .alarm, .weather, .canteen, .scheduler, .decisions, .usage, .cameraImport:
+        case .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage, .cameraImport:
             appEntry?.systemImage ?? "app"
         }
     }
@@ -134,7 +135,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
             .mailverdict:
             true
         case .selfReport, .me, .computer, .findNote, .newNote, .notes, .alarm, .weather, .canteen, .scheduler,
-            .decisions, .usage, .cameraImport, .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk,
+            .openItems, .usage, .cameraImport, .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk,
             .pauseNotifications:
             false
         }
@@ -152,7 +153,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .selfReport, .me, .findNote, .newNote, .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk,
             .pauseNotifications:
             false
-        case .notes, .alarm, .weather, .canteen, .scheduler, .decisions, .usage, .cameraImport:
+        case .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage, .cameraImport:
             appEntry?.isNightBlocked ?? false
         }
     }
@@ -315,7 +316,7 @@ public struct QuickActionArrangement: Equatable, Sendable, Codable {
         ],
         more: [
             .action(.fastSession), .action(.fastCall), .action(.canteen), .action(.scheduler),
-            .action(.decisions), .action(.usage), .action(.cameraImport), .action(.todos), .action(.newTodo),
+            .action(.openItems), .action(.usage), .action(.cameraImport), .action(.todos), .action(.newTodo),
             .action(.searchTodos), .action(.todosSwitcher), .action(.todosDesk), .action(.pauseNotifications),
         ]
     )

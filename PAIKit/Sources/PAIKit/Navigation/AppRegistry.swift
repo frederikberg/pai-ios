@@ -32,7 +32,9 @@ public struct AppEntry: Sendable, Identifiable {
 /// so an app added here appears on each with no further edit, and sleep mode keeps it off its
 /// screen only when its route is one of the agents' surfaces.
 public enum AppRegistry {
-    public static let decisionsID = "decisions"
+    /// Open items keeps the id the Decisions app had: it is what a saved app order names.
+    public static let openItemsID = "decisions"
+    public static let reportsID = "reports"
     public static let sessionsID = "sessions"
 
     public static let all: [AppEntry] = [
@@ -60,10 +62,10 @@ public enum AppRegistry {
         AppEntry(id: "camera-import", title: "Camera Import", systemImage: "camera.on.rectangle", route: .cameraImport),
         AppEntry(id: "usage", title: "Usage", systemImage: "gauge.with.dots.needle.33percent", route: .usage),
         AppEntry(
-            id: decisionsID, title: "Decisions", systemImage: "checklist", route: .decisions,
+            id: openItemsID, title: "Open items", systemImage: "tray.full", route: .openItems,
             isAvailable: { $0.canOpenDecisions }),
         AppEntry(
-            id: "reports", title: "Reports", systemImage: "doc.richtext", route: .reports,
+            id: reportsID, title: "Reports", systemImage: "doc.richtext", route: .reports,
             isAvailable: { $0.canOpenReports }),
         AppEntry(
             id: "browser", title: "Browser", systemImage: "globe", route: .browserList,

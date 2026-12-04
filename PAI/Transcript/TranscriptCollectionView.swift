@@ -117,6 +117,9 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     private let drafts: DraftStore?
     /// Each inline card's own Send or Dismiss in flight and its last refusal, by decision number.
     private var decisionCardStates: [Int: InlineDecisionContext.CardState] = [:]
+    /// The draft's answer lines and the session's decisions as the rows were last measured with.
+    private var draftAnswers: [Int: String] = [:]
+    private var observedListing: [Decision]?
     /// The decision numbers each loaded reply embeds, remembered with the text they were read from
     /// so a pass over the window scans only the replies that are new or changed.
     private var embeddedDecisions: [Int: (content: String, numbers: [Int])] = [:]
@@ -1061,22 +1064,32 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
 
     // MARK: - Decisions inside replies
 
-    /// Re-measures the rows whenever the session's decisions, their picks or the open list change
-    /// — a card appears, resolves, or shows a pick. Same recursive re-registration as
-    /// `observePendingBubbles`.
+    /// Re-measures the rows whenever the session's decisions or the open list change, or the
+    /// answer lines of its draft do — a card appears, resolves, or goes into the message. A
+    /// keystroke that leaves the answer lines as they were re-measures nothing. Same recursive
+    /// re-registration as `observePendingBubbles`.
     private func observeDecisions() {
         guard let decisions else { return }
         withObservationTracking {
             _ = decisions.bySession[sessionID]
-            _ = decisions.picks[sessionID]
             _ = decisions.open
+            _ = drafts?.draftText(for: sessionID)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
-                self.decisionsChanged()
+                let answers = self.currentDraftAnswers()
+                if answers != self.draftAnswers || decisions.bySession[self.sessionID] != self.observedListing {
+                    self.draftAnswers = answers
+                    self.observedListing = decisions.bySession[self.sessionID]
+                    self.decisionsChanged()
+                }
                 self.observeDecisions()
             }
         }
+    }
+
+    private func currentDraftAnswers() -> [Int: String] {
+        AnswerLines.decisionAnswers(in: drafts?.draftText(for: sessionID) ?? "")
     }
 
     /// A card changing height is a height change like any other: anchored on the row at the top
@@ -1087,11 +1100,10 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
 
     private func inlineDecisionContext() -> InlineDecisionContext? {
         guard let decisions else { return nil }
-        guard decisions.ownerMayDecide else { return InlineDecisionContext(mayDecide: false, listed: nil) }
+        guard decisions.mayDecide else { return InlineDecisionContext(mayDecide: false, listed: nil) }
         return InlineDecisionContext(
-            mayDecide: true, listed: decisions.bySession[sessionID], picks: decisions.picks[sessionID] ?? [:],
-            pendingCount: decisions.pendingAnswers(sessionId: sessionID).count, cardStates: decisionCardStates,
-            reopened: reopenedDecisions)
+            mayDecide: true, listed: decisions.bySession[sessionID], draftAnswers: currentDraftAnswers(),
+            cardStates: decisionCardStates, reopened: reopenedDecisions)
     }
 
     private func toggleReopened(_ number: Int) {
@@ -1127,19 +1139,17 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         return result
     }
 
-    /// What the cards inside this transcript's replies do; `nil` for a guest, whose cards are the
-    /// marker text and do nothing.
+    /// What the cards inside this transcript's replies do; `nil` while decisions cannot be read,
+    /// when the cards are the marker text and do nothing.
     private func inlineDecisionActions() -> InlineDecisionActions? {
-        guard let decisions, decisions.ownerMayDecide else { return nil }
+        guard let decisions, decisions.mayDecide, let drafts else { return nil }
         return InlineDecisionActions(
-            pick: { [weak decisions] decision, option in decisions?.pick(option, for: decision) },
+            pick: { [weak decisions, weak drafts] decision, option in
+                guard let drafts else { return }
+                decisions?.choose(option, for: decision, drafts: drafts)
+            },
             ownWords: { [weak self] decision in self?.askOwnWords(for: decision) },
             dismiss: { [weak self] decision in self?.confirmDismiss(decision) },
-            addToMessage: { [weak self] in self?.addDecisionsToMessage() },
-            clearPicks: { [weak self] in
-                guard let self else { return }
-                self.decisions?.clearPicks(sessionId: self.sessionID)
-            },
             toggleReopened: { [weak self] number in self?.toggleReopened(number) })
     }
 
@@ -1151,13 +1161,13 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         return presenter
     }
 
-    /// Other…: the owner's own words, picked like any option once confirmed. A prompt rather than
-    /// a field inside the card, so typing never changes the height of a row in the list. Where
-    /// the own words are already the pick it starts from them, and Remove takes them back, as
-    /// choosing a selected Other… does elsewhere.
+    /// Other…: the owner's own words, written as the decision's line once confirmed. A prompt
+    /// rather than a field inside the card, so typing never changes the height of a row in the
+    /// list. Where the line already holds own words it starts from them, and Remove takes the
+    /// line out, as choosing a selected Other… does elsewhere.
     private func askOwnWords(for decision: Decision) {
-        guard let decisions else { return }
-        let current = decisions.ownWordsPick(for: decision)
+        guard let decisions, let drafts else { return }
+        let current = DecisionListState.ownWords(decision, store: decisions, drafts: drafts)
         let alert = UIAlertController(
             title: "Your answer to D\(decision.number)", message: decision.title, preferredStyle: .alert)
         alert.addTextField { field in
@@ -1166,13 +1176,16 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             field.clearButtonMode = .whileEditing
         }
         let done = UIAlertAction(title: "Done", style: .default) { [weak alert] _ in
-            DecisionListState.useOwnWords(alert?.textFields?.first?.text ?? "", for: decision, store: decisions)
+            let words = alert?.textFields?.first?.text ?? ""
+            // Empty words take out an own-words line and leave an option's line alone.
+            if words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && current == nil { return }
+            decisions.write(words, for: decision, drafts: drafts)
         }
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         if current != nil {
             alert.addAction(
                 UIAlertAction(title: "Remove", style: .destructive) { _ in
-                    decisions.setPick("", for: decision)
+                    decisions.write(nil, for: decision, drafts: drafts)
                 })
         }
         alert.addAction(done)
@@ -1195,13 +1208,6 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         sheet.popoverPresentationController?.sourceView = view
         presenter().present(sheet, animated: true)
-    }
-
-    /// Add to message on one card takes every answer picked for the session, from this card,
-    /// another one or the pin, into the composer's draft; the composer is focused for the rest.
-    private func addDecisionsToMessage() {
-        guard let decisions, let drafts else { return }
-        decisions.addPicksToMessage(sessionId: sessionID, drafts: drafts)
     }
 
     /// Runs one card's request with that card showing it in flight, then its refusal, if any.

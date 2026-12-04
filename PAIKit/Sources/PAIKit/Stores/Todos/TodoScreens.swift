@@ -161,6 +161,8 @@ public struct TodoBrowse: Equatable, Sendable {
         public let count: Int?
         public let locked: Bool
         public let page: TodoPage?
+        /// Why a saved view no longer reads (a tag or list it names is gone); nil for one that reads.
+        public var broken: String? = nil
     }
 
     public let favourites: [Entry]
@@ -170,7 +172,9 @@ public struct TodoBrowse: Equatable, Sendable {
     /// The tags fold once the person has views of their own.
     public let tagsFolded: Bool
 
-    public static func make(me: TodosMeAnswer?, viewCounts: [String: Int]) -> TodoBrowse {
+    public static func make(
+        me: TodosMeAnswer?, viewCounts: [String: Int], viewErrors: [String: String] = [:]
+    ) -> TodoBrowse {
         let tags = me?.tags ?? []
         let chosen = TodoIdentity.chosenTagColors(tags)
         let tagColor = { TodoIdentity.tagColor($0, chosen: chosen) }
@@ -178,7 +182,7 @@ public struct TodoBrowse: Equatable, Sendable {
         func entry(_ view: TodoView) -> Entry {
             Entry(
                 id: view.id, title: view.name, identity: TodoIdentity.of(view: view, tagColor: tagColor),
-                count: viewCounts[view.id], locked: false, page: .view(view.id))
+                count: viewCounts[view.id], locked: false, page: .view(view.id), broken: viewErrors[view.id])
         }
         let lists = (me?.lists ?? []).filter { !$0.archived }.map {
             Entry(

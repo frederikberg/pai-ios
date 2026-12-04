@@ -136,6 +136,12 @@ public struct OutboxEntry: Codable, Sendable, Equatable, Identifiable {
     /// the sent text), so text another device wrote since stays. Set once and sent unchanged on
     /// every retry; nil for a draft the server never listed.
     public var draftVersion: Int?
+    /// The newest transcript message the session view held when Send was pressed, so the session
+    /// can be told which of its replies the writer had not seen yet. Captured once at Send and
+    /// reused for every resend; nil for a new session or a view holding no messages.
+    public var seenMessageId: Int?
+    /// The report a new session continues: the server moves its open decisions there.
+    public var fromReport: String?
     public var state: OutboxEntryState
     public var attempts: Int
     public var lastError: String?
@@ -149,7 +155,8 @@ public struct OutboxEntry: Codable, Sendable, Equatable, Identifiable {
         clientMessageId: String = UUID().uuidString, target: OutboxTarget, text: String,
         draftAttachmentIds: [String] = [], inlineFiles: [OutboxInlineFile] = [],
         supersededUploadIds: [String]? = nil, clientMode: String? = nil,
-        heldTake: HeldTake? = nil, noMemory: Bool? = nil, state: OutboxEntryState = .queued, attempts: Int = 0,
+        heldTake: HeldTake? = nil, noMemory: Bool? = nil, fromReport: String? = nil,
+        state: OutboxEntryState = .queued, attempts: Int = 0,
         lastError: String? = nil,
         createdAt: Date = Date(),
         result: OutboxResult? = nil
@@ -163,6 +170,7 @@ public struct OutboxEntry: Codable, Sendable, Equatable, Identifiable {
         self.clientMode = clientMode
         self.heldTake = heldTake
         self.noMemory = noMemory
+        self.fromReport = fromReport
         self.state = state
         self.attempts = attempts
         self.lastError = lastError

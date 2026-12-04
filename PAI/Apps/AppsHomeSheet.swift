@@ -81,13 +81,12 @@ struct AppsHomeSheet: View {
         .contentShape(Rectangle())
     }
 
-    /// What stands at the end of a row: where the person is, or how many decisions wait.
+    /// What stands at the end of a row: where the person is, how many items wait, or how many
+    /// reports are unread.
     private func detail(_ entry: AppEntry) -> String {
         if entry.id == environment.currentAppID { return "You are here" }
-        if entry.id == AppRegistry.decisionsID, let count = environment.connection?.decisions.open.count, count > 0 {
-            return "\(count) open"
-        }
-        return ""
+        guard let count = AppCount.of(entry, in: environment.connection) else { return "" }
+        return entry.id == AppRegistry.reportsID ? "\(count) unread" : "\(count) open"
     }
 
     // The path changes before the sheet leaves: a navigation asked for from behind a dismissing

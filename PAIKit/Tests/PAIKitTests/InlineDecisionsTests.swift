@@ -56,14 +56,15 @@ final class InlineDecisionsTests: XCTestCase {
         XCTAssertEqual(InlineDecisionContext(mayDecide: false, listed: listed).display(for: 3), .marker(number: 3))
         XCTAssertEqual(InlineDecisionContext(mayDecide: true, listed: nil).display(for: 3), .loading)
 
-        let context = InlineDecisionContext(
-            mayDecide: true, listed: listed, picks: [3: DecisionPick(text: "yes", updatedAt: "u3")], pendingCount: 2)
+        let context = InlineDecisionContext(mayDecide: true, listed: listed, draftAnswers: [3: "yes", 1: "late"])
         XCTAssertEqual(context.display(for: 9), .marker(number: 9))
-        XCTAssertEqual(context.display(for: 1), .resolved(number: 1, title: "Title 1", answer: "no"))
-        XCTAssertEqual(context.display(for: 2), .resolved(number: 2, title: "Title 2", answer: nil))
+        XCTAssertEqual(
+            context.display(for: 1), .resolved(number: 1, title: "Title 1", outcome: "answered: no", answered: true),
+            "a line for a decision already answered changes nothing")
+        XCTAssertEqual(
+            context.display(for: 2), .resolved(number: 2, title: "Title 2", outcome: "withdrawn", answered: false))
         guard case .open(let open) = context.display(for: 3) else { return XCTFail("D3 is open") }
-        XCTAssertEqual(open.picked, "yes")
-        XCTAssertEqual(open.pendingCount, 2)
+        XCTAssertEqual(open.inMessage, "yes")
     }
 
     /// A resolved decision stays one line until the reader opens it; opened, it shows the whole
@@ -73,10 +74,14 @@ final class InlineDecisionsTests: XCTestCase {
         let listed = [answered, decision(2, state: .withdrawn)]
         let context = InlineDecisionContext(mayDecide: true, listed: listed, reopened: [1])
         XCTAssertEqual(context.display(for: 1), .reopened(answered))
-        XCTAssertEqual(context.display(for: 2), .resolved(number: 2, title: "Title 2", answer: nil))
+        XCTAssertEqual(
+            context.display(for: 2), .resolved(number: 2, title: "Title 2", outcome: "withdrawn", answered: false))
 
         let line = try XCTUnwrap(
-            cards("{{D1}}", displays: [1: .resolved(number: 1, title: "Title 1", answer: "no")]).first)
+            cards(
+                "{{D1}}", displays: [1: .resolved(number: 1, title: "Title 1", outcome: "answered: no", answered: true)]
+            )
+            .first)
         let opened = try XCTUnwrap(cards("{{D1}}", displays: [1: .reopened(answered)]).first)
         XCTAssertGreaterThan(opened.height, line.height)
     }
@@ -109,8 +114,7 @@ final class InlineDecisionsTests: XCTestCase {
     /// search landing in the paragraph below it scrolls by.
     func testABlockAfterACardMovesDownByTheCard() throws {
         let open = InlineDecisionDisplay.open(
-            InlineOpenDecision(decision: decision(3), picked: nil, pendingCount: 0, isSending: false, errorMessage: nil)
-        )
+            InlineOpenDecision(decision: decision(3), inMessage: nil))
         let waiting = try XCTUnwrap(cards("Para one.\n{{D3}}\n\nPara two.", displays: [3: .loading]).first)
         let drawn = try XCTUnwrap(cards("Para one.\n{{D3}}\n\nPara two.", displays: [3: open]).first)
         let card = try XCTUnwrap(drawn.decisions.first)

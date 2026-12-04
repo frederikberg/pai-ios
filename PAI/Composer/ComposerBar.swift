@@ -12,17 +12,6 @@ private struct SecretGrantTarget: Identifiable {
     var id: String { promptAt ?? "manual" }
 }
 
-/// Text that goes with the next message after what was typed (a report's answers), named in a
-/// chip above the field. It is enough to send alone.
-struct ComposerRider {
-    let label: String
-    let text: String
-    /// The chip's cross: this message goes without it.
-    let onLeaveOut: () -> Void
-    /// A message that carried it is in the outbox.
-    let onCarried: () -> Void
-}
-
 /// The message composer, mounted under a session's transcript. Exported for the transcript screen
 /// to place directly under its scroll view; it needs only a session id and reads everything
 /// else from the environment.
@@ -51,7 +40,6 @@ struct ComposerBar: View {
     /// Set when this composer writes a feedback report about that session: the same composer, with
     /// the session-only parts left out and the send going to the feedback route.
     var feedbackSessionID: String?
-    var rider: ComposerRider?
     /// Runs once a message is in the outbox.
     var onSent: (() -> Void)?
 
@@ -84,12 +72,10 @@ struct ComposerBar: View {
     @State private var showingSentMessagesSheet = false
 
     init(
-        sessionID: String, feedbackSessionID: String? = nil, rider: ComposerRider? = nil,
-        onSent: (() -> Void)? = nil
+        sessionID: String, feedbackSessionID: String? = nil, onSent: (() -> Void)? = nil
     ) {
         self.sessionID = sessionID
         self.feedbackSessionID = feedbackSessionID
-        self.rider = rider
         self.onSent = onSent
     }
 
@@ -304,7 +290,7 @@ struct ComposerBar: View {
                     .accessibilityIdentifier("voice-failure-message")
             }
 
-            if let rider { riderChip(rider) }
+            if answerLineCount > 0 { answerLinesNote }
 
             if !displayAttachments.isEmpty {
                 AttachmentPreviewStrip(
@@ -491,25 +477,21 @@ struct ComposerBar: View {
         .accessibilityIdentifier("composer-bar")
     }
 
-    private func riderChip(_ rider: ComposerRider) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "checklist")
-            Text(rider.label).lineLimit(2)
-            Spacer(minLength: 4)
-            Button(action: rider.onLeaveOut) {
-                Image(systemName: "xmark")
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Leave the answers out of this message")
-        }
+    /// How many lines of the draft answer a decision or a could-act item.
+    private var answerLineCount: Int {
+        feedbackSessionID == nil ? AnswerLines.count(in: text) : 0
+    }
+
+    /// Says that the message carries answers: what Send will answer.
+    private var answerLinesNote: some View {
+        Label(
+            answerLineCount == 1 ? "1 answer in this message" : "\(answerLineCount) answers in this message",
+            systemImage: "checklist"
+        )
         .font(PaiTypography.caption.font)
-        .foregroundStyle(PaiPalette.Semantic.textSecondary)
-        .padding(.leading, 10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(PaiPalette.Semantic.raisedSurface))
+        .foregroundStyle(PaiPalette.amber500)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityIdentifier("composer-rider")
+        .accessibilityIdentifier("composer-answer-lines")
     }
 
     private func sendButton(draftStore: DraftStore, voiceController: VoiceRecorderController) -> some View {
@@ -651,7 +633,7 @@ struct ComposerBar: View {
     /// Enabled with nothing typed while a take of this composer is still on its way: the send
     /// then waits on the server for the take's words.
     private var canSend: Bool {
-        rider != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !stagedAttachments.isEmpty
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !stagedAttachments.isEmpty
             || !drafts.draft(for: sessionID).attachments.isEmpty
             || (environment.connection?.voice.sendWaitsOnTake(draftKey: sessionID) ?? false)
     }
@@ -663,7 +645,6 @@ struct ComposerBar: View {
         let isRecordingHereNow = isRecordingHere(voiceController)
         let waitsOnTake = voiceController.sendWaitsOnTake(draftKey: sessionID)
         let clientMessageId = UUID().uuidString
-        let rider = self.rider
 
         Task {
             // Send while this composer's take is finishing or transcribing goes now and waits on
@@ -677,9 +658,8 @@ struct ComposerBar: View {
                 await draftStore.syncFromServer()
             }
 
-            let typedText =
+            let messageText =
                 held?.message ?? draftStore.draft(for: sessionID).text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let messageText = ReportProtocol.messageBody(typed: typedText, answers: rider?.text ?? "")
             let attachmentsSnapshot = stagedAttachments
             let supersededUploadIds = staging.inlineUploadIds(for: sessionID)
             let uploadedAttachmentIds = DraftAttachmentDisplay.claimableIds(
@@ -724,7 +704,6 @@ struct ComposerBar: View {
             // same handover retires the entry at the moment it is sent.
             outbox.enqueue(entry, inlineFileData: inlineFileData)
             isSending = false
-            rider?.onCarried()
             onSent?()
         }
     }

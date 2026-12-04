@@ -35,7 +35,8 @@ public struct Capabilities: Sendable, Equatable {
     public var canOpenArc: Bool { isOwner }
     public var canOpenScheduler: Bool { isOwner }
     public var canOpenCanteen: Bool { isOwner }
-    public var canOpenDecisions: Bool { isOwner }
+    /// Decisions and Open items: every person, guests too — a guest's sessions ask real decisions.
+    public var canOpenDecisions: Bool { isPerson }
     public var canOpenBrowser: Bool { isOwner }
     /// The Me app and its self-report routes: owner-only, absent from every guest namespace.
     public var canOpenMe: Bool { isOwner }

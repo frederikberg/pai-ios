@@ -2,8 +2,8 @@ import XCTest
 
 @testable import PAIKit
 
-/// What the phone sends and shows for decisions: the wire a refusal travels on, the owner-only
-/// gate in front of every request, and which picks are actually sent.
+/// What the phone sends and shows for decisions: the wire, the gate in front of every request,
+/// the groups Open items draws, and answers written as lines of the session's draft.
 @MainActor
 final class DecisionsTests: XCTestCase {
 
@@ -28,12 +28,9 @@ final class DecisionsTests: XCTestCase {
     private final class FakeApi: DecisionsApiClient, @unchecked Sendable {
         private let lock = NSLock()
         private var _requests: [String] = []
-        private var _answers: [[DecisionAnswer]] = []
         var reads: [OpenDecisionsResponse] = []
         /// One session's reads in turn; once used up, a read fails and the store keeps what it has.
         var sessionReads: [SessionDecisionsResponse] = []
-        var answered: [Decision] = []
-        var answerError: Error?
         var heldFirstRead: CheckedContinuation<OpenDecisionsResponse, Error>?
         var holdFirstRead = false
         var failNextRead = false
@@ -45,7 +42,6 @@ final class DecisionsTests: XCTestCase {
         }
 
         var requests: [String] { lock.withLock { _requests } }
-        var answers: [[DecisionAnswer]] { lock.withLock { _answers } }
 
         func getOpenDecisions() async throws -> OpenDecisionsResponse {
             let (hold, fail) = lock.withLock { () -> (Bool, Bool) in
@@ -74,42 +70,21 @@ final class DecisionsTests: XCTestCase {
             }
         }
 
-        func answerDecisions(sessionId: String, answers: [DecisionAnswer], clientMessageId: String) async throws
-            -> AnswerDecisionsResponse
-        {
-            lock.withLock {
-                _requests.append("answer")
-                _answers.append(answers)
-            }
-            if let answerError { throw answerError }
-            return AnswerDecisionsResponse(message: "ok", answered: answered)
-        }
-
         func withdrawDecision(sessionId: String, number: Int) async throws -> Decision {
             lock.withLock { _requests.append("withdraw") }
             return Decision(id: "x", sessionId: sessionId, number: number, title: "t", recommendation: "r")
         }
     }
 
-    private struct QuietDraftsApi: DraftsFetching {
-        func getDrafts() async throws -> [Draft] { [] }
-        func putDraft(
-            key: String, text: String, deviceId: String?, sessionType: String?, workingDir: String?, model: String?,
-            thinking: String?, noMemory: Bool?
-        ) async throws -> DraftWriteResult {
-            DraftWriteResult(key: key, version: 1, previousText: nil)
-        }
-        func deleteDraft(key: String) async throws -> PaiDraftDeleteResult {
-            PaiDraftDeleteResult(key: key, version: 1, previousText: nil)
-        }
-        func addDraftAttachment(key: String, file: PaiFileUpload, id: String) async throws -> DraftAttachment {
-            throw PaiError.transport("not used")
-        }
-        func removeDraftAttachment(key: String, attachmentId: String) async throws {}
+    private func makeStore(_ api: FakeApi, known: Bool = true) -> DecisionsStore {
+        DecisionsStore(api: api, capabilities: { known ? Capabilities(role: .guest) : .unknown })
     }
 
-    private func makeStore(_ api: FakeApi, owner: Bool = true) -> DecisionsStore {
-        DecisionsStore(api: api, capabilities: { Capabilities(role: owner ? .owner : .guest) })
+    /// Drafts held in memory, keyed like the app's.
+    private final class Drafts: ComposerDrafts {
+        var texts: [String: String] = [:]
+        func draftText(for key: String) -> String { texts[key] ?? "" }
+        func setDraftText(key: String, text: String) { texts[key] = text }
     }
 
     private func makeClient() throws -> PaiApiClient {
@@ -129,43 +104,6 @@ final class DecisionsTests: XCTestCase {
         let decoded = try JSONDecoder().decode(Decision.self, from: Data(json.utf8))
         XCTAssertEqual(decoded.state, .unrecognized("parked"))
         XCTAssertEqual(decoded.number, 4)
-    }
-
-    func testAnAnswerCarriesTheUpdatedAtItWasShownWithAndAFreshMessageId() async throws {
-        PaiStubURLProtocol.stub = .init(
-            statusCode: 200, headers: ["Content-Type": "application/json"],
-            body: Data(#"{"status":"accepted","message":"D3: yes.","duplicate":false,"answered":[]}"#.utf8))
-        let client = try makeClient()
-        _ = try await client.answerDecisions(
-            sessionId: "s1", answers: [DecisionAnswer(number: 3, answer: "yes", updatedAt: "stamp-1")],
-            clientMessageId: "m-1")
-
-        let request = PaiStubURLProtocol.capturedRequest
-        XCTAssertEqual(request?.httpMethod, "POST")
-        XCTAssertTrue(request?.url?.path.hasSuffix("/api/session/s1/decisions/answer") ?? false)
-        let sent = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: try XCTUnwrap(PaiStubURLProtocol.capturedBody)) as? [String: Any])
-        XCTAssertEqual(sent["client_message_id"] as? String, "m-1")
-        let answers = try XCTUnwrap(sent["answers"] as? [[String: Any]])
-        XCTAssertEqual(answers.first?["number"] as? Int, 3)
-        XCTAssertEqual(answers.first?["answer"] as? String, "yes")
-        XCTAssertEqual(answers.first?["updated_at"] as? String, "stamp-1")
-    }
-
-    /// The 409 of the decision routes puts `{message, numbers}` where every other refusal has a
-    /// string; the owner must read the server's sentence, not "HTTP 409".
-    func testAConflictShowsTheServersMessage() async throws {
-        PaiStubURLProtocol.stub = .init(
-            statusCode: 409, headers: ["Content-Type": "application/json"],
-            body: Data(#"{"detail":{"message":"D3 was answered meanwhile","numbers":[3]}}"#.utf8))
-        let client = try makeClient()
-        do {
-            _ = try await client.answerDecisions(
-                sessionId: "s1", answers: [DecisionAnswer(number: 3, answer: "yes")], clientMessageId: "m")
-            XCTFail("expected a conflict")
-        } catch let error as PaiError {
-            XCTAssertEqual(error.userMessage, "D3 was answered meanwhile")
-        }
     }
 
     func testWithdrawPostsToTheDecisionsOwnPathWithoutABody() async throws {
@@ -188,10 +126,10 @@ final class DecisionsTests: XCTestCase {
 
     // MARK: - Store
 
-    /// A guest's request would be refused, so none may leave for one.
-    func testAGuestNeverSendsARequest() async {
+    /// Until `/api/me` says who is signed in, no request leaves.
+    func testNoRequestLeavesBeforeTheRoleIsKnown() async {
         let api = FakeApi()
-        let store = makeStore(api, owner: false)
+        let store = makeStore(api, known: false)
         await store.refresh()
         await store.watch(sessionId: "s1")
         await store.refresh()
@@ -248,98 +186,6 @@ final class DecisionsTests: XCTestCase {
         XCTAssertEqual(store.groups.first?.sessionTitle, "Title b")
     }
 
-    // MARK: - Picks shared by every surface
-
-    /// The pin and a card inside a reply pick into one set, so one Send sends both, and each
-    /// answer names the version it was picked on: the agent changing the decision since is for the
-    /// server to refuse, not for the phone to paper over with the newer version.
-    func testPicksFromTwoSurfacesGoOutAsOneMessageEachWithTheVersionItWasPickedOn() async {
-        let api = FakeApi()
-        api.reads = [OpenDecisionsResponse(decisions: [decision(1, updatedAt: "u1"), decision(2, updatedAt: "u2")])]
-        api.sessionReads = [
-            SessionDecisionsResponse(decisions: [decision(1, updatedAt: "u1"), decision(2, updatedAt: "u2")]),
-            SessionDecisionsResponse(decisions: [decision(1, updatedAt: "u1"), decision(2, updatedAt: "u2-edited")]),
-        ]
-        let store = makeStore(api)
-        await store.watch(sessionId: "s1")
-        await store.refresh()
-
-        let pin = DecisionListState()
-        store.pick("yes", for: decision(1, updatedAt: "u1"))
-        DecisionListState.useOwnWords("  not before Friday ", for: decision(2, updatedAt: "u2"), store: store)
-        await store.refresh()
-        await pin.send(sessionId: "s1", store: store)
-
-        XCTAssertEqual(
-            api.answers,
-            [
-                [
-                    DecisionAnswer(number: 1, answer: "yes", updatedAt: "u1"),
-                    DecisionAnswer(number: 2, answer: "not before Friday", updatedAt: "u2"),
-                ]
-            ])
-    }
-
-    /// The session's own listing is read in every state, so it knows a decision was answered on
-    /// another device before the cross-session open list does; a pick on that one is not sent.
-    func testAPickIsSentOnlyWhileItsDecisionIsOpenAsFarAsThePhoneKnows() async {
-        let api = FakeApi()
-        api.reads = [OpenDecisionsResponse(decisions: [decision(7), decision(8)])]
-        api.sessionReads = [SessionDecisionsResponse(decisions: [decision(7, state: .answered)])]
-        let store = makeStore(api)
-        await store.refresh()
-        await store.watch(sessionId: "s1")
-
-        store.pick("yes", for: decision(7))
-        store.pick("no", for: decision(8))
-        store.pick("maybe", for: decision(9))  // in neither list
-        XCTAssertEqual(store.pendingAnswers(sessionId: "s1").map(\.number), [8])
-    }
-
-    /// An answer that landed shows as answered in the reply at once, without waiting for a read,
-    /// and its pick is gone.
-    func testAnAnswerThatLandsResolvesItsCardAndDropsItsPick() async {
-        let api = FakeApi()
-        api.sessionReads = [SessionDecisionsResponse(decisions: [decision(2), decision(3)])]
-        api.answered = [decision(3, state: .answered)]
-        let store = makeStore(api)
-        await store.watch(sessionId: "s1")
-        store.pick("yes", for: decision(2))
-        store.pick("yes", for: decision(3))
-
-        try? await store.answer(sessionId: "s1", answers: [DecisionAnswer(number: 3, answer: "yes")])
-        XCTAssertEqual(store.bySession["s1"]?.map(\.state), [.open, .answered])
-        XCTAssertEqual(store.picked(sessionId: "s1", number: 3), nil)
-        XCTAssertEqual(store.picked(sessionId: "s1", number: 2), "yes")
-    }
-
-    func testAPickIsKeptWhenTheSendIsRefusedAndClearedWhenItLands() async {
-        let api = FakeApi()
-        api.reads = [OpenDecisionsResponse(decisions: [decision(3)]), OpenDecisionsResponse(decisions: [decision(3)])]
-        let store = makeStore(api)
-        await store.refresh()
-        let state = DecisionListState()
-        store.pick("yes", for: decision(3))
-
-        api.answerError = PaiError.detail("D3 was answered meanwhile", statusCode: 409)
-        await state.send(sessionId: "s1", store: store)
-        XCTAssertEqual(store.picked(sessionId: "s1", number: 3), "yes")
-        XCTAssertEqual(state.errorMessage, "D3 was answered meanwhile")
-        XCTAssertTrue(api.requests.contains("read"), "a refusal re-reads the list")
-
-        api.answerError = nil
-        await state.send(sessionId: "s1", store: store)
-        XCTAssertNil(store.picked(sessionId: "s1", number: 3))
-        XCTAssertNil(state.errorMessage)
-    }
-
-    func testPickingTheSameAnswerTwiceTakesItBack() async {
-        let store = makeStore(FakeApi())
-        store.pick("yes", for: decision(3))
-        store.pick("yes", for: decision(3))
-        XCTAssertNil(store.picked(sessionId: "s1", number: 3))
-    }
-
     // MARK: - A read that was overtaken by one that failed
 
     /// A newer read that fails (or is cancelled with the view that asked for it) says nothing
@@ -360,104 +206,50 @@ final class DecisionsTests: XCTestCase {
         XCTAssertEqual(store.open.map(\.number), [4])
     }
 
-    // MARK: - Answers added to the message
+    // MARK: - Groups
 
-    /// The line is what the server finds the answer by, so the composer gets exactly that, after
-    /// what is already written, and nothing is sent.
-    func testAddingPicksPutsOneLineEachAfterTheDraftAndSendsNothing() async {
-        let api = FakeApi()
-        api.reads = [
-            OpenDecisionsResponse(decisions: [decision(1, title: "Merge the migration."), decision(2, title: "Rename")])
-        ]
-        let store = makeStore(api)
-        await store.refresh()
-        let drafts = listedDraftStore(api: QuietDraftsApi())
-        drafts.setDraftText(key: "s1", text: "Some thoughts first.  \n")
-        store.pick("yes", for: decision(1, title: "Merge the migration."))
-        store.setPick("no,\n  later ", for: decision(2, title: "Rename"))
-        let focusBefore = drafts.composerFocusNonce
-
-        let added = store.addPicksToMessage(sessionId: "s1", drafts: drafts)
-
-        XCTAssertTrue(added)
-        XCTAssertEqual(
-            drafts.draft(for: "s1").text,
-            "Some thoughts first.\nD1 (Merge the migration): yes\nD2 (Rename): no, later")
-        XCTAssertEqual(api.answers, [])
-        XCTAssertNil(store.picks["s1"], "the picks left with the lines")
-        XCTAssertEqual(drafts.composerFocusNonce, focusBefore + 1)
+    /// A report's decisions are one group apart from the rest of their session, and a group
+    /// holding a blocking decision comes first whatever its age.
+    func testAReportsDecisionsGroupApartAndBlockingGroupsComeFirst() async {
+        func report(_ d: Decision, _ id: String) -> Decision {
+            Decision(
+                id: d.id, sessionId: d.sessionId, sessionTitle: d.sessionTitle, number: d.number, title: d.title,
+                recommendation: d.recommendation, blocks: d.number == 7, reportId: id, reportTitle: "Plan")
+        }
+        let groups = DecisionsStore.groups([
+            decision(1, session: "a"), report(decision(2, session: "a"), "r1"), report(decision(7, session: "b"), "r2"),
+        ])
+        XCTAssertEqual(groups.map(\.id), ["report:r2", "a", "report:r1"])
+        XCTAssertEqual(groups.last?.title, "Plan")
     }
 
-    func testAddingToAnEmptyDraftStartsWithoutABlankLineAndNothingPickedAddsNothing() async {
-        let api = FakeApi()
-        api.reads = [OpenDecisionsResponse(decisions: [decision(1), decision(2)])]
-        let store = makeStore(api)
-        await store.refresh()
-        let drafts = listedDraftStore(api: QuietDraftsApi())
-        let focusBefore = drafts.composerFocusNonce
+    // MARK: - Answers as lines of the draft
 
-        XCTAssertFalse(store.addPicksToMessage(sessionId: "s1", drafts: drafts))
-        XCTAssertEqual(drafts.draft(for: "s1").text, "")
-        XCTAssertEqual(drafts.composerFocusNonce, focusBefore)
-
-        store.pick("yes", for: decision(1))
-        store.addPicksToMessage(sessionId: "s1", drafts: drafts)
-        store.pick("no", for: decision(2))
-        store.addPicksToMessage(sessionId: "s1", drafts: drafts)
-        XCTAssertEqual(drafts.draft(for: "s1").text, "D1 (Ship it): yes\nD2 (Ship it): no")
-    }
-
-    // MARK: - Other… as an answer
-
-    func testOtherReplacesTheOptionPickedBeforeAndIsTheTextAsItIsTyped() async {
+    /// A tap writes the line, a second tap on another answer rewrites it where it stands, and a
+    /// tap on the answer the line already holds takes it out; what was typed around it stays.
+    func testChoosingWritesRewritesAndRemovesTheLineInPlace() async {
         let store = makeStore(FakeApi())
-        let state = DecisionListState()
-        let d = decision(3)
-        state.choose("yes", for: d, store: store)
+        let drafts = Drafts()
+        drafts.texts["s1"] = "Looks good."
+        let d = decision(9)
 
-        state.toggleOther(d, store: store)
-        XCTAssertTrue(state.isOtherChosen(d, store: store))
-        XCTAssertNil(store.picked(sessionId: "s1", number: 3), "an empty text is no pick, and the option is gone")
+        store.choose("yes", for: d, drafts: drafts)
+        drafts.texts["s1"]! += "\nAnd tell me when it starts."
+        store.choose("no", for: d, drafts: drafts)
+        XCTAssertEqual(drafts.texts["s1"], "Looks good.\nD9: no\nAnd tell me when it starts.")
+        XCTAssertEqual(store.answerInDraft(d, drafts: drafts), "no")
 
-        state.setOwnWords("later ", for: d, store: store)
-        XCTAssertEqual(store.picked(sessionId: "s1", number: 3), "later")
-        XCTAssertEqual(state.ownWordsText(for: d, store: store), "later ", "the field keeps what was typed")
-
-        state.setOwnWords("", for: d, store: store)
-        XCTAssertNil(store.picked(sessionId: "s1", number: 3))
-        XCTAssertTrue(state.isOtherChosen(d, store: store), "still chosen, with nothing written yet")
+        store.choose("no", for: d, drafts: drafts)
+        XCTAssertEqual(drafts.texts["s1"], "Looks good.\nAnd tell me when it starts.")
+        XCTAssertNil(store.answerInDraft(d, drafts: drafts))
     }
 
-    func testChoosingAnOptionClosesOtherAndChoosingOtherAgainDeselectsIt() async {
+    /// All as recommended fills only what the message does not answer yet.
+    func testAllAsRecommendedLeavesAnAnswerAlreadyInTheMessage() async {
         let store = makeStore(FakeApi())
-        let state = DecisionListState()
-        let d = decision(3)
-        state.toggleOther(d, store: store)
-        state.setOwnWords("not before Friday", for: d, store: store)
-
-        state.choose("no", for: d, store: store)
-        XCTAssertFalse(state.isOtherChosen(d, store: store))
-        XCTAssertEqual(store.picked(sessionId: "s1", number: 3), "no")
-
-        state.toggleOther(d, store: store)
-        XCTAssertEqual(store.picked(sessionId: "s1", number: 3), "not before Friday", "the text is kept")
-        state.toggleOther(d, store: store)
-        XCTAssertFalse(state.isOtherChosen(d, store: store))
-        XCTAssertNil(store.picked(sessionId: "s1", number: 3))
-    }
-
-    /// The prompt in a transcript row confirms with empty words: that clears own words picked
-    /// before, but an option the owner picked is not his own words and stays.
-    func testEmptyWordsFromThePromptClearOwnWordsAndLeaveAnOptionPick() async {
-        let store = makeStore(FakeApi())
-        let d = decision(3)
-        store.pick("yes", for: d)
-        DecisionListState.useOwnWords("  ", for: d, store: store)
-        XCTAssertEqual(store.picked(sessionId: "s1", number: 3), "yes")
-
-        DecisionListState.useOwnWords("later", for: d, store: store)
-        XCTAssertEqual(store.ownWordsPick(for: d), "later")
-        DecisionListState.useOwnWords("", for: d, store: store)
-        XCTAssertNil(store.picked(sessionId: "s1", number: 3))
+        let drafts = Drafts()
+        drafts.texts["s1"] = "D1: not yet"
+        store.writeAllRecommended([decision(1), decision(2, recommendation: "shared")], drafts: drafts)
+        XCTAssertEqual(drafts.texts["s1"], "D1: not yet\nD2: shared")
     }
 }

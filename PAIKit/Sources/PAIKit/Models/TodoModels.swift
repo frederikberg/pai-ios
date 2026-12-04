@@ -635,6 +635,14 @@ public struct TodosViewCountsAnswer: Codable, Equatable, Sendable {
     public struct Count: Codable, Equatable, Sendable {
         public let id: String
         public let count: Int?
+        /// Why the view's query no longer reads (a tag or list it names is gone); nil for one that reads.
+        public let error: String?
+
+        public init(id: String, count: Int?, error: String? = nil) {
+            self.id = id
+            self.count = count
+            self.error = error
+        }
     }
 
     public let views: [Count]

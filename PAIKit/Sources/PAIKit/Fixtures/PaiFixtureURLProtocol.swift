@@ -340,6 +340,8 @@
             sessionScoped("GET", suffix: "/decisions") { PaiFixtures.sessionDecisions },
             exact("GET", "/api/canteen/entries") { PaiFixtures.canteenEntries },
             exact("GET", "/api/dynamic-reports") { PaiFixtures.dynamicReports },
+            exact("GET", "/api/dynamic-reports/items") { PaiFixtures.openReportItems },
+            exact("POST", "/api/dynamic-reports/read-all") { #"{"marked": 1}"# },
             // One report answers under any id, the way the notes' fixture routes do.
             FixtureRoute(
                 method: "GET",
@@ -349,8 +351,18 @@
                 method: "GET", matches: { $0.hasPrefix("/api/dynamic-reports/") && $0.hasSuffix("/page") }
             ) { PaiFixtures.data(PaiFixtures.dynamicReportPage) },
             FixtureRoute(
-                method: "PUT", matches: { $0.hasPrefix("/api/dynamic-reports/") && $0.hasSuffix("/answers") }
+                method: "POST",
+                matches: { $0.hasPrefix("/api/dynamic-reports/") && ($0.hasSuffix("/read") || $0.hasSuffix("/unread")) }
             ) { PaiFixtures.data(PaiFixtures.dynamicReportDetail) },
+            FixtureRoute(
+                method: "POST", matches: { $0.hasPrefix("/api/dynamic-reports/") && $0.hasSuffix("/viewed") }
+            ) { PaiFixtures.data(#"{"recorded": true}"#) },
+            FixtureRoute(
+                method: "POST", matches: { $0.hasPrefix("/api/dynamic-reports/") && $0.hasSuffix("/continue") }
+            ) { PaiFixtures.data(PaiFixtures.reportContinuation) },
+            FixtureRoute(
+                method: "PUT", matches: { $0.hasPrefix("/api/dynamic-reports/") && $0.contains("/items/") }
+            ) { PaiFixtures.data(PaiFixtures.reportItemWritten) },
             exact("GET", "/api/alarm") { PaiFixtures.alarmList },
             exact("POST", "/api/alarm") { PaiFixtures.alarmCreated },
             FixtureRoute(method: "POST", matches: { $0 == "/api/alarm/dismiss" }) { Data() },
