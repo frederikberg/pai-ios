@@ -578,8 +578,10 @@ extension View {
     /// A tool call or a thinking bubble keeps the plain `transcriptRowCopy` above: those are
     /// rarely read start to end, and the fixed monospace width `ToolBodyText` already gives them
     /// is the more useful reading shape for that content.
-    func transcriptRowCopyAndExpand(text: String, pullBackAction: (() -> Void)? = nil) -> some View {
-        modifier(TranscriptRowExpandableCopy(text: text, pullBackAction: pullBackAction))
+    func transcriptRowCopyAndExpand(
+        text: String, links: [String] = [], pullBackAction: (() -> Void)? = nil
+    ) -> some View {
+        modifier(TranscriptRowExpandableCopy(text: text, links: links, pullBackAction: pullBackAction))
     }
 }
 
@@ -588,13 +590,14 @@ extension View {
 /// on a long press over the attachment chip beside it.
 private struct OptionalCopyAndExpand: ViewModifier {
     let text: String
+    var links: [String] = []
     var pullBackAction: (() -> Void)? = nil
 
     func body(content: Content) -> some View {
         if text.isEmpty {
             content
         } else {
-            content.transcriptRowCopyAndExpand(text: text, pullBackAction: pullBackAction)
+            content.transcriptRowCopyAndExpand(text: text, links: links, pullBackAction: pullBackAction)
         }
     }
 }
@@ -603,6 +606,7 @@ private struct OptionalCopyAndExpand: ViewModifier {
 /// concrete view to live on, which a plain `View` extension method cannot hold itself.
 private struct TranscriptRowExpandableCopy: ViewModifier {
     let text: String
+    var links: [String] = []
     var pullBackAction: (() -> Void)? = nil
     @State private var isShowingFullScreen = false
 
@@ -613,6 +617,14 @@ private struct TranscriptRowExpandableCopy: ViewModifier {
                     UIPasteboard.general.string = text
                 } label: {
                     Label("Copy", systemImage: "doc.on.doc")
+                }
+                // A link in the message offers its address; one entry per distinct link.
+                ForEach(links, id: \.self) { link in
+                    Button {
+                        UIPasteboard.general.string = link
+                    } label: {
+                        Label("Copy link: \(link)", systemImage: "link")
+                    }
                 }
                 if let pullBackAction {
                     Button {
@@ -1079,7 +1091,8 @@ struct AssistantProseView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(OptionalCopyAndExpand(text: blocks.map(\.plainText).joined(separator: "\n")))
+        .modifier(
+            OptionalCopyAndExpand(text: blocks.map(\.plainText).joined(separator: "\n"), links: blocks.linkDestinations))
     }
 }
 

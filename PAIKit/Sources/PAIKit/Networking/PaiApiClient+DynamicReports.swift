@@ -56,11 +56,18 @@ extension PaiApiClient {
         try await sendDiscardingResponse(path: "/api/dynamic-reports/read-all", method: "POST", contentType: nil)
     }
 
-    /// How long the report was on screen, recorded for the review of how reports are used.
-    public func recordDynamicReportViewed(id: String, seconds: Int) async throws {
-        struct Body: Encodable { let seconds: Int }
+    /// How long the report was on screen, on which client, which version and how far down the page
+    /// (0 to 1), recorded for the review of how reports are used.
+    public func recordDynamicReportViewed(id: String, seconds: Int, version: Int?, progress: Double?) async throws {
+        struct Body: Encodable {
+            let seconds: Int
+            let device = "phone"
+            let version: Int?
+            let progress: Double?
+        }
         try await sendDiscardingResponse(
-            path: "/api/dynamic-reports/\(id)/viewed", method: "POST", body: try Self.jsonBody(Body(seconds: seconds)))
+            path: "/api/dynamic-reports/\(id)/viewed", method: "POST",
+            body: try Self.jsonBody(Body(seconds: seconds, version: version, progress: progress)))
     }
 
     /// `PUT /api/dynamic-reports/{id}/items/{key}` with `{vote}` or `{action, note}`.

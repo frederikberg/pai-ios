@@ -266,9 +266,12 @@ final class ReportsTests: XCTestCase {
         await store.load()
         store.appeared()
         _ = store.receive(json: message("blocks", #""blocks": ["a1", "b2"]"#))
+        _ = store.receive(json: message("position", #""y": 900, "progress": 0.6"#))
+        _ = store.receive(json: message("position", #""y": 100, "progress": 0.3"#))
         now = now.addingTimeInterval(42)
         await store.leave()
         XCTAssertEqual(api.viewed, [42])
+        XCTAssertEqual(api.viewedProgress, [0.6], "the furthest share reached, not the last")
         XCTAssertEqual(api.reads.first?.version, 3)
         XCTAssertEqual(api.reads.first?.blocks ?? [], ["a1", "b2"])
 
@@ -348,6 +351,7 @@ private final class FakeReportsApi: DynamicReportsApiClient, @unchecked Sendable
     var detail: DynamicReport?
     var itemError: Error?
     var viewed: [Int] = []
+    var viewedProgress: [Double?] = []
     var reads: [(version: Int, blocks: [String]?)] = []
 
     func listDynamicReports(_ query: ReportListQuery, before: String?) async throws -> DynamicReportsResponse {
@@ -363,7 +367,10 @@ private final class FakeReportsApi: DynamicReportsApiClient, @unchecked Sendable
     }
     func markDynamicReportUnread(id: String) async throws -> DynamicReport { try XCTUnwrap(detail) }
     func markAllDynamicReportsRead() async throws {}
-    func recordDynamicReportViewed(id: String, seconds: Int) async throws { viewed.append(seconds) }
+    func recordDynamicReportViewed(id: String, seconds: Int, version: Int?, progress: Double?) async throws {
+        viewed.append(seconds)
+        viewedProgress.append(progress)
+    }
     func putReportItem(reportId: String, key: String, change: ReportItemChange) async throws -> ReportItem {
         if let itemError { throw itemError }
         return ReportItem(key: key, kind: .act, title: "x", state: "todo")

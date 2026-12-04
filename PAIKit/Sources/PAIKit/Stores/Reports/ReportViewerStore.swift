@@ -9,7 +9,7 @@ public protocol DynamicReportsApiClient: Sendable {
     func markDynamicReportRead(id: String, version: Int, blocks: [String]?) async throws -> DynamicReport
     func markDynamicReportUnread(id: String) async throws -> DynamicReport
     func markAllDynamicReportsRead() async throws
-    func recordDynamicReportViewed(id: String, seconds: Int) async throws
+    func recordDynamicReportViewed(id: String, seconds: Int, version: Int?, progress: Double?) async throws
     func putReportItem(reportId: String, key: String, change: ReportItemChange) async throws -> ReportItem
     func getOpenReportItems() async throws -> [OpenReportItem]
     func continueDynamicReport(id: String) async throws -> ReportContinuation
@@ -120,6 +120,8 @@ public final class ReportViewerStore {
     private let clock: @MainActor () -> Date
     private var blocks: [String]?
     private var shownSince: Date?
+    /// The furthest share of the page the reader reached since it appeared.
+    private var furthestProgress: Double?
     private var readTimer: Task<Void, Never>?
     private var markedRead = false
 
@@ -201,8 +203,9 @@ public final class ReportViewerStore {
             return ReportProtocol.initMessage(
                 items: itemStates, can: ReportProtocol.Can(todo: true, send: hasComposer), seen: report.seen,
                 position: positions.y[reportID])
-        case .position(let y):
+        case .position(let y, let share):
             positions.y[reportID] = y
+            if let share { furthestProgress = max(furthestProgress ?? 0, share) }
         case .blocks(let fingerprints):
             blocks = fingerprints
         case .pick(let key, let answer):
@@ -291,6 +294,7 @@ public final class ReportViewerStore {
     /// The report is on screen: after ``readAfterSeconds`` it counts as read.
     public func appeared() {
         shownSince = clock()
+        furthestProgress = nil
         readTimer?.cancel()
         readTimer = Task { [weak self, scheduler] in
             try? await scheduler.sleep(seconds: Self.readAfterSeconds)
@@ -307,7 +311,10 @@ public final class ReportViewerStore {
         if let since = shownSince {
             shownSince = nil
             let seconds = Int(clock().timeIntervalSince(since).rounded())
-            if seconds >= 1 { try? await api.recordDynamicReportViewed(id: reportID, seconds: min(seconds, 86_400)) }
+            if seconds >= 1 {
+                try? await api.recordDynamicReportViewed(
+                    id: reportID, seconds: min(seconds, 86_400), version: report?.version, progress: furthestProgress)
+            }
         }
         await markRead()
     }
