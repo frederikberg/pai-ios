@@ -179,11 +179,7 @@ public final class ReportListStore {
     /// Into the archive, or out of it again; either way the row leaves the view it was in.
     public func setArchived(id: String, _ archived: Bool) async {
         do {
-            if archived {
-                _ = try await api.archiveDynamicReport(id: id)
-            } else {
-                _ = try await api.unarchiveDynamicReport(id: id)
-            }
+            _ = try await api.setDynamicReportArchived(id: id, archived: archived)
             remove(id: id)
         } catch {
             errorMessage = (error as? PaiError)?.userMessage ?? "The report could not be moved."

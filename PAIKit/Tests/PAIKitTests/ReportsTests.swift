@@ -9,7 +9,7 @@ final class ReportsTests: XCTestCase {
 
     private func message(_ type: String, _ fields: String = "") -> String {
         """
-        {"protocol": "pai-report", "version": 1, "type": "\(type)"\(fields.isEmpty ? "" : ", " + fields)}
+        {"protocol": "pai-report", "version": 2, "type": "\(type)"\(fields.isEmpty ? "" : ", " + fields)}
         """
     }
 
@@ -69,23 +69,17 @@ final class ReportsTests: XCTestCase {
         }
     }
 
-    /// A page published before the report kit is read-only: it is told there is no session and no
-    /// composer, and whatever it sends changes nothing.
+    /// A page published before the report kit is read-only: the screen says so, and what it posts
+    /// changes nothing on the server.
     func testAPagePublishedBeforeTheKitIsReadOnly() async throws {
         let api = FakeReportsApi()
-        api.detail = report("r1", format: .page, answers: ["d1": .string("B")])
-        let drafts = FakeComposerDrafts()
-        let store = ReportViewerStore(
-            reportID: "r1", api: api, drafts: drafts, decisions: nil, sessionLoads: { _ in true })
+        api.detail = report("r1", format: .page, items: [openItem("q", label: "D9")])
+        let store = ReportViewerStore(reportID: "r1", api: api, drafts: FakeComposerDrafts())
         await store.load()
-
-        let initMessage = try json(store.receive(json: message("ready")))
-        XCTAssertEqual(initMessage["composer"] as? Bool, false)
-        XCTAssertTrue(initMessage["session"] is NSNull)
-        XCTAssertEqual((initMessage["answers"] as? [String: String])?["d1"], "B")
         XCTAssertNotNil(store.notice, "the screen says it is read-only")
-        XCTAssertNil(store.receive(json: message("pick", #""key": "k", "answer": "yes""#)))
-        XCTAssertEqual(drafts.texts, [:])
+        XCTAssertNil(store.receive(json: message("pick", #""key": "q", "answer": "yes""#)))
+        XCTAssertEqual(store.itemStates, [:])
+        XCTAssertEqual(api.picks.count, 0)
     }
 
     // MARK: The sandbox
@@ -113,22 +107,17 @@ final class ReportsTests: XCTestCase {
         }
     }
 
-    func testTheBridgeForwardsOnlyThePagesMessagesOfThisProtocol() async {
-        XCTAssertTrue(ReportSandbox.bridgeScript.contains("messageHandlers.paiReport"))
-        XCTAssertTrue(ReportSandbox.bridgeScript.contains("event.source !== window"))
-        XCTAssertTrue(ReportSandbox.bridgeScript.contains("'pai-report'"))
-        XCTAssertFalse(ReportSandbox.bridgeScript.contains("'init'"), "the host's own messages stay in the page")
+    func testAHostMessageArrivesAsAnEventFromTheWindowItself() async {
         XCTAssertEqual(ReportSandbox.deliveryScript(messageJSON: "{}"), "window.postMessage({}, '*');")
     }
 
-    /// A message the bridge does not forward never reaches the host, so the bar would never learn
-    /// of the page's answers. Every type the protocol documents, and every one the fixture page
-    /// posts, is one the bridge hands over and the parser reads.
+    /// The page posts to the handler itself; every type the protocol documents, and every one the
+    /// fixture page posts, is one the parser reads.
     func testEveryMessageAPagePostsReachesTheHost() async throws {
         let samples = [
             "ready": "", "position": #""y": 0, "progress": 0.5"#, "pick": #""key": "k", "answer": "yes""#,
             "vote": #""key": "k", "value": -1"#, "act": #""key": "k", "action": "todo", "note": null"#,
-            "blocks": #""blocks": ["a1"]"#,
+            "blocks": #""blocks": ["a1"]"#, "nav": #""direction": "prev""#,
         ]
         let posted = try NSRegularExpression(pattern: #"type: '([a-z-]+)'"#)
         let page = PaiFixtures.dynamicReportPage
@@ -136,8 +125,8 @@ final class ReportsTests: XCTestCase {
             Range($0.range(at: 1), in: page).map { String(page[$0]) }
         }
         XCTAssertTrue(fromThePage.contains("pick"), "the fixture page answers through the host")
+        XCTAssertTrue(page.contains("messageHandlers.\(ReportSandbox.messageHandlerName)"))
         for type in Set(samples.keys).union(fromThePage) {
-            XCTAssertTrue(ReportSandbox.bridgeScript.contains("'\(type)'"), "\(type) is not forwarded")
             XCTAssertNotNil(ReportProtocol.parse(json: message(type, samples[type] ?? "")), type)
         }
     }
@@ -193,117 +182,100 @@ final class ReportsTests: XCTestCase {
 
     // MARK: Viewer store
 
-    /// A tap on a decision writes its short line into its session's draft, after what is typed,
-    /// and is answered with the item's state, naming that key; removing the line opens it again.
-    func testAPickWritesTheLineAndIsAnsweredWithTheItemsState() async throws {
+    /// A pick is stored on the item, not written into a draft, and the page hears the item's new
+    /// state naming that key; Add to message then writes the line, and the page sees it there.
+    func testAPickIsStoredOnTheItemAndAddToMessageWritesItsLine() async throws {
         let api = FakeReportsApi()
-        api.detail = report(
-            "r1", items: [decisionItem("q", number: 9), actItem("warm", title: "Warm the build cache now")])
+        api.detail = report("r1", items: [openItem("q", label: "D9"), openItem("warm", label: "S4", kind: .act)])
         let drafts = FakeComposerDrafts()
         drafts.texts["s1"] = "Looks good."
-        let store = ReportViewerStore(
-            reportID: "r1", api: api, drafts: drafts, decisions: nil, sessionLoads: { _ in true })
-        await store.load()
-
-        let opening = try json(store.receive(json: message("ready")))
-        XCTAssertEqual((opening["can"] as? [String: Bool])?["send"], true)
-
-        let reply = try json(store.receive(json: message("pick", #""key": "q", "answer": "yes""#)))
-        XCTAssertEqual(reply["type"] as? String, "items")
-        let state = try XCTUnwrap((reply["items"] as? [String: [String: Any]])?["q"])
-        XCTAssertEqual(state["state"] as? String, "drafted")
-        XCTAssertEqual(state["pick"] as? String, "yes")
-        XCTAssertEqual(state["label"] as? String, "D9")
-        _ = store.receive(json: message("pick", #""key": "warm", "answer": "do it""#))
-        XCTAssertEqual(drafts.texts["s1"], "Looks good.\nD9: yes\nDo (Warm the build cache…): do it\n")
-
-        drafts.texts["s1"] = "Looks good."
-        XCTAssertEqual(store.itemStates["q"]?.state, "open")
-        XCTAssertEqual(store.itemStates["warm"]?.state, "open")
-    }
-
-    /// Without a session to write to, or for a decision no longer open, the page hears why.
-    func testAPickThatCannotBeCarriedOutIsAnsweredWithFailed() async throws {
-        let api = FakeReportsApi()
-        api.detail = report("r1", items: [decisionItem("q", number: 9, state: .answered)])
-        let drafts = FakeComposerDrafts()
-        let store = ReportViewerStore(
-            reportID: "r1", api: api, drafts: drafts, decisions: nil, sessionLoads: { _ in true })
-        await store.load()
-        let reply = try json(store.receive(json: message("pick", #""key": "q", "answer": "yes""#)))
-        XCTAssertEqual(reply["type"] as? String, "failed")
-        XCTAssertEqual(reply["key"] as? String, "q")
-        XCTAssertEqual(drafts.texts, [:])
-    }
-
-    /// Todo on an item whose line is in the message takes the line out, and a refused write tells
-    /// the page instead of leaving the tap unanswered.
-    func testTodoTakesTheLineOutAndARefusalIsDeliveredAsFailed() async throws {
-        let api = FakeReportsApi()
-        api.detail = report("r1", items: [actItem("warm", title: "Warm the cache")])
-        api.itemError = PaiError.transport("offline")
-        let drafts = FakeComposerDrafts()
-        drafts.texts["s1"] = "Hi\nDo (Warm the cache): do it"
-        let store = ReportViewerStore(
-            reportID: "r1", api: api, drafts: drafts, decisions: nil, sessionLoads: { _ in true })
+        let store = ReportViewerStore(reportID: "r1", api: api, drafts: drafts)
         await store.load()
         var delivered: [String] = []
         store.deliver = { delivered.append($0) }
 
-        _ = store.receive(json: message("act", #""key": "warm", "action": "todo", "note": null"#))
-        XCTAssertEqual(drafts.texts["s1"], "Hi")
+        let opening = try json(store.receive(json: message("ready")))
+        XCTAssertEqual(opening["type"] as? String, "init")
+        XCTAssertNil(store.receive(json: message("pick", #""key": "q", "answer": "yes""#)))
         await waitUntil { !delivered.isEmpty }
+        XCTAssertEqual(api.picks.first?.pick, "yes")
+        XCTAssertEqual(drafts.texts["s1"], "Looks good.", "a pick never touches the draft")
+        let state = try XCTUnwrap((try json(delivered.last)["items"] as? [String: [String: Any]])?["q"])
+        XCTAssertEqual(state["pick"] as? String, "yes")
+        XCTAssertEqual(state["in_message"] as? Bool, false)
+        XCTAssertEqual(store.addToMessage, .add(1))
+
+        store.addPicksToMessage()
+        XCTAssertEqual(drafts.texts["s1"], "Looks good.\nD9: yes\n")
+        XCTAssertEqual(store.itemStates["q"]?.inMessage, true)
+        XCTAssertEqual(store.addToMessage, .done)
+        drafts.texts["s1"] = "Looks good."
+        XCTAssertEqual(store.itemStates["q"]?.inMessage, false, "deleting the line takes it out of the message")
+    }
+
+    /// Todo with words in the Other field stores them as the pick first, so the todo carries them;
+    /// a refused write tells the page instead of leaving the tap unanswered.
+    func testTodoCarriesTheOtherTextAndARefusalIsDeliveredAsFailed() async throws {
+        let api = FakeReportsApi()
+        api.detail = report("r1", items: [openItem("warm", label: "S4", kind: .act)])
+        let store = ReportViewerStore(reportID: "r1", api: api, drafts: FakeComposerDrafts())
+        await store.load()
+        var delivered: [String] = []
+        store.deliver = { delivered.append($0) }
+
+        _ = store.receive(json: message("act", #""key": "warm", "action": "todo", "note": "only on Friday""#))
+        await waitUntil { !delivered.isEmpty }
+        XCTAssertEqual(api.picks.map(\.pick), ["only on Friday"])
+        XCTAssertEqual(api.actions, ["todo"])
+
+        api.itemError = PaiError.transport("offline")
+        _ = store.receive(json: message("act", #""key": "warm", "action": "dismiss", "note": null"#))
+        await waitUntil { delivered.count == 2 }
         XCTAssertEqual(try json(delivered.last)["type"] as? String, "failed")
     }
 
-    /// Leaving records the time on screen and marks the report read at its version with the
-    /// page's fingerprints; a report the reader marked unread stays unread when he leaves.
-    func testLeavingMarksReadUnlessTheReaderMarkedItUnread() async throws {
+    /// Opening marks the report read at once; leaving records the time on screen with the furthest
+    /// share reached; a report the reader marked unread stays unread when he leaves.
+    func testOpeningMarksReadAndLeavingRecordsTheTimeUnlessMarkedUnread() async throws {
         let api = FakeReportsApi()
         api.detail = report("r1", version: 3)
         var now = Date(timeIntervalSince1970: 0)
-        let store = ReportViewerStore(
-            reportID: "r1", api: api, drafts: FakeComposerDrafts(), decisions: nil, scheduler: NeverScheduler(),
-            clock: { now })
+        let store = ReportViewerStore(reportID: "r1", api: api, drafts: FakeComposerDrafts(), clock: { now })
         await store.load()
         store.appeared()
-        _ = store.receive(json: message("blocks", #""blocks": ["a1", "b2"]"#))
+        await waitUntil { api.reads.count == 1 }
+        XCTAssertEqual(api.reads.first?.version, 3)
         _ = store.receive(json: message("position", #""y": 900, "progress": 0.6"#))
         _ = store.receive(json: message("position", #""y": 100, "progress": 0.3"#))
         now = now.addingTimeInterval(42)
         await store.leave()
         XCTAssertEqual(api.viewed, [42])
         XCTAssertEqual(api.viewedProgress, [0.6], "the furthest share reached, not the last")
-        XCTAssertEqual(api.reads.first?.version, 3)
-        XCTAssertEqual(api.reads.first?.blocks ?? [], ["a1", "b2"])
+        XCTAssertEqual(api.reads.count, 1, "read once")
 
-        let again = ReportViewerStore(
-            reportID: "r1", api: api, drafts: FakeComposerDrafts(), decisions: nil, scheduler: NeverScheduler())
+        let again = ReportViewerStore(reportID: "r1", api: api, drafts: FakeComposerDrafts())
         await again.load()
-        again.appeared()
         _ = await again.markUnread()
+        again.appeared()
         await again.leave()
-        XCTAssertEqual(api.reads.count, 1, "marked unread, not read again on leaving")
+        XCTAssertEqual(api.reads.count, 1, "marked unread, not read again")
     }
 
     // MARK: List store
 
-    func testUnreadComeFirstAndTheFiltersAreKeptOnTheDevice() async throws {
+    func testTheListIsNewestFirstAndItsViewAndTypesAreKeptOnTheDevice() async throws {
         let api = FakeReportsApi()
-        api.list = [
-            report("old-unread", created: "1", unread: true), report("new", created: "2"),
-            report("u2", created: "3", unread: true),
-        ]
+        api.list = [report("a", unread: false), report("b", unread: true), report("c", unread: false)]
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "reports-test-\(UUID().uuidString)"))
         let store = ReportListStore(api: api, storage: defaults)
-        await store.setQuery(ReportListQuery(text: "disk", kind: .pai, family: "security", unreadOnly: true))
-        XCTAssertEqual(store.shown.map(\.id), ["old-unread", "u2", "new"])
+        await store.setQuery(ReportListQuery(text: "disk", view: .archive, types: ["pai", "security"]))
+        XCTAssertEqual(store.shown.map(\.id), ["a", "b", "c"], "the server's order: what the reader pages through")
         XCTAssertEqual(
             Set(api.queries.last?.queryItems.map { "\($0.name)=\($0.value ?? "")" } ?? []),
-            ["q=disk", "kind=pai", "family=security", "unread=true"])
+            ["q=disk", "view=archive", "types=pai,security"])
 
         let restored = ReportListStore(api: api, storage: defaults)
-        XCTAssertEqual(restored.query, ReportListQuery(kind: .pai, family: "security", unreadOnly: true))
+        XCTAssertEqual(restored.query, ReportListQuery(view: .archive, types: ["pai", "security"]))
     }
 
     // MARK: Helpers
@@ -315,19 +287,13 @@ final class ReportsTests: XCTestCase {
         DynamicReport(
             id: id, title: "T \(id)", sessionId: "s1", sessionTitle: "Session", url: "https://x/apps/reports/\(id)",
             createdAt: created, updatedAt: created, format: format, version: version, unread: unread, items: items,
-            answers: answers)
+            answers: answers, owner: OpenItemOwner(kind: .session, sessionId: "s1", sessionTitle: "Session"))
     }
 
-    private func decisionItem(_ key: String, number: Int, state: DecisionState = .open) -> ReportItem {
+    private func openItem(_ key: String, label: String, kind: OpenItemKind = .decision) -> ReportItem {
         ReportItem(
-            key: key, kind: .decision, title: "Q",
-            decision: Decision(
-                id: "d\(number)", sessionId: "s1", number: number, title: "Q", recommendation: "yes", state: state,
-                answer: state == .answered ? "no" : nil))
-    }
-
-    private func actItem(_ key: String, title: String) -> ReportItem {
-        ReportItem(key: key, kind: .act, title: title)
+            key: key, kind: kind == .act ? .act : .decision, title: "Q",
+            item: OpenItem(id: "i-\(key)", kind: kind, label: label, title: "Q", reportKey: key))
     }
 
     private func waitUntil(_ condition: @MainActor () -> Bool) async {
@@ -336,18 +302,14 @@ final class ReportsTests: XCTestCase {
     }
 }
 
-private struct NeverScheduler: DraftScheduler {
-    func sleep(seconds: TimeInterval) async throws { try await Task.sleep(nanoseconds: 3_600_000_000_000) }
-}
-
 @MainActor
-private final class FakeComposerDrafts: ComposerDrafts {
+final class FakeComposerDrafts: ComposerDrafts {
     var texts: [String: String] = [:]
     func draftText(for key: String) -> String { texts[key] ?? "" }
     func setDraftText(key: String, text: String) { texts[key] = text }
 }
 
-private final class FakeReportsApi: DynamicReportsApiClient, @unchecked Sendable {
+final class FakeReportsApi: DynamicReportsApiClient, @unchecked Sendable {
     var list: [DynamicReport] = []
     var queries: [ReportListQuery] = []
     var detail: DynamicReport?
@@ -381,6 +343,24 @@ private final class FakeReportsApi: DynamicReportsApiClient, @unchecked Sendable
     func continueDynamicReport(id: String) async throws -> ReportContinuation {
         ReportContinuation(workingDir: nil, text: "")
     }
+    func setDynamicReportArchived(id: String, archived: Bool) async throws -> DynamicReport {
+        try XCTUnwrap(detail).replacing(archived: archived)
+    }
+    var picks: [(id: String, pick: String?)] = []
+    var actions: [String] = []
+    func pickOpenItem(id: String, pick: String?) async throws -> OpenItem {
+        if let itemError { throw itemError }
+        picks.append((id, pick))
+        return OpenItem(id: id, label: "D9", title: "Q", pick: pick)
+    }
+    private func act(_ action: String, _ id: String, state: OpenItemState) throws -> OpenItem {
+        if let itemError { throw itemError }
+        actions.append(action)
+        return OpenItem(id: id, label: "S4", title: "Q", state: state)
+    }
+    func todoOpenItem(id: String) async throws -> OpenItem { try act("todo", id, state: .todo) }
+    func dismissOpenItem(id: String) async throws -> OpenItem { try act("dismiss", id, state: .dismissed) }
+    func reopenOpenItem(id: String) async throws -> OpenItem { try act("reopen", id, state: .open) }
 }
 
 /// A weekly review filed into the Reports app has no note: the Me overview still decodes, and the
