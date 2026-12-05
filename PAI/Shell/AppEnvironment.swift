@@ -149,14 +149,14 @@ final class AppEnvironment {
         /// App-wide rather than per-screen so `RootView`, which has no `TranscriptCollectionView`
         /// of its own, can still reach whichever one is alive.
         let transcriptJumps: TranscriptJumpRequests
-        /// The open decisions of every session — app-wide because the pin above any transcript,
-        /// Open items and the cards in a report page read the same list.
-        let decisions: DecisionsStore
         /// The Reports list, its filters and facets — app-wide for the unread count on its tile.
         let reports: ReportListStore
         /// Every open item, decisions and suggestions, with the picks stored on the server —
         /// app-wide for the Reports tile's count, the session pins and the Open items tab.
         let openItems: OpenItemsStore
+        /// Every item, in any state, of each session a transcript shows, with the live state of
+        /// ``openItems`` laid over it: what the cards inside replies draw.
+        let sessionItems: SessionItemsStore
         /// Grants running after their sheet closed; app-wide because a request outlives the sheet
         /// and the session screen that started it.
         let secretGrants: SecretGrantRunStore
@@ -544,17 +544,7 @@ final class AppEnvironment {
                 sessionId: sessionId, passphrase: passphrase, ttlSeconds: ttlSeconds, scope: scope)
         }
         secretGrants.openSession = { [weak self] id in _ = self?.router.openSession(id: id, messageID: nil) }
-        let decisions = DecisionsStore(api: client, capabilities: { [weak me] in me?.capabilities ?? .unknown })
-        outbox.onCreatedFromSession = { [weak decisions, weak toasts] source, created in
-            Task { @MainActor in
-                guard let summary = await decisions?.takeOpenDecisions(from: source, into: created),
-                    summary.refused > 0
-                else { return }
-                toasts?.show(
-                    "\(summary.refused) decision\(summary.refused == 1 ? "" : "s") could not be moved to the new session.",
-                    kind: .error)
-            }
-        }
+        let openItems = OpenItemsStore(api: client, capabilities: { [weak me] in me?.capabilities ?? .unknown })
         connection = Connection(
             requestFactory: factory,
             apiClient: client,
@@ -587,9 +577,10 @@ final class AppEnvironment {
             wakeWordSamples: wakeWordSamples,
             notifications: NotificationCenterStore(api: client, storage: Self.persistentFilterStorage(defaults)),
             transcriptJumps: TranscriptJumpRequests(),
-            decisions: decisions,
             reports: ReportListStore(api: client, storage: Self.persistentFilterStorage(defaults)),
-            openItems: OpenItemsStore(api: client, capabilities: { [weak me] in me?.capabilities ?? .unknown }),
+            openItems: openItems,
+            sessionItems: SessionItemsStore(
+                api: client, openItems: openItems, capabilities: { [weak me] in me?.capabilities ?? .unknown }),
             secretGrants: secretGrants,
             location: LocationReportStore(
                 api: client, settings: settingsStore.registry, cache: defaults,
@@ -644,7 +635,6 @@ final class AppEnvironment {
             LocationReporter.shared.foregroundFix()
         }
         await connection.machines.refresh()
-        await connection.decisions.refresh()
         await connection.staging.loadPersisted()
         await connection.notifications.refreshSummary()
         // Synchronous and disk-only — no reason to make a take the user is trying to find wait on

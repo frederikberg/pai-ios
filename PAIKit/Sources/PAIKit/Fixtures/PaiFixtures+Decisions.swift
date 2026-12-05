@@ -2,103 +2,45 @@ import Foundation
 
 extension PaiFixtures {
 
-    /// `GET /api/decisions` — one session with two open decisions, a blocking one with context and
-    /// a plain yes/no, so the pin and the Decisions app draw every part of a line.
-    public static let openDecisions: String = #"""
+    /// `GET /api/open-items?owner=<session>&state=all` — the fixture session's items in every
+    /// state: D1 answered, and the open D3 and S4 of ``openItems`` (the same ids, so a pick in the
+    /// pin shows in the reply). The transcript draws a closed line where a reply embeds D1 and the
+    /// open item card where one embeds D3 or S4.
+    public static let sessionOpenItems = #"""
         {
-          "decisions": [
-            {
-              "id": "7c1f0c3e-52b1-4b3a-9a60-0c2b6f1d8a01",
-              "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
-              "session_title": "Fixture session",
-              "number": 3,
-              "title": "Merge the release branch and tag it",
-              "context": "The branch is green.\n\n- **Yes** tags `v1.4.0` and uploads the build.\n- **No** leaves it open.",
-              "recommendation": "yes",
-              "options": ["yes", "no"],
-              "blocks": true,
-              "state": "open",
-              "answer": null,
-              "created_at": "2026-09-01T08:15:00.506812+00:00",
-              "updated_at": "2026-09-01T08:15:00.506812+00:00",
-              "resolved_at": null
-            },
-            {
-              "id": "2d9b64aa-7f3c-4f0e-b0d4-5a8e2c7710b2",
-              "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
-              "session_title": "Fixture session",
-              "number": 2,
-              "title": "Use the shared cache for the nightly job",
-              "context": "",
-              "recommendation": "shared",
-              "options": ["shared", "per-run"],
-              "blocks": false,
-              "state": "open",
-              "answer": null,
-              "created_at": "2026-09-01T07:40:00.117403+00:00",
-              "updated_at": "2026-09-01T07:40:00.117403+00:00",
-              "resolved_at": null
-            }
-          ]
-        }
-        """#
-
-    /// `GET /api/session/{id}/decisions?state=all` — the fixture session's decisions in every
-    /// state: the two open ones of ``openDecisions`` and one answered, so the transcript draws an
-    /// open card where a reply embeds D3 and a resolved line where one embeds D1.
-    public static let sessionDecisions: String = #"""
-        {
-          "decisions": [
-            {
-              "id": "5b0e3a91-0d3c-4f7a-9c1e-8a2f4b6d1c03",
-              "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
-              "session_title": null,
-              "number": 1,
-              "title": "Keep the fixture corpus in the package",
-              "context": "",
-              "recommendation": "yes",
-              "options": ["yes", "no"],
-              "blocks": false,
-              "state": "answered",
-              "answer": "yes",
-              "created_at": "2026-08-29T07:10:00.204511+00:00",
-              "updated_at": "2026-08-29T07:40:12.881023+00:00",
-              "resolved_at": "2026-08-29T07:40:12.881023+00:00"
-            },
-            {
-              "id": "2d9b64aa-7f3c-4f0e-b0d4-5a8e2c7710b2",
-              "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
-              "session_title": null,
-              "number": 2,
-              "title": "Use the shared cache for the nightly job",
-              "context": "",
-              "recommendation": "shared",
-              "options": ["shared", "per-run"],
-              "blocks": false,
-              "state": "open",
-              "answer": null,
-              "created_at": "2026-09-01T07:40:00.117403+00:00",
-              "updated_at": "2026-09-01T07:40:00.117403+00:00",
-              "resolved_at": null
-            },
-            {
-              "id": "7c1f0c3e-52b1-4b3a-9a60-0c2b6f1d8a01",
-              "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
-              "session_title": null,
-              "number": 3,
-              "title": "Merge the release branch and tag it",
-              "context": "The branch is green.\n\n- **Yes** tags `v1.4.0` and uploads the build.\n- **No** leaves it open.",
-              "recommendation": "yes",
-              "options": ["yes", "no"],
-              "blocks": true,
-              "state": "open",
-              "answer": null,
-              "created_at": "2026-09-01T08:15:00.506812+00:00",
-              "updated_at": "2026-09-01T08:15:00.506812+00:00",
-              "resolved_at": null
-            }
+          "items": [
+            {"id": "5b0e3a91-0d3c-4f7a-9c1e-8a2f4b6d1c03", "kind": "decision", "label": "D1", "number": 1,
+             "title": "Keep the fixture corpus in the package", "context": "",
+             "recommendation": "yes", "options": ["yes", "no"], "blocks": false, "state": "answered",
+             "answer": "yes", "pick": null, "picked_at": null, "todo_id": null,
+             "owner": {"kind": "session", "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
+                       "session_title": "Launch planning", "session_state": "ready", "task_name": null,
+                       "last_activity_at": "2026-11-26T18:45:00+00:00"},
+             "report": null, "report_key": null, "moved_to": null, "message_id": null, "message_position": null,
+             "created_at": "2026-08-29T07:10:00+00:00", "updated_at": "2026-08-29T07:40:12+00:00",
+             "resolved_at": "2026-08-29T07:40:12+00:00"},
+            {"id": "7c1f0c3e-52b1-4b3a-9a60-0c2b6f1d8a01", "kind": "decision", "label": "D3", "number": 3,
+             "title": "Merge the release branch and tag it", "context": "Tagging ships it.",
+             "recommendation": "yes", "options": ["yes", "no"], "blocks": true, "state": "open",
+             "answer": null, "pick": null, "picked_at": null, "todo_id": null,
+             "owner": {"kind": "session", "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
+                       "session_title": "Launch planning", "session_state": "ready", "task_name": null,
+                       "last_activity_at": "2026-11-26T18:45:00+00:00"},
+             "report": null, "report_key": null, "moved_to": null, "message_id": null, "message_position": null,
+             "created_at": "2026-11-26T18:30:00+00:00", "updated_at": "2026-11-26T18:45:00+00:00",
+             "resolved_at": null},
+            {"id": "7c1f0c3e-52b1-4b3a-9a60-0c2b6f1d8a02", "kind": "act", "label": "S4", "number": 4,
+             "title": "Warm the build cache before the rollout", "context": "A cold cache doubles the first build.",
+             "recommendation": "Do it", "options": ["Do it"], "blocks": false, "state": "open",
+             "answer": null, "pick": null, "picked_at": null, "todo_id": null,
+             "owner": {"kind": "session", "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
+                       "session_title": "Launch planning", "session_state": "ready", "task_name": null,
+                       "last_activity_at": "2026-11-26T18:45:00+00:00"},
+             "report": null, "report_key": null, "moved_to": null, "message_id": null, "message_position": null,
+             "created_at": "2026-11-26T18:30:00+00:00", "updated_at": "2026-11-26T18:45:00+00:00",
+             "resolved_at": null}
           ],
-          "reminder": "Open decisions: D2, D3."
+          "counts": {"decisions": 1, "acts": 1}
         }
         """#
 }

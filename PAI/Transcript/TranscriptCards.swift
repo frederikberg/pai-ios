@@ -95,8 +95,9 @@ struct TranscriptRowContent: View {
     /// message with no text range to paint via `highlights`/`currentHit`, and a landing on a text
     /// hit wants its row visibly marked too, not only the highlighted span inside it.
     var isRinged = false
-    /// What a decision card inside one of this row's replies may do; `nil` draws them inert.
-    var decisionActions: InlineDecisionActions? = nil
+    /// What an open item inside one of this row's replies may ask of the transcript; `nil` leaves
+    /// its closed lines shut.
+    var itemActions: InlineItemActions? = nil
 
     var body: some View {
         // No spacing between cards: the gap is a property of each register's own padding, not of
@@ -128,7 +129,7 @@ struct TranscriptRowContent: View {
                         onPullBackIntoComposer: onPullBackIntoComposer,
                         onFork: onFork,
                         highlightsByBlockIndex: highlightsByBlockIndex(forCardIndex: cardIndex),
-                        decisionActions: decisionActions
+                        itemActions: itemActions
                     )
                 }
             }
@@ -213,7 +214,7 @@ struct TranscriptCardKindView: View {
     var onPullBackIntoComposer: () -> Void = {}
     var onFork: (() -> Void)? = nil
     var highlightsByBlockIndex: [Int: [TranscriptHighlightSpan]] = [:]
-    var decisionActions: InlineDecisionActions? = nil
+    var itemActions: InlineItemActions? = nil
 
     var body: some View {
         switch card.plan.kind {
@@ -289,7 +290,7 @@ struct TranscriptCardKindView: View {
                 AssistantProseView(
                     blocks: card.plan.blocks, sessionID: sessionID, apiClient: apiClient,
                     messageID: messageID, replyText: text, highlights: highlightsByBlockIndex,
-                    items: card.items, decisions: card.decisions, decisionActions: decisionActions,
+                    items: card.items, openItems: card.openItems, itemActions: itemActions,
                     forkAction: onFork)
             }
 
@@ -1084,10 +1085,10 @@ struct AssistantProseView: View {
     let messageID: Int
     let replyText: String
     var highlights: [Int: [TranscriptHighlightSpan]] = [:]
-    /// What is drawn among `blocks` (`MeasuredCard.items`): decisions and `pai-file:` files.
+    /// What is drawn among `blocks` (`MeasuredCard.items`): open items and `pai-file:` files.
     var items: [MeasuredItem] = []
-    var decisions: [MeasuredDecision] = []
-    var decisionActions: InlineDecisionActions? = nil
+    var openItems: [MeasuredOpenItem] = []
+    var itemActions: InlineItemActions? = nil
     var forkAction: (() -> Void)? = nil
 
     var body: some View {
@@ -1096,15 +1097,15 @@ struct AssistantProseView: View {
         // leaves. Anything added here narrows what the text wraps at without narrowing what was
         // measured, which is a row drawn taller than the cell it was given.
         //
-        // The content (text, decision cards, files) is one stack and the Listen chip the only
+        // The content (text, open item cards, files) is one stack and the Listen chip the only
         // child under it, the spacing constant `TranscriptRowLayout` reserves between them.
         VStack(alignment: .leading, spacing: TranscriptRowMetrics.attachmentChipSpacing) {
             if items.isEmpty {
                 MarkdownContentView(blocks: blocks, highlights: highlights)
             } else {
                 ProseWithSlotsView(
-                    blocks: blocks, items: items, decisions: decisions, highlights: highlights,
-                    sessionID: sessionID, apiClient: apiClient, actions: decisionActions)
+                    blocks: blocks, items: items, openItems: openItems, highlights: highlights,
+                    sessionID: sessionID, apiClient: apiClient, actions: itemActions)
             }
             // Its height is `TranscriptRowMetrics.listenChipHeight`, in the row's measured height
             // exactly when the reply has something to read aloud (`PlaybackModel.hasSpeech`).
@@ -1121,19 +1122,19 @@ struct AssistantProseView: View {
     }
 }
 
-/// A reply's blocks with its decision cards and `pai-file:` files drawn between and after them, in
+/// A reply's blocks with its open items and `pai-file:` files drawn between and after them, in
 /// the one stack `TranscriptRowLayout` measured, in the order it recorded (`items`), with the
-/// markdown view's own block spacing between every two items. A decision that draws nothing is not
+/// markdown view's own block spacing between every two items. An item that draws nothing is not
 /// among the items, so it adds no gap either. A block is drawn as a markdown view of its own, which
 /// lays it out exactly as it would inside the reply's single one.
 struct ProseWithSlotsView: View {
     let blocks: [MarkdownBlock]
     let items: [MeasuredItem]
-    let decisions: [MeasuredDecision]
+    let openItems: [MeasuredOpenItem]
     let highlights: [Int: [TranscriptHighlightSpan]]
     let sessionID: String
     let apiClient: PaiApiClient
-    let actions: InlineDecisionActions?
+    let actions: InlineItemActions?
 
     var body: some View {
         VStack(alignment: .leading, spacing: TranscriptContentMetrics.blockSpacing) {
@@ -1141,8 +1142,8 @@ struct ProseWithSlotsView: View {
                 switch item {
                 case .block(let index):
                     MarkdownContentView(blocks: [blocks[index]], highlights: highlights[index].map { [0: $0] } ?? [:])
-                case .decision(let index):
-                    InlineDecisionCardView(decision: decisions[index], actions: actions)
+                case .openItem(let index):
+                    InlineItemView(openItem: openItems[index], actions: actions)
                 case .file(let path):
                     // An agent-offered file, never the reader's own: an image as a thumbnail, any
                     // other file a chip that confirms before anything is fetched. The split is

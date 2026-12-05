@@ -10,30 +10,6 @@ import Foundation
 /// so it cannot disagree with what Send will carry: deleting the line in the composer takes the
 /// item out of the message again.
 public enum AnswerLines {
-    // MARK: Decisions
-
-    public static func decisionLine(number: Int, answer: String) -> String {
-        "D\(number): \(oneLine(answer))"
-    }
-
-    /// Each decision number a line of the draft answers, with the answer as typed after the colon.
-    /// The first line for a number counts; a line with nothing after its colon answers nothing.
-    public static func decisionAnswers(in draft: String) -> [Int: String] {
-        var found: [Int: String] = [:]
-        for line in draft.components(separatedBy: "\n") {
-            guard let (number, answer) = parseDecision(line), found[number] == nil, !answer.isEmpty else { continue }
-            found[number] = answer
-        }
-        return found
-    }
-
-    /// The draft with decision `number`'s line set to `answer` where it stands, appended at the
-    /// end when there is none, or removed when `answer` is `nil` or blank.
-    public static func settingDecision(_ number: Int, answer: String?, in draft: String) -> String {
-        let line = answer.flatMap { oneLine($0).isEmpty ? nil : decisionLine(number: number, answer: $0) }
-        return setting(line, in: draft) { parseDecision($0)?.number == number }
-    }
-
     // MARK: Open items (decisions and suggestions)
 
     /// Each item label (`D7`, `S5`) a line of the draft answers, with the answer as typed after
@@ -64,19 +40,8 @@ public enum AnswerLines {
 
     // MARK: Reading and writing lines
 
-    private static let decisionPattern = try! NSRegularExpression(
-        pattern: #"^\s*D([0-9]+)(?:\s*\(.*?\))?:[ \t]*(.*)$"#)
     private static let itemPattern = try! NSRegularExpression(
         pattern: #"^\s*([DS][0-9]+)(?:\s*\(.*?\))?:[ \t]*(.*)$"#)
-
-    static func parseDecision(_ line: String) -> (number: Int, answer: String)? {
-        let range = NSRange(line.startIndex..., in: line)
-        guard let match = decisionPattern.firstMatch(in: line, range: range),
-            let numberRange = Range(match.range(at: 1), in: line), let number = Int(line[numberRange]),
-            let answerRange = Range(match.range(at: 2), in: line)
-        else { return nil }
-        return (number, line[answerRange].trimmingCharacters(in: .whitespaces))
-    }
 
     static func parseItem(_ line: String) -> (label: String, answer: String)? {
         let range = NSRange(line.startIndex..., in: line)

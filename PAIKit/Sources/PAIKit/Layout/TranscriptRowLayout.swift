@@ -146,9 +146,9 @@ public struct MeasuredCard: Sendable, Equatable {
     public let isTruncated: Bool
     /// Each block's top, relative to the start of this card's content.
     public let blockOffsets: [Double]
-    /// One per ``TranscriptCardPlan/decisionSlots`` entry, in the same order: what the slot draws
+    /// One per ``TranscriptCardPlan/openItemSlots`` entry, in the same order: what the slot draws
     /// and how tall each part of it is.
-    public let decisions: [MeasuredDecision]
+    public let openItems: [MeasuredOpenItem]
     /// What the content draws, top to bottom, when the card has slots — the order
     /// ``TranscriptRowLayout`` stacked it in, so the view cannot stack it differently. Empty for a
     /// card without slots, which draws its blocks as one markdown view.
@@ -156,7 +156,7 @@ public struct MeasuredCard: Sendable, Equatable {
 
     public init(
         plan: TranscriptCardPlan, offset: Double, height: Double, contentHeight: Double, isTruncated: Bool,
-        blockOffsets: [Double], headerHeight: Double = 0, decisions: [MeasuredDecision] = [],
+        blockOffsets: [Double], headerHeight: Double = 0, openItems: [MeasuredOpenItem] = [],
         items: [MeasuredItem] = []
     ) {
         self.plan = plan
@@ -166,7 +166,7 @@ public struct MeasuredCard: Sendable, Equatable {
         self.isTruncated = isTruncated
         self.blockOffsets = blockOffsets
         self.headerHeight = headerHeight
-        self.decisions = decisions
+        self.openItems = openItems
         self.items = items
     }
 }
@@ -175,22 +175,22 @@ public struct MeasuredCard: Sendable, Equatable {
 public enum MeasuredItem: Hashable, Sendable {
     /// The card's block at this index.
     case block(Int)
-    /// The entry of ``MeasuredCard/decisions`` at this index, which takes room.
-    case decision(Int)
+    /// The entry of ``MeasuredCard/openItems`` at this index, which takes room.
+    case openItem(Int)
     /// The file a `pai-file:` line named, drawn at ``TranscriptRowMetrics/fileMarkerHeight(_:)``.
     case file(String)
 }
 
-/// One decision a prose card draws among its blocks, measured.
-public struct MeasuredDecision: Sendable, Equatable {
-    public let slot: DecisionSlot
-    public let display: InlineDecisionDisplay
-    public let measured: InlineDecisionLayout.Measured
+/// One open item a prose card draws among its blocks, measured.
+public struct MeasuredOpenItem: Sendable, Equatable {
+    public let slot: OpenItemSlot
+    public let display: InlineItemDisplay
+    public let measured: InlineItemLayout.Measured
     /// Its top, relative to the start of the card's content.
     public let offset: Double
 
     public init(
-        slot: DecisionSlot, display: InlineDecisionDisplay, measured: InlineDecisionLayout.Measured, offset: Double
+        slot: OpenItemSlot, display: InlineItemDisplay, measured: InlineItemLayout.Measured, offset: Double
     ) {
         self.slot = slot
         self.display = display
@@ -223,7 +223,7 @@ public enum TranscriptRowLayout {
         cache: BlockHeightCache,
         metrics: MessageLayoutMetrics,
         hasTimeSeparator: Bool = false,
-        decisionDisplays: [Int: InlineDecisionDisplay] = [:]
+        itemDisplays: [OpenItemPlace: InlineItemDisplay] = [:]
     ) -> [MeasuredCard] {
         let cards = TranscriptRowPlan.cards(for: message, isRevealed: isRevealed)
         var measured: [MeasuredCard] = []
@@ -234,7 +234,7 @@ public enum TranscriptRowLayout {
             let cardWidth = contentWidth(for: card.register, cellWidth: width)
             let content = composeContent(
                 of: card, width: cardWidth, environment: environment, metrics: metrics, measurer: measurer,
-                cache: cache, displays: decisionDisplays)
+                cache: cache, displays: itemDisplays)
 
             // Measured on its own, at the body's width, through the same wrapping block kind the
             // view draws it as — so a path too long for one line costs exactly the lines it takes.
@@ -263,23 +263,23 @@ public enum TranscriptRowLayout {
                 MeasuredCard(
                     plan: card, offset: cursor, height: height, contentHeight: clamped,
                     isTruncated: isTruncated, blockOffsets: content.blockOffsets,
-                    headerHeight: headerHeight, decisions: content.decisions, items: content.items))
+                    headerHeight: headerHeight, openItems: content.openItems, items: content.items))
             cursor += height
         }
         return measured
     }
 
-    /// A card's content: its blocks, and the decisions and files placed among them, stacked with
-    /// the one block spacing between every two drawn items, as the drawing view's stack does. A
-    /// decision draws what `displays` names for its number, its marker text when it names none
-    /// (``InlineDecisionContext/display(for:)`` resolves them), and one that draws nothing
-    /// (``InlineDecisionDisplay/loading``) takes neither room nor a gap. A file takes the height
-    /// of ``TranscriptRowMetrics/fileMarkerHeight(_:)`` in every state.
+    /// A card's content: its blocks, and the open items and files placed among them, stacked with
+    /// the one block spacing between every two drawn items, as the drawing view's stack does. An
+    /// item draws what `displays` names for its place (``InlineItemContext`` resolves them), its
+    /// marker text when it names none, and one that draws nothing (``InlineItemDisplay/loading``)
+    /// takes neither room nor a gap. A file takes the height of
+    /// ``TranscriptRowMetrics/fileMarkerHeight(_:)`` in every state.
     private static func composeContent(
         of card: TranscriptCardPlan, width: Double, environment: MeasurementEnvironment,
         metrics: MessageLayoutMetrics, measurer: some BlockMeasuring, cache: BlockHeightCache,
-        displays: [Int: InlineDecisionDisplay]
-    ) -> (totalHeight: Double, blockOffsets: [Double], decisions: [MeasuredDecision], items: [MeasuredItem]) {
+        displays: [OpenItemPlace: InlineItemDisplay]
+    ) -> (totalHeight: Double, blockOffsets: [Double], openItems: [MeasuredOpenItem], items: [MeasuredItem]) {
         guard !card.slots.isEmpty else {
             let content = MessageContentLayoutComposer.layout(
                 of: card.blocks, width: width, environment: environment, metrics: metrics, measurer: measurer,
@@ -290,25 +290,25 @@ public enum TranscriptRowLayout {
         var cursor: Double = 0
         var hasItem = false
         var blockOffsets: [Double] = []
-        var decisions: [MeasuredDecision] = []
+        var openItems: [MeasuredOpenItem] = []
         var items: [MeasuredItem] = []
         var slots = card.slots[...]
         for position in 0...card.blocks.count {
             while let slot = slots.first, slot.position == position {
                 slots = slots.dropFirst()
                 switch slot {
-                case .decision(let decisionSlot):
-                    let display = displays[decisionSlot.number] ?? .marker(number: decisionSlot.number)
-                    let size = InlineDecisionLayout.measure(
+                case .openItem(let itemSlot):
+                    let display = displays[itemSlot.place] ?? Self.fallbackDisplay(itemSlot.place)
+                    let size = InlineItemLayout.measure(
                         display, width: width, environment: environment, metrics: metrics, measurer: measurer,
                         cache: cache)
                     if size.height > 0 {
                         if hasItem { cursor += metrics.blockSpacing }
                         hasItem = true
-                        items.append(.decision(decisions.count))
+                        items.append(.openItem(openItems.count))
                     }
-                    decisions.append(
-                        MeasuredDecision(slot: decisionSlot, display: display, measured: size, offset: cursor))
+                    openItems.append(
+                        MeasuredOpenItem(slot: itemSlot, display: display, measured: size, offset: cursor))
                     cursor += size.height
                 case .file(let fileSlot):
                     if hasItem { cursor += metrics.blockSpacing }
@@ -325,7 +325,13 @@ public enum TranscriptRowLayout {
             cursor += cache.height(
                 of: card.blocks[position], width: width, environment: environment, measurer: measurer)
         }
-        return (cursor, blockOffsets, decisions, items)
+        return (cursor, blockOffsets, openItems, items)
+    }
+
+    /// What a place draws when no display was resolved for it: a marker line as written; a
+    /// decision block, whose text only the resolver holds, nothing.
+    private static func fallbackDisplay(_ place: OpenItemPlace) -> InlineItemDisplay {
+        place.markerText.map(InlineItemDisplay.marker) ?? .loading
     }
 
     /// The height one time separator occupies above the row that carries it — one line of the same
@@ -346,12 +352,12 @@ public enum TranscriptRowLayout {
         cache: BlockHeightCache,
         metrics: MessageLayoutMetrics,
         hasTimeSeparator: Bool = false,
-        decisionDisplays: [Int: InlineDecisionDisplay] = [:]
+        itemDisplays: [OpenItemPlace: InlineItemDisplay] = [:]
     ) -> Double? {
         height(
             of: measure(
                 for: message, width: width, environment: environment, isRevealed: isRevealed, measurer: measurer,
-                cache: cache, metrics: metrics, hasTimeSeparator: hasTimeSeparator, decisionDisplays: decisionDisplays),
+                cache: cache, metrics: metrics, hasTimeSeparator: hasTimeSeparator, itemDisplays: itemDisplays),
             hasTimeSeparator: hasTimeSeparator, metrics: metrics)
     }
 
@@ -390,11 +396,11 @@ public enum TranscriptRowLayout {
         cache: BlockHeightCache,
         metrics: MessageLayoutMetrics,
         hasTimeSeparator: Bool = false,
-        decisionDisplays: [Int: InlineDecisionDisplay] = [:]
+        itemDisplays: [OpenItemPlace: InlineItemDisplay] = [:]
     ) -> Double? {
         let cards = measure(
             for: message, width: width, environment: environment, isRevealed: isRevealed, measurer: measurer,
-            cache: cache, metrics: metrics, hasTimeSeparator: hasTimeSeparator, decisionDisplays: decisionDisplays)
+            cache: cache, metrics: metrics, hasTimeSeparator: hasTimeSeparator, itemDisplays: itemDisplays)
         guard cards.indices.contains(cardIndex) else { return nil }
 
         let card = cards[cardIndex]
@@ -512,7 +518,7 @@ public enum TranscriptRowLayout {
         case .prose:
             switch card.kind {
             case .assistantBubble(let text):
-                // The content (blocks, decisions, files) is one stack; the Listen chip, when there
+                // The content (blocks, open items, files) is one stack; the Listen chip, when there
                 // is something to read aloud, is the only child under it.
                 let hasText = !text.isEmpty
                 let listenable = PlaybackModel.hasSpeech(text)

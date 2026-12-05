@@ -1,9 +1,10 @@
 import Foundation
 
-/// A decision embedded in an assistant reply, in two forms. A line that is exactly `{{D<n>}}` (up
-/// to three spaces of indent, as markdown allows before a paragraph, and trailing spaces or tabs)
-/// stands for the session's decision `n`. A decision block, a line opening `> [!decision] Title`
-/// and the `>` lines after it, is the decision written out in the reply; the server makes it the
+/// An open item embedded in an assistant reply, in two forms. A line that is exactly `{{D<n>}}` or
+/// `{{S<n>}}` (up to three spaces of indent, as markdown allows before a paragraph, and trailing
+/// spaces or tabs) stands for the session's decision or suggestion `n`. A decision block, a line
+/// opening `> [!decision] Title` and the `>` lines after it, is the decision written out in the
+/// reply; the server makes it the
 /// session's card when the reply lands and remembers which of the reply's blocks it is, counted in
 /// reading order from 0 whether or not it made a card. Either is drawn as the card. Inside a
 /// fenced code block both are code and stay text, so a reply can show them. Where a fence and a
@@ -17,26 +18,19 @@ public enum DecisionMarkers {
     public enum Segment: Equatable, Sendable {
         case markdown(String)
         case decision(Int)
-        /// A line that is exactly `{{S<n>}}`: the session's suggestion `n`, which lives in the open
-        /// items and is not drawn inside the reply.
+        /// A line that is exactly `{{S<n>}}`: the session's suggestion `n`.
         case suggestion(Int)
         /// A decision block with its place among the reply's blocks and its lines as written.
         case block(position: Int, text: String)
     }
 
-    /// Where one embedded decision is drawn: a `{{D<n>}}` line names its number; a block is found
-    /// by its position, and keeps its text for the card that has not arrived yet.
-    public struct Place: Equatable, Sendable {
-        /// The decision number, or ``blockKey(position:)`` for a block.
-        public let key: Int
+    /// One place a reply draws an open item: which item, and for a decision block its lines as
+    /// written, which draw until the card made from it is known.
+    public struct Embedded: Equatable, Sendable {
+        public let place: OpenItemPlace
+        /// A block's lines as written; `nil` for a `{{D<n>}}` or `{{S<n>}}` line.
         public let blockText: String?
     }
-
-    /// A key that no decision number can be, naming the block at `position`.
-    public static func blockKey(position: Int) -> Int { -(position + 1) }
-
-    /// A block's position from its ``blockKey(position:)``, `nil` for a decision number.
-    public static func blockPosition(ofKey key: Int) -> Int? { key < 0 ? -key - 1 : nil }
 
     /// A block read for drawing it without its card: the title without its `{#key}` and `{blocks}`
     /// marks, and the lines after it as the markdown they are.
@@ -121,14 +115,15 @@ public enum DecisionMarkers {
         return split(text).compactMap { if case .decision(let number) = $0 { number } else { nil } }
     }
 
-    /// Every place `text` draws a decision, in order.
-    public static func places(in text: String) -> [Place] {
-        guard text.contains("{{D") || text.contains("[!") else { return [] }
+    /// Every place `text` draws an open item, in order.
+    public static func places(in text: String) -> [Embedded] {
+        guard text.contains("{{D") || text.contains("{{S") || text.contains("[!") else { return [] }
         return split(text).compactMap { segment in
             switch segment {
-            case .markdown, .suggestion: nil
-            case .decision(let number): Place(key: number, blockText: nil)
-            case .block(let position, let text): Place(key: blockKey(position: position), blockText: text)
+            case .markdown: nil
+            case .decision(let number): Embedded(place: .decision(number), blockText: nil)
+            case .suggestion(let number): Embedded(place: .suggestion(number), blockText: nil)
+            case .block(let position, let text): Embedded(place: .block(position: position), blockText: text)
             }
         }
     }

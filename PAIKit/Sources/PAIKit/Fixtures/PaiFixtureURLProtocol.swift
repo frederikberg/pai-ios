@@ -186,6 +186,10 @@
             {
                 return Match(status: 200) { answer }
             }
+            // One session's items in every state, for the cards inside its replies.
+            if method == "GET", path == "/api/open-items", query.contains(where: { $0.name == "owner" }) {
+                return Match(status: 200) { PaiFixtures.data(PaiFixtures.sessionOpenItems) }
+            }
             if method == "GET", path == "/api/sign-ins", query.contains(where: { $0.name == "everyone" }) {
                 return Match(status: 200) { PaiFixtures.data(PaiFixtures.allSignIns) }
             }
@@ -336,8 +340,6 @@
             exact("GET", "/api/status-message") { PaiFixtures.statusMessage },
             exact("GET", "/api/scheduler/tasks") { PaiFixtures.schedulerTasks },
             exact("GET", "/api/inbox-wakes") { PaiFixtures.inboxWakes },
-            exact("GET", "/api/decisions") { PaiFixtures.openDecisions },
-            sessionScoped("GET", suffix: "/decisions") { PaiFixtures.sessionDecisions },
             exact("GET", "/api/canteen/entries") { PaiFixtures.canteenEntries },
             exact("GET", "/api/dynamic-reports") { PaiFixtures.dynamicReports },
             exact("GET", "/api/open-items") { PaiFixtures.openItems },
