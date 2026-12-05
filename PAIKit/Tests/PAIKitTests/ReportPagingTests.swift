@@ -51,12 +51,13 @@ final class ReportPagingTests: XCTestCase {
 
     func testTheReaderDropsAReadReportOnlyInTheUnreadView() async {
         for (view, dropped) in [(ReportListView.unread, true), (.inbox, false)] {
+            let api = FakeReportsApi()
+            api.detail = DynamicReport(
+                id: "b", title: "B", sessionId: nil, sessionTitle: nil, url: "", createdAt: "", updatedAt: "",
+                unread: false)
             let reader = ReportReader(
                 openedId: "b", path: ReportPath(rows: ["a", "b", "c"], view: view),
-                makeStore: { id in
-                    ReportViewerStore(
-                        reportID: id, api: StubReaderApi(), drafts: ComposerDrafts(), decisions: nil)
-                })
+                makeStore: { id in ReportViewerStore(reportID: id, api: api, drafts: FakeComposerDrafts()) })
             await reader.prepare("b")
             XCTAssertEqual(reader.current.report?.unread, false, "the fixture report must be read for this test")
             reader.move(.older, via: "test")

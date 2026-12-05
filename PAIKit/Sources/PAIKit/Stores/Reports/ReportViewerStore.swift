@@ -13,6 +13,11 @@ public protocol DynamicReportsApiClient: Sendable {
     func putReportItem(reportId: String, key: String, change: ReportItemChange) async throws -> ReportItem
     func getOpenReportItems() async throws -> [OpenReportItem]
     func continueDynamicReport(id: String) async throws -> ReportContinuation
+    func setDynamicReportArchived(id: String, archived: Bool) async throws -> DynamicReport
+    func pickOpenItem(id: String, pick: String?) async throws -> OpenItem
+    func todoOpenItem(id: String) async throws -> OpenItem
+    func dismissOpenItem(id: String) async throws -> OpenItem
+    func reopenOpenItem(id: String) async throws -> OpenItem
 }
 
 extension PaiApiClient: DynamicReportsApiClient {}
@@ -32,58 +37,20 @@ public final class ReportPositions {
     public init() {}
 }
 
-/// The state every item of a report shows, read from the report's items, the decisions store
-/// and the session's draft: the one rule the page, Open items and the cards share.
-public enum ReportItemStates {
-    @MainActor
-    public static func build(
-        report: DynamicReport, decisions: DecisionsStore?, drafts: ComposerDrafts
-    ) -> [String: ReportItemState] {
-        let items = (report.items ?? []).filter(\.present)
-        let draft = report.sessionId.map { drafts.draftText(for: $0) } ?? ""
-        var states: [String: ReportItemState] = [:]
-        for item in items {
-            switch item.kind {
-            case .decision:
-                guard let card = item.decision else { continue }
-                let live =
-                    decisions?.bySession[card.sessionId]?.first(where: { $0.number == card.number })
-                    ?? decisions?.open.first(where: { $0.id == card.id }) ?? card
-                let inDraft = AnswerLines.decisionAnswers(in: drafts.draftText(for: live.sessionId))[live.number]
-                states[item.key] = decisionState(live, inDraft: inDraft, vote: item.vote)
-            case .act:
-                let drafted = item.state == "open" ? AnswerLines.actAnswer(title: item.title, in: draft) : nil
-                let settled = ["sent", "todo"].contains(item.state)
-                states[item.key] = ReportItemState(
-                    kind: "act", state: drafted == nil ? item.state : "drafted", pick: drafted ?? item.pick,
-                    vote: item.vote, at: settled ? item.updatedAt : nil)
-            case .topic, .unrecognized:
-                states[item.key] = ReportItemState(kind: item.kind.rawValue, state: "open", vote: item.vote)
-            }
-        }
-        return states
-    }
-
-    static func decisionState(_ decision: Decision, inDraft: String?, vote: Int) -> ReportItemState {
-        let label = "D\(decision.number)"
-        switch DecisionAnswerState.of(decision, draftAnswer: inDraft) {
-        case .open: return ReportItemState(kind: "decision", state: "open", label: label, vote: vote)
-        case .inMessage(let answer):
-            return ReportItemState(kind: "decision", state: "drafted", label: label, pick: answer, vote: vote)
-        case .answered(let answer):
-            return ReportItemState(
-                kind: "decision", state: "answered", label: label, answer: answer, vote: vote, at: decision.resolvedAt)
-        case .withdrawn: return ReportItemState(kind: "decision", state: "withdrawn", label: label, vote: vote)
-        case .moved(let target):
-            return ReportItemState(
-                kind: "decision", state: "moved", label: label, vote: vote, movedTo: target?.sessionTitle)
-        }
-    }
+/// Who owns a report, as its bar draws it.
+public enum ReportOwnerState: Equatable, Sendable {
+    /// A session that is running: its composer sits under the page.
+    case live
+    /// A session that is closed: Resume brings it back in place.
+    case closed
+    /// The New Session screen's next session.
+    case slot
+    case nobody
 }
 
-/// One report on screen: its page, the session's composer under it, and what the page's taps
-/// do. A tap on an answer writes one line into the session's draft (``AnswerLines``); the reader
-/// sends it with whatever else he types. The host side of ``ReportProtocol``; Swift port of
+/// One report on screen: its page, its items, its owner. A tap on an answer in the page stores
+/// the pick on the item; Add to message writes the picked items' lines into the owner's draft,
+/// which the reader sends himself. The host side of ``ReportProtocol``; Swift port of
 /// `ReportViewer.tsx`.
 ///
 /// The view owns the web view and feeds this store every message the page posts as JSON
@@ -92,9 +59,6 @@ public enum ReportItemStates {
 @MainActor
 @Observable
 public final class ReportViewerStore {
-    /// How long a report must be on screen before it counts as read; leaving earlier counts too.
-    public static let readAfterSeconds: TimeInterval = 10
-
     public private(set) var report: DynamicReport?
     /// The page's HTML once fetched.
     public private(set) var pageHTML: String?
@@ -103,18 +67,17 @@ public final class ReportViewerStore {
     /// read-only, or a refusal.
     public private(set) var notice: String?
     public private(set) var isDeleted = false
-    /// Whether the report's session can be opened by this reader, so its composer is shown under
-    /// the page. Known before the page is.
-    public private(set) var hasComposer = false
+    /// Whether the owner session can be opened by this reader. Known before the page is.
+    public private(set) var ownerLoads = false
     /// Posts a message to the page outside a reply: `items`. Set by whoever owns the web view.
     @ObservationIgnored public var deliver: (@MainActor (String) -> Void)?
+    /// An arrow key pressed in the page. Set by whoever pages between reports.
+    @ObservationIgnored public var onNav: (@MainActor (ReportNavDirection) -> Void)?
 
     public let reportID: String
 
     private let api: DynamicReportsApiClient
     private let drafts: ComposerDrafts
-    private let decisions: DecisionsStore?
-    private let scheduler: DraftScheduler
     private let sessionLoads: @MainActor (String) async -> Bool
     private let positions: ReportPositions
     private let clock: @MainActor () -> Date
@@ -122,21 +85,17 @@ public final class ReportViewerStore {
     private var shownSince: Date?
     /// The furthest share of the page the reader reached since it appeared.
     private var furthestProgress: Double?
-    private var readTimer: Task<Void, Never>?
     private var markedRead = false
 
     /// - Parameter sessionLoads: whether the session with this id can be opened by this reader.
     public init(
-        reportID: String, api: DynamicReportsApiClient, drafts: ComposerDrafts, decisions: DecisionsStore?,
-        scheduler: DraftScheduler = RealDraftScheduler(), positions: ReportPositions? = nil,
+        reportID: String, api: DynamicReportsApiClient, drafts: ComposerDrafts, positions: ReportPositions? = nil,
         clock: @escaping @MainActor () -> Date = { Date() },
         sessionLoads: @escaping @MainActor (String) async -> Bool = { _ in false }
     ) {
         self.reportID = reportID
         self.api = api
         self.drafts = drafts
-        self.decisions = decisions
-        self.scheduler = scheduler
         self.positions = positions ?? .shared
         self.clock = clock
         self.sessionLoads = sessionLoads
@@ -154,8 +113,7 @@ public final class ReportViewerStore {
             if loadedReport.format == .page {
                 notice = "This report is read-only: answers given in it are not kept or sent."
             }
-            // Before the page: its `init` says whether there is a composer.
-            if let sessionId = loadedReport.sessionId { hasComposer = await sessionLoads(sessionId) }
+            if let sessionId = loadedReport.owner.sessionId { ownerLoads = await sessionLoads(sessionId) }
             pageHTML = loadedPage
         } catch let error as PaiError {
             errorMessage = error.isNotFound ? "This report does not exist, or is not yours." : error.userMessage
@@ -164,12 +122,13 @@ public final class ReportViewerStore {
         }
     }
 
-    /// Reads the report again for its items (after a send, or when the stream says reports
-    /// changed); the page is not reloaded unless the body changed.
+    /// Reads the report again for its items and owner (after a send, or when the stream says
+    /// reports changed); the page is not reloaded unless the body changed.
     public func refresh() async {
-        guard let current = try? await api.getDynamicReport(id: reportID) else { return }
+        guard report != nil, let current = try? await api.getDynamicReport(id: reportID) else { return }
         let bodyChanged = current.version != report?.version
         report = current
+        if let sessionId = current.owner.sessionId { ownerLoads = await sessionLoads(sessionId) }
         if bodyChanged, let html = try? await api.getDynamicReportPage(id: reportID) {
             markedRead = false
             pageHTML = html
@@ -179,100 +138,161 @@ public final class ReportViewerStore {
     /// Whether the page is one published before the report kit: shown as stored, read-only.
     public var isReadOnlyPage: Bool { report?.format == .page }
 
-    /// Every item's state as the page should draw it now. Reads the draft and the decisions, so a
-    /// view that reads it re-renders when either changes.
+    /// The draft key of the composer the owner's lines go into: the owner session's, the New
+    /// Session screen's for the slot, none without an owner.
+    public var ownerDraftKey: String? {
+        guard let owner = report?.owner else { return nil }
+        switch owner.kind {
+        case .session: return owner.sessionId
+        case .new: return DraftKey.newSession
+        case .none, .unrecognized: return nil
+        }
+    }
+
+    /// The owner as the bar draws it. `session` is the owner session as the session list holds
+    /// it, which follows a resume live; without it the report's own word on the owner counts.
+    public func ownerState(session: Session?) -> ReportOwnerState {
+        guard let owner = report?.owner else { return .nobody }
+        switch owner.kind {
+        case .session:
+            if let session { return SessionListDomain.replacesComposer(session, ownsTake: false) ? .closed : .live }
+            return owner.isClosed ? .closed : .live
+        case .new: return .slot
+        case .none, .unrecognized: return .nobody
+        }
+    }
+
+    /// What Add to message would do now.
+    public enum AddToMessage: Equatable, Sendable {
+        /// Nothing is picked.
+        case nothing
+        /// This many picked items have no line yet.
+        case add(Int)
+        /// Every picked item has a line, and at least one differs from its pick.
+        case update
+        /// The draft carries every pick as picked.
+        case done
+    }
+
+    public var addToMessage: AddToMessage {
+        let picked = picked
+        guard !picked.isEmpty else { return .nothing }
+        let lines = AnswerLines.itemAnswers(in: ownerDraftKey.map { drafts.draftText(for: $0) } ?? "")
+        let missing = picked.filter { $0.item.label.flatMap { lines[$0] } == nil }.count
+        if missing > 0 { return .add(missing) }
+        return picked.allSatisfy(\.inMessage) ? .done : .update
+    }
+
+    /// The report's open items in reading order.
+    public var openItems: [OpenItem] {
+        (report?.items ?? []).filter(\.present).compactMap(\.item).filter { $0.state == .open }
+    }
+
+    /// The open items with a pick, and whether the owner's draft carries that pick as typed.
+    public var picked: [(item: OpenItem, inMessage: Bool)] {
+        let lines = AnswerLines.itemAnswers(in: ownerDraftKey.map { drafts.draftText(for: $0) } ?? "")
+        return openItems.compactMap { item in
+            guard let pick = item.pick, let label = item.label else { return nil }
+            return (item, lines[label] == pick)
+        }
+    }
+
+    /// Writes every picked item's line into the owner's draft: an item that has a line gets it
+    /// rewritten where it stands, a new one is appended. Text typed between lines stays.
+    public func addPicksToMessage() {
+        guard let key = ownerDraftKey else { return }
+        var draft = drafts.draftText(for: key)
+        for (item, _) in picked {
+            guard let label = item.label, let pick = item.pick else { continue }
+            draft = AnswerLines.settingItem(label, answer: pick, in: draft)
+        }
+        drafts.setDraftText(key: key, text: draft)
+    }
+
+    /// Every item's state as the page should draw it now. Reads the owner's draft, so a view that
+    /// reads it re-renders when the draft changes.
     public var itemStates: [String: ReportItemState] {
         guard let report, !isReadOnlyPage else { return [:] }
-        return ReportItemStates.build(report: report, decisions: decisions, drafts: drafts)
+        let lines = AnswerLines.itemAnswers(in: ownerDraftKey.map { drafts.draftText(for: $0) } ?? "")
+        var states: [String: ReportItemState] = [:]
+        for entry in (report.items ?? []).filter(\.present) {
+            guard let item = entry.item else {
+                states[entry.key] = ReportItemState(kind: entry.kind.rawValue, state: "open", vote: entry.vote)
+                continue
+            }
+            let inMessage = item.label.flatMap { lines[$0] } != nil
+            states[entry.key] = ReportItemState(
+                kind: item.kind.rawValue, state: item.state.rawValue, label: item.label, answer: item.answer,
+                pick: item.state == .open ? item.pick : nil, vote: entry.vote,
+                inMessage: item.state == .open && inMessage, at: item.resolvedAt,
+                movedTo: item.movedTo?.sessionTitle)
+        }
+        return states
     }
 
     /// The `items` message for the current state; a view delivers it whenever it changes.
     public var itemsMessage: String { ReportProtocol.itemsMessage(itemStates) }
 
     /// What the page posted, as JSON. Returns the JSON of the message to deliver to the page, if
-    /// any: the `init` that answers `ready`.
+    /// any: the `init` that answers `ready`. Writes are answered once the server has them.
     @discardableResult
     public func receive(json: String) -> String? {
         guard let message = ReportProtocol.parse(json: json), let report else { return nil }
         switch message {
         case .ready:
-            if isReadOnlyPage {
-                return ReportProtocol.readOnlyInitMessage(
-                    answers: report.answers ?? [:], position: positions.y[reportID])
-            }
             return ReportProtocol.initMessage(
-                items: itemStates, can: ReportProtocol.Can(todo: true, send: hasComposer), seen: report.seen,
-                position: positions.y[reportID])
+                items: itemStates, seen: report.seen, position: positions.y[reportID])
         case .position(let y, let share):
             positions.y[reportID] = y
             if let share { furthestProgress = max(furthestProgress ?? 0, share) }
         case .blocks(let fingerprints):
             blocks = fingerprints
+        case .nav(let direction):
+            onNav?(direction)
         case .pick(let key, let answer):
             guard !isReadOnlyPage else { return nil }
-            // Every tap is answered with the item's state, or with why it was not taken.
-            if let refusal = pick(key: key, answer: answer) {
-                return ReportProtocol.failedMessage(key: key, text: refusal)
-            }
-            return itemsMessage
+            Task { await write(key: key) { api, id in try await api.pickOpenItem(id: id, pick: answer) } }
         case .vote(let key, let value):
             guard !isReadOnlyPage else { return nil }
-            Task { await write(key: key, change: .vote(value)) }
+            Task { await vote(key: key, value: value) }
         case .act(let key, let action, let note):
             guard !isReadOnlyPage else { return nil }
-            if action != .reopen, let sessionId = report.sessionId,
-                let item = report.items?.first(where: { $0.key == key }), item.kind == .act
-            {
-                // Todo or Not for me on an item whose line is in the message takes the line out.
-                drafts.setDraftText(
-                    key: sessionId,
-                    text: AnswerLines.settingAct(title: item.title, answer: nil, in: drafts.draftText(for: sessionId)))
+            Task {
+                await write(key: key) { api, id in
+                    switch action {
+                    case .todo:
+                        // The words in the open Other field go with the todo, even when their
+                        // pick is still on its way.
+                        if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            _ = try await api.pickOpenItem(id: id, pick: note)
+                        }
+                        return try await api.todoOpenItem(id: id)
+                    case .dismiss: return try await api.dismissOpenItem(id: id)
+                    case .reopen: return try await api.reopenOpenItem(id: id)
+                    }
+                }
             }
-            Task { await write(key: key, change: .action(action, note: note)) }
         }
         return nil
     }
 
-    /// A tap in the page: the answer's line goes into the draft of the session it answers.
-    /// Returns why it could not, or `nil` once the line is written.
-    private func pick(key: String, answer: String?) -> String? {
-        guard let report, let item = report.items?.first(where: { $0.key == key && $0.present }) else {
-            return "This item is no longer in the report."
+    /// A write on the open item behind `key`; the page hears the item's new state, or why it was
+    /// not taken.
+    private func write(
+        key: String, _ change: @escaping @Sendable (DynamicReportsApiClient, String) async throws -> OpenItem
+    ) async {
+        guard let entry = report?.items?.first(where: { $0.key == key && $0.present }), let item = entry.item else {
+            deliver?(ReportProtocol.failedMessage(key: key, text: "This item takes no answer here."))
+            return
         }
-        guard hasComposer else { return "There is no session to send this to." }
-        switch item.kind {
-        case .decision:
-            guard let card = item.decision else { return "This decision has no card to answer." }
-            let live = decisions?.bySession[card.sessionId]?.first(where: { $0.number == card.number }) ?? card
-            guard live.state == .open else { return "This decision is no longer open." }
-            if let decisions {
-                decisions.write(answer, for: live, drafts: drafts)
-            } else {
-                drafts.setDraftText(
-                    key: live.sessionId,
-                    text: AnswerLines.settingDecision(
-                        live.number, answer: answer, in: drafts.draftText(for: live.sessionId)))
-            }
-        case .act:
-            guard let sessionId = report.sessionId else { return "There is no session to send this to." }
-            guard item.state == "open" else { return "This item is no longer open." }
-            let others = (report.items ?? []).filter { $0.kind == .act && $0.present }.map(\.title)
-            drafts.setDraftText(
-                key: sessionId,
-                text: AnswerLines.settingAct(
-                    title: item.title, others: others, answer: answer, in: drafts.draftText(for: sessionId)))
-        case .topic, .unrecognized:
-            return "This item takes no answer."
-        }
-        return nil
-    }
-
-    /// A thumb or a could-act action, written to the server; the page hears the item's new
-    /// state, or why it was not taken.
-    public func write(key: String, change: ReportItemChange) async {
         do {
-            let item = try await api.putReportItem(reportId: reportID, key: key, change: change)
-            replace(item)
+            let updated = try await change(api, item.id)
+            replace(key: key) { old in
+                ReportItem(
+                    key: old.key, kind: old.kind, title: old.title, detail: old.detail, state: old.state,
+                    pick: old.pick, vote: old.vote, decision: old.decision, todoId: old.todoId,
+                    present: old.present, updatedAt: old.updatedAt, item: updated)
+            }
             deliver?(itemsMessage)
         } catch {
             deliver?(
@@ -281,33 +301,44 @@ public final class ReportViewerStore {
         }
     }
 
-    private func replace(_ item: ReportItem) {
+    private func vote(key: String, value: Int) async {
+        do {
+            let updated = try await api.putReportItem(reportId: reportID, key: key, change: .vote(value))
+            replace(key: key) { old in
+                ReportItem(
+                    key: old.key, kind: old.kind, title: old.title, detail: old.detail, state: old.state,
+                    pick: old.pick, vote: updated.vote, decision: old.decision, todoId: old.todoId,
+                    present: old.present, updatedAt: updated.updatedAt, item: old.item)
+            }
+            deliver?(itemsMessage)
+        } catch {
+            deliver?(
+                ReportProtocol.failedMessage(
+                    key: key, text: (error as? PaiError)?.userMessage ?? "That could not be saved."))
+        }
+    }
+
+    private func replace(key: String, _ change: (ReportItem) -> ReportItem) {
         guard let current = report, var items = current.items,
-            let index = items.firstIndex(where: { $0.key == item.key })
+            let index = items.firstIndex(where: { $0.key == key })
         else { return }
-        items[index] = item
+        items[index] = change(items[index])
         report = current.replacing(items: items)
     }
 
     // MARK: - Reading
 
-    /// The report is on screen: after ``readAfterSeconds`` it counts as read.
+    /// The report is on screen: opening it marks it read at once, and its time on screen counts
+    /// from now.
     public func appeared() {
         shownSince = clock()
         furthestProgress = nil
-        readTimer?.cancel()
-        readTimer = Task { [weak self, scheduler] in
-            try? await scheduler.sleep(seconds: Self.readAfterSeconds)
-            guard !Task.isCancelled else { return }
-            await self?.markRead()
-        }
+        Task { await markRead() }
     }
 
-    /// The report left the screen (or the app went to the background): it counts as read, and
-    /// the time it was on screen is recorded.
+    /// The report left the screen (or the app went to the background): the time it was on screen
+    /// is recorded.
     public func leave() async {
-        readTimer?.cancel()
-        readTimer = nil
         if let since = shownSince {
             shownSince = nil
             let seconds = Int(clock().timeIntervalSince(since).rounded())
@@ -329,11 +360,16 @@ public final class ReportViewerStore {
         }
     }
 
+    /// Mark read from the menu, after a mark unread.
+    public func markReadNow() async {
+        markedRead = false
+        await markRead()
+    }
+
     public func markUnread() async -> Bool {
-        readTimer?.cancel()
-        readTimer = nil
         do {
-            _ = try await api.markDynamicReportUnread(id: reportID)
+            let updated = try await api.markDynamicReportUnread(id: reportID)
+            report = report?.replacing(unread: updated.unread, readAt: .some(updated.readAt))
             markedRead = true
             return true
         } catch {
@@ -342,15 +378,15 @@ public final class ReportViewerStore {
         }
     }
 
-    // MARK: - Continue in a new session
-
-    /// What the new-session screen opens with to continue this report elsewhere.
-    public func continuation() async -> ReportContinuation? {
+    /// Into the archive or out of it. Returns whether the server took it.
+    public func setArchived(_ archived: Bool) async -> Bool {
         do {
-            return try await api.continueDynamicReport(id: reportID)
+            let updated = try await api.setDynamicReportArchived(id: reportID, archived: archived)
+            report = report?.replacing(archived: updated.archived)
+            return true
         } catch {
-            notice = (error as? PaiError)?.userMessage ?? "Could not prepare a new session."
-            return nil
+            notice = (error as? PaiError)?.userMessage ?? "The report could not be moved."
+            return false
         }
     }
 

@@ -2,7 +2,7 @@ import PAIKit
 import SwiftUI
 import UIKit
 
-/// The reader's pages side by side, as MailVerdict's reader and Photos lay them out: a paging
+/// The reader's pages side by side, as Photos lays them out: a paging
 /// `UIScrollView` holding the newer, current and older report, recycled as the pager settles.
 /// Left is the newer report (the row above in the list), right the older one, so a swipe to the
 /// left moves on down the list.
