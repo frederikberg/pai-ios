@@ -6,7 +6,9 @@ import Foundation
 /// and the `>` lines after it, is the decision written out in the reply; the server makes it the
 /// session's card when the reply lands and remembers which of the reply's blocks it is, counted in
 /// reading order from 0 whether or not it made a card. Either is drawn as the card. Inside a
-/// fenced code block both are code and stay text, so a reply can show them. Swift port of the web's
+/// fenced code block both are code and stay text, so a reply can show them. Where a fence and a
+/// block are is read as the server reads them (`fenceRun`, `calloutKind`), held to it by
+/// `docs/fixtures/decision-blocks.json`. Swift port of the web's
 /// `utils/decisionMarkers.ts`; the contract is pai-cloud's `docs/architecture/notifications.md` →
 /// Decisions.
 public enum DecisionMarkers {
@@ -53,7 +55,7 @@ public enum DecisionMarkers {
         guard text.contains("{{D") || text.contains("[!") else { return [.markdown(text)] }
         var segments: [Segment] = []
         var chunk: [Substring] = []
-        var fence: (character: Character, length: Int)?
+        var fence: String?
 
         func flush() {
             let joined = chunk.joined(separator: "\n")
@@ -70,24 +72,28 @@ public enum DecisionMarkers {
             let line = lines[index]
             index += 1
             if let open = fence {
-                if MarkdownFence.closes(line, character: open.character, length: open.length) { fence = nil }
+                if fenceRun(line)?.hasPrefix(open) == true { fence = nil }
                 chunk.append(line)
                 continue
             }
-            if let opened = MarkdownFence.opening(line) {
+            if let opened = fenceRun(line) {
                 fence = opened
                 chunk.append(line)
                 continue
             }
-            if blockHead(line) != nil {
-                flush()
+            if let kind = calloutKind(line) {
                 var block = [line]
                 while index < lines.count, lines[index].hasPrefix(">") {
                     block.append(lines[index])
                     index += 1
                 }
-                segments.append(.block(position: position, text: block.joined(separator: "\n")))
-                position += 1
+                if kind == "decision" {
+                    flush()
+                    segments.append(.block(position: position, text: block.joined(separator: "\n")))
+                    position += 1
+                } else {
+                    chunk.append(contentsOf: block)
+                }
                 continue
             }
             if let number = markerNumber(line) {
@@ -129,13 +135,36 @@ public enum DecisionMarkers {
 
     /// The text after `> [!decision]` on a block's first line, `nil` when the line opens no block.
     private static func blockHead(_ line: Substring) -> Substring? {
+        calloutHead(line, kind: "decision")
+    }
+
+    /// The lowercased kind of a `decision`, `act` or `more` callout a line opens, `nil` for any
+    /// other line. An `act` or `more` callout takes its `>` lines with it, a nested decision block
+    /// included.
+    private static func calloutKind(_ line: Substring) -> String? {
+        ["decision", "act", "more"].first { calloutHead(line, kind: $0) != nil }
+    }
+
+    private static func calloutHead(_ line: Substring, kind: String) -> Substring? {
         guard line.hasPrefix(">") else { return nil }
         var rest = line.dropFirst()
-        if rest.first == " " { rest = rest.dropFirst() }
-        guard rest.lowercased().hasPrefix("[!decision]") else { return nil }
-        rest = rest.dropFirst("[!decision]".count)
+        if let first = rest.first, first.isWhitespace { rest = rest.dropFirst() }
+        let tag = "[!\(kind)]"
+        guard rest.lowercased().hasPrefix(tag) else { return nil }
+        rest = rest.dropFirst(tag.count)
         if let sign = rest.first, sign == "+" || sign == "-" { rest = rest.dropFirst() }
         return rest.drop { $0 == " " || $0 == "\t" }
+    }
+
+    /// The run of three or more backticks or tildes a line starts with after any indent, `nil`
+    /// when it starts with none. A fence opens on such a line however indented and closes on the
+    /// first later line starting with the same run: an info string, a longer run or trailing text
+    /// does not matter. This is the server's reading, which differs from markdown's own.
+    private static func fenceRun(_ line: Substring) -> String? {
+        let rest = line.drop { $0.isWhitespace }
+        guard let first = rest.first, first == "`" || first == "~" else { return nil }
+        let run = rest.prefix { $0 == first }
+        return run.count >= 3 ? String(run) : nil
     }
 
     /// A title without the `{#key}` and `{blocks}` marks it may carry.
