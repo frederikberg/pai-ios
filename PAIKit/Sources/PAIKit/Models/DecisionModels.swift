@@ -235,16 +235,16 @@ public enum OpenItemState: LenientWireEnum, Encodable {
 /// Session screen) or nobody.
 public struct OpenItemOwner: Codable, Sendable, Hashable {
     public enum Kind: LenientWireEnum, Encodable {
-        case session, new, none
+        case session, new, nobody
         case unrecognized(String)
 
-        public static let knownValues: [String: Kind] = ["session": .session, "new": .new, "none": .none]
+        public static let knownValues: [String: Kind] = ["session": .session, "new": .new, "none": .nobody]
 
         public var rawValue: String {
             switch self {
             case .session: "session"
             case .new: "new"
-            case .none: "none"
+            case .nobody: "none"
             case .unrecognized(let raw): raw
             }
         }
@@ -275,7 +275,7 @@ public struct OpenItemOwner: Codable, Sendable, Hashable {
     }
 
     public init(
-        kind: Kind = .none, sessionId: String? = nil, sessionTitle: String? = nil, sessionState: String? = nil,
+        kind: Kind = .nobody, sessionId: String? = nil, sessionTitle: String? = nil, sessionState: String? = nil,
         taskName: String? = nil, lastActivityAt: String? = nil
     ) {
         self.kind = kind
@@ -440,7 +440,7 @@ public struct OpenItemResponse: Codable, Sendable, Equatable {
 public enum TransferTarget: Sendable, Hashable, Encodable {
     case session(String)
     case newSession
-    case none
+    case nobody
 
     private enum CodingKeys: String, CodingKey {
         case sessionId = "session_id"
@@ -452,7 +452,7 @@ public enum TransferTarget: Sendable, Hashable, Encodable {
         switch self {
         case .session(let id): try container.encode(id, forKey: .sessionId)
         case .newSession: try container.encode(true, forKey: .new)
-        case .none: try container.encode(true, forKey: .none)
+        case .nobody: try container.encode(true, forKey: .none)
         }
     }
 }

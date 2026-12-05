@@ -24,7 +24,7 @@ public enum OpenItemDraftState: Equatable, Sendable {
 /// The one button that writes picks into a composer: its words and whether it acts. It never
 /// appears or disappears, so nothing around it jumps.
 public struct AddToMessage: Equatable, Sendable {
-    public enum State: Equatable, Sendable {
+    public enum Phase: Equatable, Sendable {
         /// Nothing is picked, or no composer is live to write into.
         case disabled
         /// This many picked items have no line yet.
@@ -35,10 +35,10 @@ public struct AddToMessage: Equatable, Sendable {
         case inMessage
     }
 
-    public let state: State
+    public let phase: Phase
 
     public var label: String {
-        switch state {
+        switch phase {
         case .disabled: "Add to message"
         case .add(let count): "Add \(count) to message"
         case .update: "Update message"
@@ -47,7 +47,7 @@ public struct AddToMessage: Equatable, Sendable {
     }
 
     public var isEnabled: Bool {
-        switch state {
+        switch phase {
         case .add, .update: true
         case .disabled, .inMessage: false
         }
@@ -63,12 +63,12 @@ public struct AddToMessage: Equatable, Sendable {
 
     public static func of(_ items: [OpenItem], draft: String, canWrite: Bool) -> AddToMessage {
         let picked = picked(items)
-        guard canWrite, !picked.isEmpty else { return AddToMessage(state: .disabled) }
+        guard canWrite, !picked.isEmpty else { return AddToMessage(phase: .disabled) }
         let states = picked.map { OpenItemDraftState.of($0, draft: draft) }
         let missing = states.filter { $0 == .none }.count
-        if missing > 0 { return AddToMessage(state: .add(missing)) }
-        if states.contains(where: { $0 != .inMessage }) { return AddToMessage(state: .update) }
-        return AddToMessage(state: .inMessage)
+        if missing > 0 { return AddToMessage(phase: .add(missing)) }
+        if states.contains(where: { $0 != .inMessage }) { return AddToMessage(phase: .update) }
+        return AddToMessage(phase: .inMessage)
     }
 
     /// The draft with every pick as its line: a line that stands is rewritten where it stands (a
@@ -146,8 +146,11 @@ public enum OpenItemPinRow: Equatable, Identifiable, Sendable {
     }
 
     /// Free items first, then one sub-head per report with its items, each in the order given.
-    public static func rows(for items: [OpenItem], filter: OpenItemPinFilter = .all) -> [OpenItemPinRow] {
-        let shown = items.filter { $0.state == .open && filter.matches($0) }
+    /// `keeping` is an item that stays while closed here, so its Undo stays where it was tapped.
+    public static func rows(for items: [OpenItem], filter: OpenItemPinFilter = .all, keeping: String? = nil)
+        -> [OpenItemPinRow]
+    {
+        let shown = items.filter { ($0.state == .open || $0.id == keeping) && filter.matches($0) }
         var rows = shown.filter { $0.report == nil }.map(OpenItemPinRow.item)
         var order: [String] = []
         var byReport: [String: [OpenItem]] = [:]
@@ -221,7 +224,8 @@ public struct OpenItemSections: Equatable, Sendable {
         var order: [String] = []
         var members: [String: [OpenItem]] = [:]
         for item in items {
-            let key = item.report.map { "report:\($0.id)" } ?? "owner:\(item.owner.sessionId ?? item.owner.kind.rawValue)"
+            let key =
+                item.report.map { "report:\($0.id)" } ?? "owner:\(item.owner.sessionId ?? item.owner.kind.rawValue)"
             if members[key] == nil { order.append(key) }
             members[key, default: []].append(item)
         }
@@ -274,5 +278,63 @@ public enum ReportsBadge {
         if unread > 0 { parts.append("\(unread) unread") }
         if decisions > 0 { parts.append(decisions == 1 ? "1 decision" : "\(decisions) decisions") }
         return parts.joined(separator: " · ")
+    }
+}
+
+extension OpenItemOwner {
+    /// The draft Add to message writes into: the session's own, or the New Session screen's for the
+    /// slot; `nil` for nobody.
+    public var draftKey: String? {
+        switch kind {
+        case .session: sessionId
+        case .new: DraftKey.newSession
+        case .nobody, .unrecognized: nil
+        }
+    }
+
+    /// Whether a composer is there to take the lines: a session that is not closed, or the slot.
+    public var hasLiveComposer: Bool {
+        guard draftKey != nil else { return false }
+        return kind == .new || !isClosed
+    }
+}
+
+extension TransferTarget {
+    /// The target that puts an item back with `owner`, for an Undo.
+    public static func returning(to owner: OpenItemOwner) -> TransferTarget {
+        switch owner.kind {
+        case .session: owner.sessionId.map(TransferTarget.session) ?? .nobody
+        case .new: .newSession
+        case .nobody, .unrecognized: .nobody
+        }
+    }
+}
+
+/// A session the transfer sheet offers.
+public struct TransferCandidate: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    /// Running now; a closed one can still own items and is resumed from where they are read.
+    public let isLive: Bool
+    public let isScheduled: Bool
+}
+
+public enum TransferCandidates {
+    /// The conversations of the namespace the sheet lists: most recently active first, a title
+    /// match for `query`, the owner the subject has now left out.
+    public static func list(sessions: [Session], excluding owner: String?, query: String) -> [TransferCandidate] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var kept: [(Session, String)] = []
+        for session in sessions where session.id != owner {
+            if let kind = session.kind, kind != .conversation { continue }
+            let title = SessionListFormat.displayTitle(for: session)
+            if !needle.isEmpty && !title.lowercased().contains(needle) { continue }
+            kept.append((session, title))
+        }
+        kept.sort { ($0.0.lastActivityAt ?? "") > ($1.0.lastActivityAt ?? "") }
+        return kept.map { session, title in
+            TransferCandidate(
+                id: session.id, title: title, isLive: session.state != .closed, isScheduled: session.taskId != nil)
+        }
     }
 }
