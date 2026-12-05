@@ -49,11 +49,11 @@ public enum QuickAction: String, CaseIterable, Sendable {
             case .weather: "weather"
             case .canteen: "canteen"
             case .scheduler: "scheduler"
-            case .openItems: AppRegistry.openItemsID
             case .usage: "usage"
             case .cameraImport: "camera-import"
             default: nil
             }
+        if self == .openItems { return AppRegistry.openItemsEntry }
         guard let id else { return nil }
         return AppRegistry.all.first { $0.id == id }
     }

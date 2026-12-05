@@ -1,105 +1,225 @@
 import Foundation
 import Observation
 
-/// Open items: everything that waits on the reader or is offered to him, across sessions and
-/// reports. "Needs you" is every open decision (``DecisionsStore/groups``); "You could" is every
-/// open could-act item of a report, read here. A tap on an answer writes the same line a card or a
-/// page writes into that session's draft; "Send them" sends that session's draft as it stands.
-/// App-wide, so the Open items tile's count is current wherever the app is.
+public protocol OpenItemsApiClient: Sendable {
+    func getOpenItems() async throws -> OpenItemsResponse
+    func pickOpenItem(id: String, pick: String?) async throws -> OpenItem
+    func dismissOpenItem(id: String) async throws -> OpenItem
+    func todoOpenItem(id: String) async throws -> OpenItem
+    func reopenOpenItem(id: String) async throws -> OpenItem
+    func transferOpenItem(id: String, to target: TransferTarget) async throws -> OpenItem
+    func transferDynamicReport(id: String, to target: TransferTarget) async throws -> DynamicReport
+}
+
+extension PaiApiClient: OpenItemsApiClient {}
+
+/// Every open item of the caller's namespaces, decisions and suggestions alike: the Open items tab,
+/// the session's pin, the New Session screen's slot line and the Reports tile's count all read it.
+/// A pick is stored on the item on the server (visible on every device, editable until sent); this
+/// store holds no pick of its own. App-wide, refreshed on the notification stream's `decisions`
+/// event, on every stream (re)connect and when a view of items appears.
+///
+/// A Todo or Dismiss leaves the item in ``items`` (state `todo` or `dismissed`) until
+/// ``clearClosed()``, so its card can show Undo where it stood.
 @MainActor
 @Observable
 public final class OpenItemsStore {
-    public private(set) var acts: [OpenReportItem] = []
+    public private(set) var items: [OpenItem] = []
     public private(set) var errorMessage: String?
-    /// The could-act items whose write is in flight, by ``OpenReportItem/id``.
+    /// The items whose write is in flight.
     public private(set) var busy: Set<String> = []
 
-    private let api: DynamicReportsApiClient
+    private let api: OpenItemsApiClient
+    private let capabilities: @MainActor () -> Capabilities
+    /// Reads are numbered as they start; a response applies only when it is newer than the last one
+    /// applied, so a slower older read never overwrites a newer one.
     private var loadSequence = 0
     private var appliedLoad = 0
+    private var pickSequences: [String: Int] = [:]
+    /// Items closed here and still shown with their Undo; a read keeps them.
+    private var keptClosed: [String: OpenItem] = [:]
 
-    public init(api: DynamicReportsApiClient) {
+    public init(api: OpenItemsApiClient, capabilities: @escaping @MainActor () -> Capabilities) {
         self.api = api
+        self.capabilities = capabilities
     }
 
-    /// Reads the open could-act items again. A failed read keeps what was shown.
+    // MARK: Reading
+
+    /// The items that wait, closed-here ones left out.
+    public var openItems: [OpenItem] { items.filter { $0.state == .open } }
+    public var openDecisions: Int { openItems.filter { $0.kind == .decision }.count }
+    public var openSuggestions: Int { openItems.filter { $0.kind == .act }.count }
+    public var sections: OpenItemSections { OpenItemSections(items: items) }
+
+    /// "Open items · 4 + 96": the tab's label, a zero part left out.
+    public var tabTitle: String {
+        switch (openDecisions, openSuggestions) {
+        case (0, 0): "Open items"
+        case (let d, 0): "Open items · \(d)"
+        case (0, let s): "Open items · \(s)"
+        case (let d, let s): "Open items · \(d) + \(s)"
+        }
+    }
+
+    /// One session's items (closed-here included), in reading order.
+    public func items(ofSession sessionId: String) -> [OpenItem] {
+        items.filter { $0.owner.sessionId == sessionId }
+    }
+
+    /// The items the next new session takes over.
+    public var slotItems: [OpenItem] { items.filter { $0.owner.kind == .new } }
+
+    /// One report's items.
+    public func items(inReport reportId: String) -> [OpenItem] {
+        items.filter { $0.report?.id == reportId }
+    }
+
+    /// Reads every open item again. Best-effort: a failed read keeps what was shown.
     public func refresh() async {
+        guard capabilities().canOpenDecisions else { return }
         loadSequence += 1
         let sequence = loadSequence
         do {
-            let items = try await api.getOpenReportItems()
+            let response = try await api.getOpenItems()
             guard sequence > appliedLoad else { return }
             appliedLoad = sequence
-            acts = items.filter { $0.item.kind == .act && $0.item.present }
+            let ids = Set(response.items.map(\.id))
+            var merged: [OpenItem] = []
+            for item in response.items { merged.append(keptClosed[item.id] ?? item) }
+            for closed in keptClosed.values where !ids.contains(closed.id) { merged.append(closed) }
+            items = merged
             errorMessage = nil
         } catch {
-            errorMessage = (error as? PaiError)?.userMessage ?? "The open items could not be loaded."
+            errorMessage = Self.message(for: error, fallback: "The open items could not be loaded.")
         }
     }
 
-    /// How many items wait: open decisions and open could-act items.
-    public func count(decisions: DecisionsStore?) -> Int {
-        (decisions?.open.count ?? 0) + acts.count
-    }
+    // MARK: Writing
 
-    // MARK: - Could-act items
-
-    /// The session whose draft a could-act item's line goes into: its report's session.
-    public func sessionId(for row: OpenReportItem) -> String? {
-        row.report.sessionId
-    }
-
-    /// The answer a line of the draft gives the item, if its report's session is known.
-    public func answerInDraft(_ row: OpenReportItem, drafts: ComposerDrafts) -> String? {
-        guard let sessionId = row.report.sessionId else { return nil }
-        return AnswerLines.actAnswer(title: row.item.title, in: drafts.draftText(for: sessionId))
-    }
-
-    /// Do it (`do it`) or Other (his words): the item's line in its report's session draft, or
-    /// removed when `answer` is `nil`.
-    public func write(_ answer: String?, for row: OpenReportItem, drafts: ComposerDrafts) {
-        guard let sessionId = row.report.sessionId else {
-            errorMessage = "This report has no session to send that to."
-            return
-        }
-        let others = acts.filter { $0.report.id == row.report.id }.map(\.item.title)
-        drafts.setDraftText(
-            key: sessionId,
-            text: AnswerLines.settingAct(
-                title: row.item.title, others: others, answer: answer, in: drafts.draftText(for: sessionId)))
-    }
-
-    /// Todo or Not for me: the item leaves the list once the server took it.
-    public func act(_ action: ReportItemAction, on row: OpenReportItem) async {
-        busy.insert(row.id)
-        defer { busy.remove(row.id) }
+    /// Stores `pick` on the item at once on screen, then on the server; `nil` clears it.
+    public func pick(_ item: OpenItem, _ pick: String?) async {
+        let text = pick?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stored = (text?.isEmpty ?? true) ? nil : text
+        let sequence = (pickSequences[item.id] ?? 0) + 1
+        pickSequences[item.id] = sequence
+        replace(item.id) { $0.picking(stored) }
         do {
-            let item = try await api.putReportItem(
-                reportId: row.report.id, key: row.item.key, change: .action(action, note: nil))
-            if item.state != "open" { acts.removeAll { $0.id == row.id } }
+            let saved = try await api.pickOpenItem(id: item.id, pick: stored)
+            // Later keystrokes already replaced the pick; the answer to an older write must not undo them.
+            guard pickSequences[item.id] == sequence else { return }
+            replace(item.id) { _ in saved }
             errorMessage = nil
         } catch {
-            errorMessage = (error as? PaiError)?.userMessage ?? "That could not be saved."
+            guard pickSequences[item.id] == sequence else { return }
+            errorMessage = Self.message(for: error, fallback: "That pick could not be saved.")
+            await refresh()
         }
     }
 
-    // MARK: - Sending a session's draft
-
-    /// How many lines of the session's draft answer something: "3 in your message".
-    public static func linesInDraft(sessionId: String, drafts: ComposerDrafts) -> Int {
-        AnswerLines.count(in: drafts.draftText(for: sessionId))
+    /// A tap on an offered answer: it becomes the pick, or the pick goes when it already says it.
+    public func choose(_ option: String, for item: OpenItem) async {
+        await pick(item, item.pick == option ? nil : option)
     }
 
-    /// Sends the session's draft as it stands, attachments already uploaded onto it included, and
-    /// empties the composer the way a Send there does.
-    public static func sendDraft(sessionId: String, drafts: DraftStore, outbox: OutboxStore) {
-        let draft = drafts.draft(for: sessionId)
-        let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        let entry = OutboxEntry(
-            target: .session(sessionId: sessionId), text: text,
-            draftAttachmentIds: DraftAttachmentDisplay.claimableIds(draft.attachments, inlineUploadIds: []))
-        drafts.clearAfterSend(key: sessionId)
-        outbox.enqueue(entry)
+    /// The recommendation as the pick of every open decision that has none.
+    public func pickAllRecommended(_ scope: [OpenItem]) async {
+        for item in scope where item.state == .open && item.kind == .decision && item.pick == nil
+            && !item.recommendation.isEmpty
+        {
+            await pick(item, item.recommendation)
+        }
+    }
+
+    /// Todo or Dismiss: the item closes on the server and stays in ``items`` for its Undo.
+    public func close(_ item: OpenItem, as closing: Closing) async {
+        busy.insert(item.id)
+        defer { busy.remove(item.id) }
+        do {
+            let closed: OpenItem
+            switch closing {
+            case .dismissed: closed = try await api.dismissOpenItem(id: item.id)
+            case .todo: closed = try await api.todoOpenItem(id: item.id)
+            }
+            keptClosed[item.id] = closed
+            replace(item.id) { _ in closed }
+            errorMessage = nil
+        } catch {
+            errorMessage = Self.message(for: error, fallback: "That could not be saved.")
+            await refresh()
+        }
+    }
+
+    public enum Closing: Sendable { case dismissed, todo }
+
+    /// Undo of a Todo or Dismiss.
+    public func reopen(_ item: OpenItem) async {
+        busy.insert(item.id)
+        defer { busy.remove(item.id) }
+        do {
+            let reopened = try await api.reopenOpenItem(id: item.id)
+            keptClosed[item.id] = nil
+            replace(item.id) { _ in reopened }
+            errorMessage = nil
+        } catch {
+            errorMessage = Self.message(for: error, fallback: "That could not be undone.")
+            await refresh()
+        }
+    }
+
+    /// Dismisses every open item of `group`, one after the other.
+    public func dismissAll(in group: OpenItemGroup) async {
+        for item in group.items where item.state == .open { await close(item, as: .dismissed) }
+    }
+
+    /// Drops the closed-here items from the list: call when the view that showed their Undo leaves.
+    public func clearClosed() {
+        keptClosed = [:]
+        items.removeAll { $0.state != .open }
+    }
+
+    /// Moves a free item. Returns the words for a toast on success, `nil` when it failed (the
+    /// reason is in ``errorMessage``).
+    @discardableResult
+    public func transfer(_ item: OpenItem, to target: TransferTarget) async -> Bool {
+        busy.insert(item.id)
+        defer { busy.remove(item.id) }
+        do {
+            _ = try await api.transferOpenItem(id: item.id, to: target)
+            errorMessage = nil
+            await refresh()
+            return true
+        } catch {
+            errorMessage = Self.message(for: error, fallback: "That could not be moved.")
+            return false
+        }
+    }
+
+    /// Moves a report and its open items. Returns whether it was taken.
+    @discardableResult
+    public func transferReport(id: String, to target: TransferTarget) async -> Bool {
+        do {
+            _ = try await api.transferDynamicReport(id: id, to: target)
+            errorMessage = nil
+            await refresh()
+            return true
+        } catch {
+            errorMessage = Self.message(for: error, fallback: "That could not be moved.")
+            return false
+        }
+    }
+
+    // MARK: Helpers
+
+    private func replace(_ id: String, with change: (OpenItem) -> OpenItem) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index] = change(items[index])
+    }
+
+    /// The server's own words for a refusal, else the fallback.
+    nonisolated static func message(for error: Error, fallback: String) -> String {
+        guard let error = error as? PaiError else { return fallback }
+        if case .http(409, _) = error { return "This item was answered, closed or changed meanwhile." }
+        return error.userMessage
     }
 }

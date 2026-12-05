@@ -1,15 +1,14 @@
 import Foundation
 
-/// An answer not yet sent is one line of the session's message draft, and nowhere else. A line
-/// `D9: yes` (or the long form `D9 (Title): yes`) at the start of a line answers that session's
-/// decision 9; a line `Do (Raise the Postgres memory…): only for the test` answers the open
-/// could-act item of a report whose session this is and whose title starts so. The server reads
-/// the same lines when the message is sent, marks what they answer and writes each out in full
-/// for the agent, so this grammar is a contract with the backend and the web client.
+/// How an answer sits in the owner's message draft: one line, `D9: yes` or `S5: do it` (long form
+/// `D9 (Title): yes`), at the start of a line. A pick lives on the item on the server; Add to
+/// message writes it as its line. The server reads the same lines when the message is sent, marks
+/// what they answer and writes each out in full for the agent, so this grammar is a contract with
+/// the backend and the web client.
 ///
-/// Every surface reads a card's state from the draft with these functions, so "in your message"
-/// cannot disagree with what Send will carry: deleting the line in the composer opens the card
-/// again, and tapping another answer rewrites the line where it stands.
+/// Every surface reads whether an item is "in your message" from the draft with these functions,
+/// so it cannot disagree with what Send will carry: deleting the line in the composer takes the
+/// item out of the message again.
 public enum AnswerLines {
     /// A could-act item's line names it by this many words of its title, more when another item
     /// starts the same way.
@@ -37,6 +36,27 @@ public enum AnswerLines {
     public static func settingDecision(_ number: Int, answer: String?, in draft: String) -> String {
         let line = answer.flatMap { oneLine($0).isEmpty ? nil : decisionLine(number: number, answer: $0) }
         return setting(line, in: draft) { parseDecision($0)?.number == number }
+    }
+
+    // MARK: Open items (decisions and suggestions)
+
+    /// Each item label (`D7`, `S5`) a line of the draft answers, with the answer as typed after
+    /// the colon. The first line for a label counts; a line with nothing after its colon answers
+    /// nothing.
+    public static func itemAnswers(in draft: String) -> [String: String] {
+        var found: [String: String] = [:]
+        for line in draft.components(separatedBy: "\n") {
+            guard let (label, answer) = parseItem(line), found[label] == nil, !answer.isEmpty else { continue }
+            found[label] = answer
+        }
+        return found
+    }
+
+    /// The draft with the line of `label` set to `answer` where it stands, appended at the end
+    /// when there is none, or removed when `answer` is `nil` or blank.
+    public static func settingItem(_ label: String, answer: String?, in draft: String) -> String {
+        let line = answer.flatMap { oneLine($0).isEmpty ? nil : "\(label): \(oneLine($0))" }
+        return setting(line, in: draft) { parseItem($0)?.label == label }
     }
 
     // MARK: Could-act items
@@ -76,7 +96,7 @@ public enum AnswerLines {
     /// How many lines of the draft are answers of either kind: what the composer counts.
     public static func count(in draft: String) -> Int {
         draft.components(separatedBy: "\n").filter { line in
-            if let decision = parseDecision(line) { return !decision.answer.isEmpty }
+            if let item = parseItem(line) { return !item.answer.isEmpty }
             return parseAct(line).map { !$0.answer.isEmpty } ?? false
         }.count
     }
@@ -85,6 +105,8 @@ public enum AnswerLines {
 
     private static let decisionPattern = try! NSRegularExpression(
         pattern: #"^\s*D([0-9]+)(?:\s*\(.*?\))?:[ \t]*(.*)$"#)
+    private static let itemPattern = try! NSRegularExpression(
+        pattern: #"^\s*([DS][0-9]+)(?:\s*\(.*?\))?:[ \t]*(.*)$"#)
     private static let actPattern = try! NSRegularExpression(pattern: #"^\s*Do \((.+?)\):[ \t]*(.*)$"#)
 
     /// Whether a line's title start names this title, case aside.
@@ -99,6 +121,15 @@ public enum AnswerLines {
             let answerRange = Range(match.range(at: 2), in: line)
         else { return nil }
         return (number, line[answerRange].trimmingCharacters(in: .whitespaces))
+    }
+
+    static func parseItem(_ line: String) -> (label: String, answer: String)? {
+        let range = NSRange(line.startIndex..., in: line)
+        guard let match = itemPattern.firstMatch(in: line, range: range),
+            let labelRange = Range(match.range(at: 1), in: line),
+            let answerRange = Range(match.range(at: 2), in: line)
+        else { return nil }
+        return (String(line[labelRange]), line[answerRange].trimmingCharacters(in: .whitespaces))
     }
 
     static func parseAct(_ line: String) -> (start: String, answer: String)? {

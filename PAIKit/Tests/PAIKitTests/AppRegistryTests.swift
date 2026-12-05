@@ -40,7 +40,7 @@ final class AppRegistryTests: XCTestCase {
             night, ["quick-actions", "me", "todos", "notes", "alarm", "weather", "canteen", "camera-import"])
         XCTAssertEqual(
             Set(listed).subtracting(night),
-            ["sessions", "arc", "scheduler", "usage", "decisions", "reports", "browser"])
+            ["sessions", "arc", "scheduler", "usage", "reports", "browser"])
         XCTAssertTrue(night.contains("quick-actions"))
         XCTAssertTrue(night.contains("camera-import"))
     }

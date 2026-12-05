@@ -32,7 +32,8 @@ public struct AppEntry: Sendable, Identifiable {
 /// so an app added here appears on each with no further edit, and sleep mode keeps it off its
 /// screen only when its route is one of the agents' surfaces.
 public enum AppRegistry {
-    /// Open items keeps the id the Decisions app had: it is what a saved app order names.
+    /// The id the Decisions app had. It is no longer an app of its own (Open items is a tab of
+    /// Reports), so no entry in ``all`` carries it; a saved app order that names it is dropped.
     public static let openItemsID = "decisions"
     public static let reportsID = "reports"
     public static let sessionsID = "sessions"
@@ -62,15 +63,17 @@ public enum AppRegistry {
         AppEntry(id: "camera-import", title: "Camera Import", systemImage: "camera.on.rectangle", route: .cameraImport),
         AppEntry(id: "usage", title: "Usage", systemImage: "gauge.with.dots.needle.33percent", route: .usage),
         AppEntry(
-            id: openItemsID, title: "Open items", systemImage: "tray.full", route: .openItems,
-            isAvailable: { $0.canOpenDecisions }),
-        AppEntry(
             id: reportsID, title: "Reports", systemImage: "doc.richtext", route: .reports,
             isAvailable: { $0.canOpenReports }),
         AppEntry(
             id: "browser", title: "Browser", systemImage: "globe", route: .browserList,
             isAvailable: { $0.canOpenBrowser }),
     ]
+
+    /// What the Open items quick action opens: a screen of the Reports app, with no tile of its own.
+    public static let openItemsEntry = AppEntry(
+        id: openItemsID, title: "Open items", systemImage: "tray.full", route: .openItems,
+        isAvailable: { $0.canOpenDecisions })
 
     /// What the Apps list shows this person.
     public static func listed(for capabilities: Capabilities, in entries: [AppEntry] = all) -> [AppEntry] {
