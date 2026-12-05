@@ -1,57 +1,54 @@
 import PAIKit
 import SwiftUI
 
-/// One report: its page, and under it the composer of the session it came from. A tap on an
-/// answer in the page writes its line into that session's draft, which the composer here shows
-/// and sends; the session screen shows the same draft. Swift port of `ReportViewer.tsx`. Back is
-/// the navigation stack's own: a report opened from a session's reply sits on top of that session.
+/// The reader: one report's page, the reports either side of it on the list it was opened from a
+/// swipe away, and under the page the bar of the session that owns the report. Swift port of
+/// `ReportViewer.tsx`. Back is the navigation stack's own: a report opened from a session's reply
+/// sits on top of that session, with nothing to page through.
 struct ReportViewerScreen: View {
     let reportID: String
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.scenePhase) private var scenePhase
-    @State private var store: ReportViewerStore?
+    @State private var reader: ReportViewerModel?
+    @State private var handle = ReportPagerHandle()
     @State private var pendingLink: URL?
     @State private var confirmingDelete = false
-    @State private var failure: String?
-    @State private var continuing = false
 
     var body: some View {
         VStack(spacing: 0) {
-            if let store {
-                content(store)
+            if let reader {
+                content(reader.reader)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationTitle(store?.report?.title ?? "Report")
+        .navigationTitle(reader?.reader.current.report?.title ?? "Report")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .accessibilityIdentifier("report-viewer-screen")
         .fixtureFact("reportBar", barFact)
-        // Again on every return to this screen (from the session or the new-session screen
-        // pushed over it): the report's session is watched only while it is on screen.
         .task {
-            guard let connection = environment.connection else { return }
-            let current = store ?? makeStore(connection)
-            if store == nil {
-                store = current
-                await current.load()
-            }
-            if let sessionId = current.report?.sessionId { await connection.decisions.watch(sessionId: sessionId) }
-            current.appeared()
+            guard reader == nil, let connection = environment.connection else { return }
+            let model = ReportViewerModel(openedId: reportID, connection: connection)
+            reader = model
+            await model.reader.prepare(reportID)
+            model.reader.current.appeared()
         }
         .onDisappear {
-            guard let store else { return }
-            if let sessionId = store.report?.sessionId {
-                environment.connection?.decisions.unwatch(sessionId: sessionId)
-            }
+            guard let reader else { return }
+            let current = reader.reader.current
             Task {
-                await store.leave()
-                if let report = store.report { environment.connection?.reports.replace(report) }
+                await current.leave()
+                for report in reader.reader.reports { environment.connection?.reports.replace(report) }
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { store?.appeared() } else { Task { await store?.leave() } }
+            guard let current = reader?.reader.current else { return }
+            if phase == .active { current.appeared() } else { Task { await current.leave() } }
+        }
+        // The stream's `reports` event: an item picked on another device, an owner that changed.
+        .onChange(of: environment.connection?.reports.changes) { _, _ in
+            Task { await reader?.reader.current.refresh() }
         }
         .confirmationDialog(
             "Open this link?", isPresented: Binding(get: { pendingLink != nil }, set: { if !$0 { pendingLink = nil } }),
@@ -64,109 +61,51 @@ struct ReportViewerScreen: View {
             Button("Cancel", role: .cancel) { pendingLink = nil }
         }
         .confirmationDialog("Delete this report for good?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                Task {
-                    if await store?.delete() == true {
-                        environment.connection?.reports.remove(id: reportID)
-                        environment.router.pop()
-                    }
-                }
-            }
+            Button("Delete", role: .destructive) { Task { await delete() } }
             Button("Cancel", role: .cancel) {}
         }
     }
 
-    private func makeStore(_ connection: AppEnvironment.Connection) -> ReportViewerStore {
-        let sessions = connection.sessions
-        return ReportViewerStore(
-            reportID: reportID, api: connection.apiClient, drafts: connection.drafts, decisions: connection.decisions,
-            sessionLoads: { id in
-                await sessions.ensureSessionLoaded(id: id)
-                return sessions.session(withId: id) != nil
-            })
-    }
-
-    /// Whether the composer is shown, and how many answer lines its draft carries.
+    /// Whether a live composer is shown, and how many answer lines its draft carries.
     private var barFact: String {
-        guard let store, store.hasComposer, let sessionId = store.report?.sessionId,
-            let drafts = environment.connection?.drafts
+        guard let store = reader?.reader.current, let sessionId = store.report?.owner.sessionId,
+            store.ownerState == .live, let drafts = environment.connection?.drafts
         else { return "none" }
         return "bar,\(AnswerLines.count(in: drafts.draftText(for: sessionId)))"
     }
 
     @ViewBuilder
-    private func content(_ store: ReportViewerStore) -> some View {
-        if let error = failure ?? store.errorMessage {
-            Text(error)
-                .font(PaiTypography.body.font)
-                .foregroundStyle(PaiPalette.Semantic.textMuted)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(32)
-        } else if let html = store.pageHTML {
-            ReportWebView(
-                html: html,
-                onMessage: { store.receive(json: $0) },
-                onConnect: { store.deliver = $0 },
-                onOpenLink: { pendingLink = $0 },
-                onFailure: { failure = $0 }
-            )
+    private func content(_ reader: ReportReader) -> some View {
+        ReportPagerView(reader: reader, handle: handle, onOpenLink: { pendingLink = $0 })
             .accessibilityIdentifier("report-page")
-            // Every change of an item's state, whoever caused it (a tap here, a line deleted in the
-            // composer, an answer from another device), reaches the page.
-            .onChange(of: store.itemsMessage) { _, message in store.deliver?(message) }
-        } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+            .overlay(alignment: .bottomTrailing) { archiveButton(reader.current) }
+        let store = reader.current
         if let notice = store.notice {
             noticeBar(notice) { store.dismissNotice() }
         }
-        if store.hasComposer, let sessionID = store.report?.sessionId, store.errorMessage == nil {
-            Divider()
-            sessionLine(store, sessionID: sessionID)
-            ComposerBar(sessionID: sessionID) {
-                Task { await store.refresh() }
-            }
+        if store.report != nil {
+            ReportOwnerBar(store: store)
         }
     }
 
-    /// The session the composer writes to, and the way to take the report elsewhere instead.
-    private func sessionLine(_ store: ReportViewerStore, sessionID: String) -> some View {
-        HStack(spacing: 8) {
+    /// Archive, or Unarchive in the Archive view: the one action a reader takes on report after
+    /// report, so it sits under the thumb.
+    @ViewBuilder
+    private func archiveButton(_ store: ReportViewerStore) -> some View {
+        if let report = store.report {
             Button {
-                environment.router.surface(.session(id: sessionID))
+                Task { await setArchived(!report.archived) }
             } label: {
-                Label(store.report?.sessionTitle ?? "The session", systemImage: "bubble.left")
-                    .lineLimit(1)
+                Image(systemName: report.archived ? "tray.and.arrow.up" : "archivebox")
+                    .font(.title3)
+                    .frame(width: 52, height: 52)
+                    .background(.regularMaterial, in: Circle())
+                    .overlay(Circle().strokeBorder(PaiPalette.Semantic.borderStrong))
             }
-            .accessibilityLabel("Open the session")
-            Spacer(minLength: 8)
-            Button {
-                continueInNewSession(store)
-            } label: {
-                Label("Continue in a new session", systemImage: "arrow.turn.up.right")
-                    .lineLimit(1)
-            }
-            .disabled(continuing)
-            .accessibilityIdentifier("report-continue")
-        }
-        .font(PaiTypography.caption.font)
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-    }
-
-    /// Opens the new-session screen on top of this report with the writer's folder and a first
-    /// line naming the report; Back on that screen returns here.
-    private func continueInNewSession(_ store: ReportViewerStore) {
-        guard let drafts = environment.connection?.drafts, let report = store.report else { return }
-        continuing = true
-        Task {
-            defer { continuing = false }
-            guard let prefill = await store.continuation() else { return }
-            drafts.selectWorkingDir(prefill.workingDir)
-            drafts.setDraftText(key: DraftKey.newSession, text: prefill.text)
-            ReportContinuationRequest.shared.arm(.init(id: report.id, title: report.title))
-            environment.router.push(.createSession)
+            .buttonStyle(.plain)
+            .padding(16)
+            .accessibilityLabel(report.archived ? "Unarchive" : "Archive")
+            .accessibilityIdentifier("report-archive")
         }
     }
 
@@ -187,20 +126,111 @@ struct ReportViewerScreen: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            if store?.report != nil {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            AppsButton()
+            if let report = reader?.reader.current.report {
                 Menu {
-                    Button("Mark unread", systemImage: "circle.fill") {
-                        Task {
-                            if await store?.markUnread() == true { await environment.connection?.reports.load() }
-                        }
-                    }
-                    Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    menuItems(report)
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis")
                 }
                 .accessibilityLabel("Report actions")
+                .accessibilityIdentifier("report-actions")
             }
         }
+    }
+
+    @ViewBuilder
+    private func menuItems(_ report: DynamicReport) -> some View {
+        if report.unread {
+            Button("Mark read", systemImage: "envelope.open") { Task { await markRead() } }
+        } else {
+            Button("Mark unread", systemImage: "envelope.badge") { Task { await markUnread() } }
+        }
+        if report.archived {
+            Button("Unarchive", systemImage: "tray.and.arrow.up") { Task { await setArchived(false) } }
+        } else {
+            Button("Archive", systemImage: "archivebox") { Task { await setArchived(true) } }
+        }
+        Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+    }
+
+    // MARK: Actions
+
+    private func markRead() async {
+        guard let store = reader?.reader.current else { return }
+        await store.markReadNow()
+        await environment.connection?.reports.load()
+    }
+
+    private func markUnread() async {
+        guard let store = reader?.reader.current else { return }
+        if await store.markUnread() { await environment.connection?.reports.load() }
+    }
+
+    /// Archive or unarchive the report on screen. In a view it no longer belongs to, it leaves the
+    /// path and the neighbour in the direction last moved slides in; with none, back to the list.
+    private func setArchived(_ archived: Bool) async {
+        guard let model = reader, let connection = environment.connection else { return }
+        let store = model.reader.current
+        let id = store.reportID
+        guard await store.setArchived(archived) else { return }
+        let leavesView = model.reader.paging.view.map { $0 == .archive ? !archived : archived } ?? archived
+        let list = connection.reports
+        connection.toasts.show(
+            archived ? "Archived" : "Moved to the inbox",
+            action: ToastMessage.Action(label: "Undo") {
+                Task {
+                    guard await store.setArchived(!archived) else { return }
+                    model.reader.paging.restore(id)
+                    await list.load()
+                }
+            })
+        await connection.reports.load()
+        if leavesView { leave() }
+    }
+
+    private func delete() async {
+        guard let model = reader, let connection = environment.connection else { return }
+        let store = model.reader.current
+        guard await store.delete() else { return }
+        connection.reports.remove(id: store.reportID)
+        leave()
+    }
+
+    /// The report on screen left the path: on to its neighbour, or back to the list.
+    private func leave() {
+        guard let model = reader else { return }
+        switch model.reader.removeCurrent() {
+        case .advance(_, let direction):
+            handle.controller?.slideToCurrent(from: direction)
+        case .exhausted:
+            environment.router.pop()
+        }
+    }
+}
+
+/// The reader as the screen holds it: made once per screen, from the path the list armed for the
+/// report it opened.
+@MainActor
+@Observable
+final class ReportViewerModel {
+    let reader: ReportReader
+
+    init(openedId: String, connection: AppEnvironment.Connection) {
+        let sessions = connection.sessions
+        let api = connection.apiClient
+        let drafts = connection.drafts
+        reader = ReportReader(
+            openedId: openedId, path: ReportPathRequest.shared.take(openedId: openedId),
+            makeStore: { id in
+                ReportViewerStore(
+                    reportID: id, api: api, drafts: drafts,
+                    sessionLoads: { sessionId in
+                        await sessions.ensureSessionLoaded(id: sessionId)
+                        return sessions.session(withId: sessionId) != nil
+                    })
+            },
+            log: { ReportPagerLog.line($0) })
     }
 }

@@ -7,43 +7,53 @@ public enum ReportPageMessage: Equatable, Sendable {
     /// How far the reader has scrolled, in the page's own pixels, and the furthest share (0 to 1) of
     /// the page's height the bottom of the screen has reached; `nil` from a page that sends none.
     case position(Double, progress: Double?)
-    /// A tap on an answer of a decision, or Do it / Other on a could-act item (`answer` the note,
-    /// `do it` when none): its line goes into the session's draft. `nil` takes it back.
+    /// An answer chosen on an open item (an option, Do it, or the text under Other), stored on
+    /// the item as its pick. `nil` clears it.
     case pick(key: String, answer: String?)
     /// A thumb on a votable topic: -1, 1, or 0 to clear it.
     case vote(key: String, value: Int)
-    /// Todo, Not for me, or back to open, on a could-act item.
+    /// Todo, Dismiss, or Reopen, on a decision or a suggestion. `note` is the text in the item's
+    /// open Other field on a Todo.
     case act(key: String, action: ReportItemAction, note: String?)
     /// The fingerprints of the page's blocks in reading order, for the change marks.
     case blocks([String])
+    /// An arrow key pressed while the page had focus: Left is `prev`, Right is `next`.
+    case nav(ReportNavDirection)
 }
 
-/// What a could-act item's `act` asks for.
+/// Which way a page's `nav` asks to go: `prev` is the newer report, `next` the older one.
+public enum ReportNavDirection: String, Sendable, Equatable {
+    case prev, next
+}
+
+/// What an item's `act` asks for.
 public enum ReportItemAction: String, Sendable, Equatable {
     case todo, dismiss, reopen
 }
 
 /// One item's state as the page draws it (`ItemState` of the protocol).
 public struct ReportItemState: Equatable, Sendable, Encodable {
+    /// `decision`, `act` (a suggestion) or `topic`.
     public let kind: String
-    /// `open`, `drafted` (a line of the draft answers it), `sent`, `answered`, `withdrawn`,
-    /// `moved`, `todo`, `dismissed` or `closed`.
+    /// `open`, `answered`, `dismissed`, `todo`, `withdrawn`, `expired` or `moved`.
     public let state: String
-    /// `D7` for a decision.
+    /// `D7` or `S7`; `nil` while the item has no owner to number it.
     public let label: String?
-    /// A decision's answer once answered.
+    /// The answer once answered.
     public let answer: String?
-    /// The text of the drafted line, or what was sent.
+    /// The stored pick of an open item.
     public let pick: String?
     public let vote: Int
-    /// When it was answered, sent or made a todo.
+    /// Whether the owner's draft holds the item's line.
+    public let inMessage: Bool
+    /// When it was answered or closed.
     public let at: String?
-    /// The title of the session a moved card went to.
+    /// The title of the session a moved item went to.
     public let movedTo: String?
 
     public init(
         kind: String, state: String, label: String? = nil, answer: String? = nil, pick: String? = nil, vote: Int = 0,
-        at: String? = nil, movedTo: String? = nil
+        inMessage: Bool = false, at: String? = nil, movedTo: String? = nil
     ) {
         self.kind = kind
         self.state = state
@@ -51,12 +61,14 @@ public struct ReportItemState: Equatable, Sendable, Encodable {
         self.answer = answer
         self.pick = pick
         self.vote = vote
+        self.inMessage = inMessage
         self.at = at
         self.movedTo = movedTo
     }
 
     enum CodingKeys: String, CodingKey {
         case kind, state, label, answer, pick, vote, at
+        case inMessage = "in_message"
         case movedTo = "moved_to"
     }
 
@@ -68,6 +80,7 @@ public struct ReportItemState: Equatable, Sendable, Encodable {
         try container.encode(answer, forKey: .answer)
         try container.encode(pick, forKey: .pick)
         try container.encode(vote, forKey: .vote)
+        try container.encode(inMessage, forKey: .inMessage)
         try container.encodeIfPresent(at, forKey: .at)
         try container.encodeIfPresent(movedTo, forKey: .movedTo)
     }
@@ -77,13 +90,13 @@ public struct ReportItemState: Equatable, Sendable, Encodable {
 /// `docs/architecture/dynamic-reports.md` in pai-cloud defines it and
 /// `web/src/apps/reports/reportProtocol.ts` implements it. This file is its Swift twin.
 ///
-/// Every message is a JSON object `{protocol: "pai-report", version: 1, type, ...}`. The page is
+/// Every message is a JSON object `{protocol: "pai-report", version: 2, type, ...}`. The page is
 /// never trusted, so anything that is not a well-formed message of this protocol is `nil`, and
-/// nothing a page says sends a message or answers a decision: a pick only writes a line into the
-/// draft the reader sends himself.
+/// nothing a page says sends a message: a pick is stored on the item, and only the reader's own
+/// send carries it to a session.
 public enum ReportProtocol {
     public static let name = "pai-report"
-    public static let version = 1
+    public static let version = 2
 
     /// The longest answer a page may hand over.
     public static let answerMaxCharacters = 4000
@@ -91,10 +104,9 @@ public enum ReportProtocol {
     public static let blocksMax = 2000
     public static let blockMaxCharacters = 16
 
-    /// The `type` of every message a page may post. A host hands exactly these to ``parse(json:)``:
-    /// a type missing here never arrives, whatever the page sends.
+    /// The `type` of every message a page may post; any other is not parsed.
     public enum PageMessageType: String, CaseIterable, Sendable {
-        case ready, position, pick, vote, act, blocks
+        case ready, position, pick, vote, act, blocks, nav
     }
 
     /// A message the page posted, or `nil` when it is not a well-formed one of this protocol.
@@ -147,6 +159,10 @@ public enum ReportProtocol {
                 blocks.append(block)
             }
             return .blocks(blocks)
+        case .nav:
+            guard case .string(let raw)? = object["direction"], let direction = ReportNavDirection(rawValue: raw)
+            else { return nil }
+            return .nav(direction)
         }
     }
 
@@ -155,33 +171,18 @@ public enum ReportProtocol {
         return key
     }
 
-    /// What the host offers this reader: Todo on a could-act item, and a message to send the
-    /// lines with.
-    public struct Can: Equatable, Sendable, Encodable {
-        public let todo: Bool
-        public let send: Bool
-
-        public init(todo: Bool, send: Bool) {
-            self.todo = todo
-            self.send = send
-        }
-    }
-
-    /// The `init` message the host answers each `ready` with: the state of every item, what this
-    /// reader can do, the block fingerprints of the last read when the report changed since, and
-    /// the reading position to return to.
-    public static func initMessage(
-        items: [String: ReportItemState], can: Can, seen: [String]?, position: Double?
-    ) -> String {
+    /// The `init` message the host answers each `ready` with: the state of every item, the block
+    /// fingerprints of the last read when the report changed since, and the reading position to
+    /// return to.
+    public static func initMessage(items: [String: ReportItemState], seen: [String]?, position: Double?) -> String {
         struct Message: Encodable {
             let items: [String: ReportItemState]
-            let can: Can
             let seen: [String]?
             let position: Double?
 
             enum CodingKeys: String, CodingKey {
                 case protocolName = "protocol"
-                case version, type, items, can, seen, position
+                case version, type, items, seen, position
             }
 
             func encode(to encoder: Encoder) throws {
@@ -190,38 +191,11 @@ public enum ReportProtocol {
                 try container.encode(ReportProtocol.version, forKey: .version)
                 try container.encode("init", forKey: .type)
                 try container.encode(items, forKey: .items)
-                try container.encode(can, forKey: .can)
                 try container.encode(seen, forKey: .seen)
                 try container.encode(position, forKey: .position)
             }
         }
-        return encode(Message(items: items, can: can, seen: seen, position: position))
-    }
-
-    /// The `init` a page published before the report kit gets: its stored answers, shown
-    /// read-only, with no session and no composer, so it offers nothing to send.
-    public static func readOnlyInitMessage(answers: [String: PaiJSONValue], position: Double?) -> String {
-        struct Message: Encodable {
-            let answers: [String: PaiJSONValue]
-            let position: Double?
-
-            enum CodingKeys: String, CodingKey {
-                case protocolName = "protocol"
-                case version, type, answers, session, position, composer
-            }
-
-            func encode(to encoder: Encoder) throws {
-                var container = encoder.container(keyedBy: CodingKeys.self)
-                try container.encode(ReportProtocol.name, forKey: .protocolName)
-                try container.encode(ReportProtocol.version, forKey: .version)
-                try container.encode("init", forKey: .type)
-                try container.encode(answers, forKey: .answers)
-                try container.encodeNil(forKey: .session)
-                try container.encode(position, forKey: .position)
-                try container.encode(false, forKey: .composer)
-            }
-        }
-        return encode(Message(answers: answers, position: position))
+        return encode(Message(items: items, seen: seen, position: position))
     }
 
     /// The `failed` message: a tap on `key` the host could not carry out, and why.

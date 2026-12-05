@@ -177,7 +177,7 @@ extension PaiFixtures {
         <style>
           body { font: 16px -apple-system, sans-serif; margin: 16px; color: #1c2430; }
           .card { border: 1px solid #c7d0dc; border-radius: 10px; padding: 12px; margin: 12px 0; }
-          .card.drafted { border-color: #d39b1c; background: #fdf4e1; }
+          .card.picked { border-color: #d39b1c; background: #fdf4e1; }
           .card.answered { border-color: #2f9d5a; background: #e6f6ec; }
           button { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid #c7d0dc; background: #fff; margin: 4px 4px 0 0; }
           .state { font-size: 13px; color: #6b7686; margin-top: 6px; }
@@ -188,24 +188,27 @@ extension PaiFixtures {
             <button data-answer="yes">yes</button><button data-answer="no">no</button>
             <div class="state"></div></div>
           <div class="card" id="warm-cache"><b>You could</b> Warm the build cache before the rollout<br>
-            <button data-answer="do it">Do it</button><button data-act="todo">Todo</button><button data-act="dismiss">Not for me</button>
+            <button data-answer="do it">Do it</button><button data-act="todo">Todo</button><button data-act="dismiss">Dismiss</button>
             <div class="state"></div></div>
           <script>
-            function post(m) { m.protocol = 'pai-report'; m.version = 1; window.parent.postMessage(m, '*'); }
+            function post(m) {
+              m.protocol = 'pai-report'; m.version = 2;
+              window.webkit.messageHandlers.paiReport.postMessage(JSON.stringify(m));
+            }
             var items = {};
             function draw() {
               Object.keys(items).forEach(function (key) {
                 var el = document.getElementById(key); if (!el) return;
                 var s = items[key];
-                el.className = 'card ' + s.state;
-                el.querySelector('.state').textContent = s.state === 'drafted' ? 'In your message: ' + s.pick
+                el.className = 'card ' + (s.pick ? 'picked' : s.state);
+                el.querySelector('.state').textContent = s.pick ? (s.in_message ? 'In your message: ' : 'Picked: ') + s.pick
                   : s.state === 'answered' ? 'Answered: ' + s.answer : s.state;
               });
             }
             document.querySelectorAll('[data-answer]').forEach(function (b) {
               b.onclick = function () {
                 var key = b.closest('.card').id, s = items[key] || {};
-                post({type: 'pick', key: key, answer: s.state === 'drafted' && s.pick === b.dataset.answer ? null : b.dataset.answer});
+                post({type: 'pick', key: key, answer: s.pick === b.dataset.answer ? null : b.dataset.answer});
               };
             });
             document.querySelectorAll('[data-act]').forEach(function (b) {
@@ -213,7 +216,7 @@ extension PaiFixtures {
             });
             window.addEventListener('message', function (e) {
               var m = e.data;
-              if (!m || m.protocol !== 'pai-report') return;
+              if (e.source !== window || !m || m.protocol !== 'pai-report' || m.version !== 2) return;
               if (m.type === 'init' || m.type === 'items') { items = m.items || {}; draw(); }
               if (m.type === 'init') post({type: 'blocks', blocks: ['a1', 'b2', 'c3']});
             });

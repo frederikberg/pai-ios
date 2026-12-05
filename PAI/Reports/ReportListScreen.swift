@@ -1,8 +1,9 @@
 import PAIKit
 import SwiftUI
 
-/// The Reports app, in two tabs. Reports: the caller's reports under the filters (unread only,
-/// kind, family, search), unread first, then newest; the filters are kept on this iPhone. Open
+/// The Reports app, in two tabs. Reports: the caller's reports in one view (Inbox, Unread,
+/// Archive) under the type filter and search, newest first; view and filter are kept on this
+/// iPhone. Open
 /// items: everything that waits on the reader across reports and sessions. Swift port of
 /// `ReportList.tsx`; a tap opens the report on top of this list.
 struct ReportListScreen: View {
@@ -75,18 +76,23 @@ struct ReportListScreen: View {
     }
 }
 
-/// The Reports tab: search, filter chips, and the rows.
+/// The Reports tab: the view (Inbox, Unread, Archive), the type filter, search, and the rows.
 private struct ReportListContent: View {
     @Environment(AppEnvironment.self) private var environment
     let store: ReportListStore
     @Binding var searchText: String
     @Binding var confirmingDelete: DynamicReport?
+    @State private var showingFilter = false
 
     var body: some View {
         List {
             Section {
-                ReportFilterChips(store: store)
+                controls
                     .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                if !store.query.types.isEmpty {
+                    activeFilter
+                        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 4, trailing: 12))
+                }
             }
             rows
         }
@@ -98,6 +104,10 @@ private struct ReportListContent: View {
         }
         .refreshable { await store.load() }
         .overlay { emptyState }
+        .sheet(isPresented: $showingFilter) {
+            ReportFilterSheet(store: store)
+                .presentationDetents([.medium, .large])
+        }
         .fixtureFact("reportsShown", String(store.shown.count))
     }
 
@@ -107,19 +117,72 @@ private struct ReportListContent: View {
         Task { await store.setQuery(next) }
     }
 
+    private var viewBinding: Binding<ReportListView> {
+        Binding(
+            get: { store.query.view },
+            set: { view in
+                var next = store.query
+                next.view = view
+                Task { await store.setQuery(next) }
+            })
+    }
+
+    private var controls: some View {
+        HStack(spacing: 8) {
+            Picker("View", selection: viewBinding) {
+                ForEach(ReportListView.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("report-view")
+            Button {
+                showingFilter = true
+            } label: {
+                Label(filterLabel, systemImage: "line.3.horizontal.decrease")
+                    .font(PaiTypography.captionEmphasized.font)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("report-filter")
+        }
+    }
+
+    private var filterLabel: String {
+        store.query.types.isEmpty ? "Filter" : "Filter · \(store.query.types.count)"
+    }
+
+    /// "Showing: PAI reports, ai" and the way to clear it.
+    private var activeFilter: some View {
+        HStack(spacing: 6) {
+            Text("Showing: " + store.query.types.map(ReportTypeName.of).joined(separator: ", "))
+                .font(PaiTypography.caption.font)
+                .foregroundStyle(PaiPalette.Semantic.textSecondary)
+                .lineLimit(1)
+            Button {
+                var next = store.query
+                next.types = []
+                Task { await store.setQuery(next) }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(PaiPalette.Semantic.textMuted)
+            .accessibilityLabel("Clear the filter")
+        }
+    }
+
     @ViewBuilder
     private var rows: some View {
         ForEach(store.shown) { report in
             Button {
-                environment.router.push(.report(id: report.id))
+                open(report)
             } label: {
                 ReportRow(row: ReportListRow(report), createdAt: report.createdAt)
             }
             .accessibilityIdentifier("report-row-\(report.id)")
+            .swipeActions(edge: .leading, allowsFullSwipe: true) { readAction(report) }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) { archiveAction(report) }
             .contextMenu {
-                if !report.unread {
-                    Button("Mark unread", systemImage: "circle.fill") { Task { await store.markUnread(id: report.id) } }
-                }
+                readAction(report)
+                archiveAction(report)
                 Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = report }
             }
         }
@@ -127,6 +190,37 @@ private struct ReportListContent: View {
             Button("Older reports") { Task { await store.loadMore() } }
                 .frame(maxWidth: .infinity)
         }
+    }
+
+    /// Opens the report with the list as shown as the path the reader swipes along.
+    private func open(_ report: DynamicReport) {
+        ReportPathRequest.shared.arm(
+            openedId: report.id, path: ReportPath(rows: store.shown.map(\.id), view: store.query.view))
+        environment.router.push(.report(id: report.id))
+    }
+
+    private func readAction(_ report: DynamicReport) -> some View {
+        Button {
+            Task {
+                if report.unread { await store.markRead(id: report.id) } else { await store.markUnread(id: report.id) }
+            }
+        } label: {
+            Label(
+                report.unread ? "Mark read" : "Mark unread",
+                systemImage: report.unread ? "envelope.open" : "envelope.badge")
+        }
+        .tint(PaiPalette.primary500)
+    }
+
+    private func archiveAction(_ report: DynamicReport) -> some View {
+        Button {
+            Task { await store.setArchived(id: report.id, !report.archived) }
+        } label: {
+            Label(
+                report.archived ? "Unarchive" : "Archive",
+                systemImage: report.archived ? "tray.and.arrow.up" : "archivebox")
+        }
+        .tint(.orange)
     }
 
     @ViewBuilder
@@ -152,58 +246,103 @@ private struct ReportListContent: View {
     }
 
     private var emptyText: String {
-        store.query == ReportListQuery()
-            ? "No reports yet. When a session or a scheduled run publishes one, it shows up here."
-            : "No report matches these filters."
+        let query = store.query
+        if !query.types.isEmpty || !query.text.isEmpty { return "No report matches these filters." }
+        switch query.view {
+        case .inbox: return "No reports yet. When a session or a scheduled run publishes one, it shows up here."
+        case .unread: return "Nothing unread."
+        case .archive: return "Nothing archived."
+        }
     }
 }
 
-/// Unread only, the two kinds and the families, as chips; a chosen chip is filled.
-private struct ReportFilterChips: View {
+/// The type filter: Session reports, PAI reports, then every family with its count, ticked to
+/// show; a report of any ticked type is shown. Search narrows the rows; the ticks apply when the
+/// sheet closes, by Done or by a swipe down.
+private struct ReportFilterSheet: View {
+    @Environment(\.dismiss) private var dismiss
     let store: ReportListStore
+    @State private var chosen: [String] = []
+    @State private var search = ""
+    @FocusState private var searchFocused: Bool
+
+    private struct Row: Identifiable {
+        let type: String
+        let count: Int?
+        var id: String { type }
+    }
+
+    private var rows: [Row] {
+        let kinds = store.facets?.kinds
+        let all =
+            [Row(type: "session", count: kinds?.session), Row(type: "pai", count: kinds?.pai)]
+            + (store.facets?.families ?? []).map { Row(type: $0.family, count: $0.total) }
+        let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !needle.isEmpty else { return all }
+        return all.filter { ReportTypeName.of($0.type).lowercased().contains(needle) }
+    }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                chip(unreadLabel, on: store.query.unreadOnly) { $0.unreadOnly.toggle() }
-                chip("Session reports", on: store.query.kind == .session) { query in
-                    query.kind = query.kind == .session ? nil : .session
-                }
-                chip("PAI reports", on: store.query.kind == .pai) { query in
-                    query.kind = query.kind == .pai ? nil : .pai
-                    if query.kind == nil { query.family = nil }
-                }
-                ForEach(store.facets?.families ?? []) { family in
-                    chip(family.family, on: store.query.family == family.family) { query in
-                        query.family = query.family == family.family ? nil : family.family
+        NavigationStack {
+            List {
+                TextField("Search types", text: $search)
+                    .focused($searchFocused)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                ForEach(rows) { row in
+                    Button {
+                        toggle(row.type)
+                    } label: {
+                        HStack {
+                            Text(ReportTypeName.of(row.type))
+                                .foregroundStyle(PaiPalette.Semantic.textPrimary)
+                            Spacer()
+                            if let count = row.count {
+                                Text(String(count))
+                                    .font(PaiTypography.caption.font)
+                                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+                            }
+                            Image(systemName: "checkmark")
+                                .opacity(chosen.contains(row.type) ? 1 : 0)
+                                .foregroundStyle(PaiPalette.primary500)
+                        }
                     }
+                    .accessibilityAddTraits(chosen.contains(row.type) ? .isSelected : [])
+                }
+            }
+            .listStyle(.plain)
+            .navigationTitle("Show types")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Clear") { chosen = [] }
+                        .disabled(chosen.isEmpty)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
                 }
             }
         }
-        .accessibilityIdentifier("report-filters")
-    }
-
-    private var unreadLabel: String {
-        guard let unread = store.facets?.unread, unread > 0 else { return "Unread" }
-        return "Unread \(unread)"
-    }
-
-    private func chip(_ label: String, on: Bool, change: @escaping (inout ReportListQuery) -> Void) -> some View {
-        Button {
-            var next = store.query
-            change(&next)
-            Task { await store.setQuery(next) }
-        } label: {
-            Text(label)
-                .font(PaiTypography.captionEmphasized.font)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .foregroundStyle(on ? Color.white : PaiPalette.Semantic.textPrimary)
-                .background(on ? PaiPalette.primary500 : Color.clear, in: Capsule())
-                .overlay(Capsule().strokeBorder(on ? PaiPalette.primary500 : PaiPalette.Semantic.borderStrong))
+        .onAppear {
+            chosen = store.query.types
+            searchFocused = true
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .onDisappear { apply() }
+        .accessibilityIdentifier("report-filter-sheet")
+    }
+
+    private func toggle(_ type: String) {
+        if let index = chosen.firstIndex(of: type) {
+            chosen.remove(at: index)
+        } else {
+            chosen.append(type)
+        }
+    }
+
+    private func apply() {
+        var next = store.query
+        next.types = chosen
+        Task { await store.setQuery(next) }
     }
 }
 
