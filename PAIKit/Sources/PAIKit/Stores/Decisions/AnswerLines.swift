@@ -10,10 +10,6 @@ import Foundation
 /// so it cannot disagree with what Send will carry: deleting the line in the composer takes the
 /// item out of the message again.
 public enum AnswerLines {
-    /// A could-act item's line names it by this many words of its title, more when another item
-    /// starts the same way.
-    public static let actTitleWords = 4
-
     // MARK: Decisions
 
     public static func decisionLine(number: Int, answer: String) -> String {
@@ -59,45 +55,10 @@ public enum AnswerLines {
         return setting(line, in: draft) { parseItem($0)?.label == label }
     }
 
-    // MARK: Could-act items
-
-    /// The start of `title` a line names the item by: ``actTitleWords`` words, a word more while
-    /// one of `others` starts the same way, the whole title when it is that short.
-    public static func actTitleStart(_ title: String, others: [String] = []) -> String {
-        let words = title.split(whereSeparator: \.isWhitespace)
-        var count = min(actTitleWords, words.count)
-        while count < words.count {
-            let start = words.prefix(count).joined(separator: " ")
-            if !others.contains(where: { $0 != title && startsTitle($0, start) }) { break }
-            count += 1
-        }
-        return words.prefix(count).joined(separator: " ")
-    }
-
-    public static func actLine(title: String, others: [String] = [], answer: String) -> String {
-        let start = actTitleStart(title, others: others)
-        let shown = start == title.trimmingCharacters(in: .whitespaces) ? start : "\(start)…"
-        return "Do (\(shown)): \(oneLine(answer))"
-    }
-
-    /// The answer a line of the draft gives the could-act item titled `title`, if any.
-    public static func actAnswer(title: String, in draft: String) -> String? {
-        for line in draft.components(separatedBy: "\n") {
-            if let (start, answer) = parseAct(line), startsTitle(title, start) { return answer.isEmpty ? nil : answer }
-        }
-        return nil
-    }
-
-    public static func settingAct(title: String, others: [String] = [], answer: String?, in draft: String) -> String {
-        let line = answer.flatMap { oneLine($0).isEmpty ? nil : actLine(title: title, others: others, answer: $0) }
-        return setting(line, in: draft) { line in parseAct(line).map { startsTitle(title, $0.start) } ?? false }
-    }
-
-    /// How many lines of the draft are answers of either kind: what the composer counts.
+    /// How many lines of the draft answer an item: what the composer counts.
     public static func count(in draft: String) -> Int {
         draft.components(separatedBy: "\n").filter { line in
-            if let item = parseItem(line) { return !item.answer.isEmpty }
-            return parseAct(line).map { !$0.answer.isEmpty } ?? false
+            parseItem(line).map { !$0.answer.isEmpty } ?? false
         }.count
     }
 
@@ -107,12 +68,6 @@ public enum AnswerLines {
         pattern: #"^\s*D([0-9]+)(?:\s*\(.*?\))?:[ \t]*(.*)$"#)
     private static let itemPattern = try! NSRegularExpression(
         pattern: #"^\s*([DS][0-9]+)(?:\s*\(.*?\))?:[ \t]*(.*)$"#)
-    private static let actPattern = try! NSRegularExpression(pattern: #"^\s*Do \((.+?)\):[ \t]*(.*)$"#)
-
-    /// Whether a line's title start names this title, case aside.
-    private static func startsTitle(_ title: String, _ start: String) -> Bool {
-        title.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased().hasPrefix(start.lowercased())
-    }
 
     static func parseDecision(_ line: String) -> (number: Int, answer: String)? {
         let range = NSRange(line.startIndex..., in: line)
@@ -130,23 +85,6 @@ public enum AnswerLines {
             let answerRange = Range(match.range(at: 2), in: line)
         else { return nil }
         return (String(line[labelRange]), line[answerRange].trimmingCharacters(in: .whitespaces))
-    }
-
-    static func parseAct(_ line: String) -> (start: String, answer: String)? {
-        let range = NSRange(line.startIndex..., in: line)
-        guard let match = actPattern.firstMatch(in: line, range: range),
-            let startRange = Range(match.range(at: 1), in: line),
-            let answerRange = Range(match.range(at: 2), in: line)
-        else { return nil }
-        var start = line[startRange].trimmingCharacters(in: .whitespaces)
-        if start.hasSuffix("…") {
-            start = String(start.dropLast())
-        } else if start.hasSuffix("...") {
-            start = String(start.dropLast(3))
-        }
-        start = start.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard !start.isEmpty else { return nil }
-        return (start, line[answerRange].trimmingCharacters(in: .whitespaces))
     }
 
     /// `line` in place of the first line `matches` finds, removed when `line` is `nil`, or appended

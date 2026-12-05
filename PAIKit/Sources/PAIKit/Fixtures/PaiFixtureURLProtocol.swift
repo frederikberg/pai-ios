@@ -358,8 +358,11 @@
                 method: "POST", matches: { $0.hasPrefix("/api/dynamic-reports/") && $0.hasSuffix("/viewed") }
             ) { PaiFixtures.data(#"{"recorded": true}"#) },
             FixtureRoute(
-                method: "POST", matches: { $0.hasPrefix("/api/dynamic-reports/") && $0.hasSuffix("/continue") }
-            ) { PaiFixtures.data(PaiFixtures.reportContinuation) },
+                method: "POST",
+                matches: {
+                    $0.hasPrefix("/api/dynamic-reports/") && ($0.hasSuffix("/archive") || $0.hasSuffix("/unarchive"))
+                }
+            ) { PaiFixtures.data(PaiFixtures.dynamicReportDetail) },
             FixtureRoute(
                 method: "PUT", matches: { $0.hasPrefix("/api/dynamic-reports/") && $0.contains("/items/") }
             ) { PaiFixtures.data(PaiFixtures.reportItemWritten) },

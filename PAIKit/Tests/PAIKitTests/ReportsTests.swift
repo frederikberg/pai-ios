@@ -30,19 +30,14 @@ final class ReportsTests: XCTestCase {
             DynamicReportResponse.self, from: PaiFixtures.data(PaiFixtures.dynamicReportDetail))
         XCTAssertEqual(one.report.items?.map(\.kind), [.decision, .act])
         XCTAssertEqual(one.report.items?.first?.decision?.reportId, PaiFixtures.reportFixtureID)
-        let open = try JSONDecoder().decode(
-            OpenReportItemsResponse.self, from: PaiFixtures.data(PaiFixtures.openReportItems))
-        XCTAssertEqual(open.items.first?.item.kind, .act)
-        // The list names the report's session, so no detail read is needed to find its draft.
-        XCTAssertEqual(open.items.first?.report.sessionId, "305df4d3-1554-4fc3-be04-39a354a9e619")
     }
 
     func testTheFixtureRoutesAnswerTheScreensRequests() async {
         for (method, path) in [
             ("GET", "/api/dynamic-reports"), ("GET", "/api/dynamic-reports/anything"),
-            ("GET", "/api/dynamic-reports/anything/page"), ("GET", "/api/dynamic-reports/items"),
+            ("GET", "/api/dynamic-reports/anything/page"), ("POST", "/api/dynamic-reports/anything/archive"),
             ("POST", "/api/dynamic-reports/anything/read"), ("POST", "/api/dynamic-reports/anything/viewed"),
-            ("PUT", "/api/dynamic-reports/anything/items/k"), ("POST", "/api/dynamic-reports/anything/continue"),
+            ("PUT", "/api/dynamic-reports/anything/items/k"),
         ] {
             XCTAssertEqual(PaiFixtureURLProtocol.route(method: method, path: path).status, 200, path)
         }
@@ -333,13 +328,9 @@ final class FakeReportsApi: DynamicReportsApiClient, @unchecked Sendable {
         viewed.append(seconds)
         viewedProgress.append(progress)
     }
-    func putReportItem(reportId: String, key: String, change: ReportItemChange) async throws -> ReportItem {
+    func putReportItemVote(reportId: String, key: String, vote: Int) async throws -> ReportItem {
         if let itemError { throw itemError }
-        return ReportItem(key: key, kind: .act, title: "x", state: "todo")
-    }
-    func getOpenReportItems() async throws -> [OpenReportItem] { [] }
-    func continueDynamicReport(id: String) async throws -> ReportContinuation {
-        ReportContinuation(workingDir: nil, text: "")
+        return ReportItem(key: key, kind: .topic, title: "x", vote: vote)
     }
     func setDynamicReportArchived(id: String, archived: Bool) async throws -> DynamicReport {
         try XCTUnwrap(detail).replacing(archived: archived)

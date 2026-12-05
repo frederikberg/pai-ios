@@ -166,7 +166,7 @@ public final class NotesFilterFocus {
 /// A new session that continues another session's open decisions: the new-session screen opens
 /// with that session's folder and a first line, names it in a chip that leads back, and the send
 /// carries the session so its open decisions move into the new one once it exists. One-shot like
-/// ``ReportContinuationRequest``.
+/// ``CallModeLaunchRequest``.
 @MainActor
 public final class SessionContinuationRequest {
     public static let shared = SessionContinuationRequest()
@@ -191,41 +191,6 @@ public final class SessionContinuationRequest {
 
     /// The source at most once per ``arm(_:)``.
     public func consume() -> Source? {
-        defer { armed = nil }
-        return armed
-    }
-}
-
-/// A new session that continues a report: the new-session screen opens with the report's folder
-/// and first line already in its draft, names the report in a chip that leads back to it, and the
-/// send carries the report so the server moves its open decisions into the new session.
-///
-/// One-shot like ``CallModeLaunchRequest``, for the same reason: a restored navigation path must
-/// not turn a later new session into a continuation nobody asked for.
-@MainActor
-public final class ReportContinuationRequest {
-    public static let shared = ReportContinuationRequest()
-
-    public struct Report: Equatable, Sendable {
-        public let id: String
-        public let title: String
-
-        public init(id: String, title: String) {
-            self.id = id
-            self.title = title
-        }
-    }
-
-    private var armed: Report?
-
-    public init() {}
-
-    public func arm(_ report: Report) {
-        armed = report
-    }
-
-    /// The report at most once per ``arm(_:)``.
-    public func consume() -> Report? {
         defer { armed = nil }
         return armed
     }

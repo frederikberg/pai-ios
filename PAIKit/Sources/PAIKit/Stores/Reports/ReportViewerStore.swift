@@ -10,9 +10,7 @@ public protocol DynamicReportsApiClient: Sendable {
     func markDynamicReportUnread(id: String) async throws -> DynamicReport
     func markAllDynamicReportsRead() async throws
     func recordDynamicReportViewed(id: String, seconds: Int, version: Int?, progress: Double?) async throws
-    func putReportItem(reportId: String, key: String, change: ReportItemChange) async throws -> ReportItem
-    func getOpenReportItems() async throws -> [OpenReportItem]
-    func continueDynamicReport(id: String) async throws -> ReportContinuation
+    func putReportItemVote(reportId: String, key: String, vote: Int) async throws -> ReportItem
     func setDynamicReportArchived(id: String, archived: Bool) async throws -> DynamicReport
     func pickOpenItem(id: String, pick: String?) async throws -> OpenItem
     func todoOpenItem(id: String) async throws -> OpenItem
@@ -21,12 +19,6 @@ public protocol DynamicReportsApiClient: Sendable {
 }
 
 extension PaiApiClient: DynamicReportsApiClient {}
-
-/// One write to a report item: a thumb, or Todo / Not for me / back to open with a note.
-public enum ReportItemChange: Equatable, Sendable {
-    case vote(Int)
-    case action(ReportItemAction, note: String?)
-}
 
 /// Where the reader was in each report, for as long as the app stays loaded.
 @MainActor
@@ -253,7 +245,7 @@ public final class ReportViewerStore {
 
     private func vote(key: String, value: Int) async {
         do {
-            let updated = try await api.putReportItem(reportId: reportID, key: key, change: .vote(value))
+            let updated = try await api.putReportItemVote(reportId: reportID, key: key, vote: value)
             replace(key: key) { old in
                 ReportItem(
                     key: old.key, kind: old.kind, title: old.title, detail: old.detail, state: old.state,
