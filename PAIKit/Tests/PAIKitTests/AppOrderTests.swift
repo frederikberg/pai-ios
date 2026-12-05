@@ -317,6 +317,22 @@ final class AppOrderTests: XCTestCase {
         XCTAssertEqual(router.path, inSession)
     }
 
+    /// Reports left on an open report reopens on its list; the Back inside the report is untouched.
+    func testSwitchingBackToReportsOpensTheListNotTheLastReport() throws {
+        let router = router(at: [.reports, .report(id: "r")])
+        router.open(try app("weather"))
+        router.open(try app(AppRegistry.reportsID))
+        XCTAssertEqual(router.path, [.apps, .reports])
+        // From a session, a report's Back still leads to the session.
+        let fromSession: [Route] = [.session(id: "s"), .report(id: "r")]
+        let other = self.router(at: fromSession)
+        other.back(to: [.session(id: "s")])
+        XCTAssertEqual(other.path, [.session(id: "s")])
+        other.open(try app("weather"))
+        other.open(try app(AppRegistry.sessionsID))
+        XCTAssertEqual(other.path, [.session(id: "s")])
+    }
+
     func testTheAppOfAPathIsTheAppOfItsFirstScreen() {
         XCTAssertEqual(AppRegistry.appID(of: [], asleep: false), AppRegistry.sessionsID)
         XCTAssertNil(AppRegistry.appID(of: [], asleep: true), "the sleep screen")

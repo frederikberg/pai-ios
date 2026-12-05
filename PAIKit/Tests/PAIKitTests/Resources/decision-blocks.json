@@ -156,6 +156,19 @@
    ]
   },
   {
+   "name": "a suggestion callout takes a nested decision with it, whether or not it makes a card",
+   "text": "> [!suggestion] {#empty}\n> [!decision] Nested\n> n\n\n> [!suggestion] Prune the worktrees\n> [!decision] Nested too\n\n> [!decision] After",
+   "blocks": [
+    "> [!decision] After"
+   ],
+   "cards": [
+    {
+     "card": false,
+     "rule": "yes_no_needs_recommendation"
+    }
+   ]
+  },
+  {
    "name": "yes/no with a Recommended line makes a card",
    "text": "> [!decision] Merge it?\n> Why.\n> Recommended: yes",
    "blocks": [
