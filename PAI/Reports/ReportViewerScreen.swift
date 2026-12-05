@@ -232,7 +232,7 @@ final class ReportViewerModel {
                         await sessions.ensureSessionLoaded(id: sessionId)
                         return sessions.session(withId: sessionId) != nil
                     },
-                    viewerIsGuest: connection.me.isGuest)
+                    viewerIsGuest: connection.me.isGuest, pickSaver: connection.openItems.pickSaver)
             },
             log: { ReportPagerLog.line($0) })
     }
