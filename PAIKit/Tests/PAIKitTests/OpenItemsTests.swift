@@ -1,0 +1,134 @@
+import XCTest
+
+@testable import PAIKit
+
+/// What the open-items surfaces derive from items and a draft, and the pick write racing itself.
+@MainActor
+final class OpenItemsTests: XCTestCase {
+
+    private func item(
+        _ label: String, pick: String? = nil, report: String? = nil, session: String? = "s1",
+        state: OpenItemState = .open, created: String = "2026-12-01T10:00:00+00:00"
+    ) -> OpenItem {
+        let kind: OpenItemKind = label.hasPrefix("S") ? .act : .decision
+        return OpenItem(
+            id: "id-\(label)", kind: kind, label: label, number: Int(label.dropFirst()), title: "Title \(label)",
+            recommendation: "yes", options: ["yes", "no"], state: state, pick: pick,
+            owner: session.map { OpenItemOwner(kind: .session, sessionId: $0) } ?? OpenItemOwner(kind: .new),
+            report: report.map { OpenItemReport(id: $0, title: "Report \($0)", createdAt: created) },
+            createdAt: created)
+    }
+
+    // MARK: Add to message
+
+    func testAddToMessageWritesEachPickOnceAndRewritesALineHandEdited() {
+        let items = [item("D1", pick: "yes"), item("S2", pick: "do it"), item("D3")]
+        let draft = "hello\nD1: maybe\nbye"
+        XCTAssertEqual(AddToMessage.of(items, draft: draft, canWrite: true).state, .add(1))
+        let written = AddToMessage.apply(items, to: draft)
+        XCTAssertEqual(written, "hello\nD1: yes\nbye\nS2: do it\n")
+        XCTAssertEqual(AddToMessage.of(items, draft: written, canWrite: true).state, .inMessage)
+        // A pick changed after its line was written reads as an update, not as in the message.
+        let changed = [item("D1", pick: "no"), item("S2", pick: "do it")]
+        XCTAssertEqual(AddToMessage.of(changed, draft: written, canWrite: true).state, .update)
+    }
+
+    func testAddToMessageIsGreyWithoutAComposerOrAPick() {
+        XCTAssertEqual(AddToMessage.of([item("D1", pick: "yes")], draft: "", canWrite: false).state, .disabled)
+        XCTAssertEqual(AddToMessage.of([item("D1")], draft: "", canWrite: true).state, .disabled)
+    }
+
+    func testSuggestionLinesUseTheSPrefix() {
+        XCTAssertEqual(AnswerLines.itemAnswers(in: "S5: do it\nD7 (long title): no\nSx: nope"), ["S5": "do it", "D7": "no"])
+    }
+
+    // MARK: Groups and the slot
+
+    func testTheTabGroupsAReportApartFromFreeItemsAndPutsTheNewestFirst() {
+        let items = [
+            item("D1", report: "old", created: "2026-11-01T10:00:00+00:00"),
+            item("D2", report: "new", created: "2026-12-02T10:00:00+00:00"),
+            item("D3", report: "new", created: "2026-12-02T10:00:00+00:00"),
+            item("S4", report: "new", created: "2026-12-02T10:00:00+00:00"),
+        ]
+        let sections = OpenItemSections(items: items)
+        XCTAssertEqual(sections.needsYou.map(\.id), ["report:new", "report:old"])
+        XCTAssertEqual(sections.needsYou.first?.items.map(\.label), ["D2", "D3"])
+        XCTAssertEqual(sections.youCould.map(\.id), ["report:new"])
+    }
+
+    func testTheSlotLineCountsReportsOnceAndSaysNothingWhenEmpty() {
+        XCTAssertNil(SlotTakeover.line(items: [item("D1")], reports: []))
+        let items = [item("D1", report: "r", session: nil), item("S2", report: "r", session: nil), item("D3", session: nil)]
+        XCTAssertEqual(SlotTakeover.line(items: items, reports: []), "Takes over: 1 report · 3 items")
+    }
+
+    func testTheBadgeLeavesAZeroPartOut() {
+        XCTAssertEqual(ReportsBadge.text(unread: 7, decisions: 4), "7 / 4")
+        XCTAssertEqual(ReportsBadge.text(unread: 0, decisions: 4), "/ 4")
+        XCTAssertNil(ReportsBadge.text(unread: 0, decisions: 0))
+    }
+
+    // MARK: The store
+
+    private final class FakeApi: OpenItemsApiClient, @unchecked Sendable {
+        var served: [OpenItem] = []
+        /// What a pick write answers, in the order the writes were made; the first is held until released.
+        var picks: [String?] = []
+        var firstPick: CheckedContinuation<Void, Never>?
+        var gate = false
+        let started: AsyncStream<Void>
+        private let signal: AsyncStream<Void>.Continuation
+        init() { (started, signal) = AsyncStream<Void>.makeStream() }
+
+        func getOpenItems() async throws -> OpenItemsResponse { OpenItemsResponse(items: served) }
+        func pickOpenItem(id: String, pick: String?) async throws -> OpenItem {
+            let hold = gate
+            gate = false
+            picks.append(pick)
+            if hold {
+                await withCheckedContinuation { continuation in
+                    firstPick = continuation
+                    signal.yield()
+                }
+            }
+            return served[0].picking(pick)
+        }
+        func dismissOpenItem(id: String) async throws -> OpenItem { served[0] }
+        func todoOpenItem(id: String) async throws -> OpenItem { served[0] }
+        func reopenOpenItem(id: String) async throws -> OpenItem { served[0] }
+        func transferOpenItem(id: String, to target: TransferTarget) async throws -> OpenItem { served[0] }
+        func transferDynamicReport(id: String, to target: TransferTarget) async throws -> DynamicReport {
+            throw PaiError.transport("unused")
+        }
+    }
+
+    func testAnOlderPickAnswerDoesNotUndoLaterTyping() async throws {
+        let api = FakeApi()
+        api.served = [item("D1")]
+        let store = OpenItemsStore(api: api, capabilities: { Capabilities(role: .guest) })
+        await store.refresh()
+        api.gate = true
+        let first = Task { await store.pick(api.served[0], "ye") }
+        var iterator = api.started.makeAsyncIterator()
+        await iterator.next()
+        await store.pick(api.served[0], "yes")
+        api.firstPick?.resume()
+        await first.value
+        XCTAssertEqual(store.items.first?.pick, "yes")
+    }
+
+    func testAClosedItemStaysForItsUndoUntilTheViewLeaves() async {
+        let api = FakeApi()
+        api.served = [item("D1")]
+        let store = OpenItemsStore(api: api, capabilities: { Capabilities(role: .guest) })
+        await store.refresh()
+        api.served = [item("D1", state: .dismissed)]
+        await store.close(store.items[0], as: .dismissed)
+        await store.refresh()
+        XCTAssertEqual(store.items.count, 1)
+        XCTAssertTrue(store.openItems.isEmpty)
+        store.clearClosed()
+        XCTAssertTrue(store.items.isEmpty)
+    }
+}

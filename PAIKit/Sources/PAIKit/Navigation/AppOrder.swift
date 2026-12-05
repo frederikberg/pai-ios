@@ -172,7 +172,7 @@ extension Route {
         case .me: "me"
         case .cameraImport: "camera-import"
         case .usage: "usage"
-        case .openItems: AppRegistry.openItemsID
+        case .openItems: AppRegistry.reportsID
         case .todos, .todosBrowse, .todosPage, .todosSearch: "todos"
         case .reports, .report: "reports"
         case .browserList, .browser: "browser"
