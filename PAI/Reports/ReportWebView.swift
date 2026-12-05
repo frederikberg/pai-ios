@@ -47,6 +47,8 @@ final class ReportPageView: UIView, WKNavigationDelegate, WKUIDelegate, UIScroll
     private(set) var store: ReportViewerStore?
     private(set) var webView: WKWebView?
     private var loadedHTML: String?
+    /// The last `items` message posted, so a draft keystroke that changes no item posts nothing.
+    private var deliveredItems: String?
     private var isLive = false
     private var observationGeneration = 0
     private let placeholder = UIActivityIndicatorView(style: .medium)
@@ -162,7 +164,10 @@ final class ReportPageView: UIView, WKNavigationDelegate, WKUIDelegate, UIScroll
         } else {
             // Every change of an item's state, whoever caused it (a tap here, an answer from
             // another device, a send), reaches the page.
-            store.deliver?(store.itemsMessage)
+            let message = store.itemsMessage
+            guard message != deliveredItems else { return }
+            deliveredItems = message
+            store.deliver?(message)
         }
     }
 
@@ -224,6 +229,7 @@ final class ReportPageView: UIView, WKNavigationDelegate, WKUIDelegate, UIScroll
         webView.removeFromSuperview()
         self.webView = nil
         loadedHTML = nil
+        deliveredItems = nil
         store?.deliver = nil
         handoff = nil
         pinnedEdges = []
