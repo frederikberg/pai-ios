@@ -15,6 +15,7 @@ public final class ReportReader {
     public let paging: ReportPagingStore
 
     @ObservationIgnored private var stores: [String: ReportViewerStore] = [:]
+    @ObservationIgnored private var preparing: Set<String> = []
     @ObservationIgnored private let makeStore: @MainActor (String) -> ReportViewerStore
     @ObservationIgnored private let log: @MainActor (String) -> Void
 
@@ -42,8 +43,10 @@ public final class ReportReader {
     /// Loads `id`'s report and page once.
     public func prepare(_ id: String) async {
         let store = store(for: id)
-        guard store.report == nil, store.errorMessage == nil else { return }
+        guard store.report == nil, store.errorMessage == nil, !preparing.contains(id) else { return }
+        preparing.insert(id)
         await store.load()
+        preparing.remove(id)
     }
 
     /// Fetches the neighbours' reports and pages, so a swipe finds them ready. Their web views are
