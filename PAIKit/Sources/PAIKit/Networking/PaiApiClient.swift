@@ -1310,42 +1310,6 @@ public struct PaiApiClient: Sendable {
         )
     }
 
-    // MARK: Decisions
-
-    /// `GET /api/decisions` — every open decision across the caller's sessions, newest first.
-    public func getOpenDecisions() async throws -> OpenDecisionsResponse {
-        try await send(path: "/api/decisions")
-    }
-
-    /// `GET /api/session/{id}/decisions?state=all` — one session's decisions in every state, by
-    /// number: what its transcript draws where a reply embeds them.
-    public func getSessionDecisions(sessionId: String) async throws -> SessionDecisionsResponse {
-        try await send(
-            path: "/api/session/\(sessionId)/decisions", query: [URLQueryItem(name: "state", value: "all")])
-    }
-
-    /// `POST /api/session/{id}/decisions/{number}/withdraw` — drops a decision the owner already
-    /// answered in the conversation. 409 once it is no longer open.
-    public func withdrawDecision(sessionId: String, number: Int) async throws -> Decision {
-        struct Response: Decodable { let decision: Decision }
-        let response: Response = try await send(
-            path: "/api/session/\(sessionId)/decisions/\(number)/withdraw", method: "POST",
-            body: nil, contentType: nil)
-        return response.decision
-    }
-
-    /// `POST /api/session/{id}/decisions/{number}/take` — the taking session `takerId` takes this
-    /// open decision: it becomes its own, under its next number. 409 once it is no longer open.
-    public func takeDecision(sessionId: String, number: Int, into takerId: String) async throws -> TakenDecision {
-        struct Body: Encodable {
-            let sessionId: String
-            enum CodingKeys: String, CodingKey { case sessionId = "session_id" }
-        }
-        return try await send(
-            path: "/api/session/\(sessionId)/decisions/\(number)/take", method: "POST",
-            body: try Self.jsonBody(Body(sessionId: takerId)))
-    }
-
     // MARK: Gated secret grant
 
     /// `GET /api/session/{id}/secret-requests` — the gated names the live conversation has asked

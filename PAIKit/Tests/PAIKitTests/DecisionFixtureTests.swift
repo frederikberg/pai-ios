@@ -54,8 +54,10 @@ struct DecisionFixtureTests {
         let fixture = try Self.load()
         #expect(fixture.answerLines.cases.count >= 18, "case table looks truncated")
         for item in fixture.answerLines.cases {
-            let got = Dictionary(
-                uniqueKeysWithValues: AnswerLines.decisionAnswers(in: item.text).map { (String($0.key), $0.value) })
+            var got: [String: String] = [:]
+            for (label, answer) in AnswerLines.itemAnswers(in: item.text) where label.hasPrefix("D") {
+                got[String(label.dropFirst())] = answer
+            }
             #expect(got == item.answers, "\(item.text.debugDescription)")
         }
     }

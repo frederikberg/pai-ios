@@ -572,9 +572,9 @@ final class TranscriptViewRowLayoutTests: XCTestCase {
                 for: message(type: .assistant, content: content, timestamp: nil), width: width,
                 environment: environment, isRevealed: revealAll, measurer: StubBlockMeasurer(),
                 cache: BlockHeightCache(), metrics: metrics,
-                decisionDisplays: [1: .marker(number: 1), 2: .marker(number: 2)]
+                itemDisplays: [.decision(1): .marker("{{D1}}"), .decision(2): .marker("{{D2}}")]
             ).first)
-        XCTAssertEqual(card.items, [.block(0), .decision(0), .file("/tmp/one.png"), .decision(1)])
+        XCTAssertEqual(card.items, [.block(0), .openItem(0), .file("/tmp/one.png"), .openItem(1)])
     }
 
     // MARK: - Bubbles a person is behind
