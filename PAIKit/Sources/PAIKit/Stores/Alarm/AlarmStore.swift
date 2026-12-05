@@ -13,13 +13,18 @@ extension PaiApiClient: AlarmApiClient {}
 /// The Alarm app's state: the armed alarms and the actions on them. The server owns every state
 /// change; this store re-reads after each action so the screen shows the server's answer, and the
 /// screen keeps it fresh with ``poll(every:)`` while it is visible. Opening the app is what stops
-/// a ringing alarm: every read that finds one dismisses it, with nothing to press.
+/// a ringing alarm: every read that finds one dismisses it, with nothing to press, but only while
+/// ``isAtApp`` says the person is looking at it (a poll that runs while the app is in the
+/// background must leave the ring alone).
 @MainActor
 @Observable
 public final class AlarmStore {
     public private(set) var alarms: [Alarm] = []
     public private(set) var isLoading = true
     public private(set) var errorMessage: String?
+
+    /// Whether the app is in front. The screen keeps it in step with the scene phase.
+    public var isAtApp = true
 
     private let api: AlarmApiClient
 
@@ -31,7 +36,7 @@ public final class AlarmStore {
         defer { isLoading = false }
         do {
             var response = try await api.listAlarms()
-            if !response.ringing.isEmpty {
+            if isAtApp, !response.ringing.isEmpty {
                 try await api.dismissRingingAlarms()
                 response = try await api.listAlarms()
             }

@@ -24,6 +24,9 @@ public final class SessionItemsStore {
     private let api: SessionItemsApiClient
     private let openItems: OpenItemsStore
     private let capabilities: @MainActor () -> Capabilities
+    /// Returns once `/api/me` has answered (or failed), so a read asked for at a cold start is made
+    /// when the role is known instead of being dropped.
+    private let awaitKnown: @MainActor () async -> Void
     /// Reads are numbered as they start; one applies only when it is newer than the last applied,
     /// so a slower older read never overwrites a newer one, and a newer one that failed voids none.
     private var sequences: [String: Int] = [:]
@@ -32,11 +35,13 @@ public final class SessionItemsStore {
     private var watchers: [String: Int] = [:]
 
     public init(
-        api: SessionItemsApiClient, openItems: OpenItemsStore, capabilities: @escaping @MainActor () -> Capabilities
+        api: SessionItemsApiClient, openItems: OpenItemsStore, capabilities: @escaping @MainActor () -> Capabilities,
+        awaitKnown: @escaping @MainActor () async -> Void
     ) {
         self.api = api
         self.openItems = openItems
         self.capabilities = capabilities
+        self.awaitKnown = awaitKnown
     }
 
     /// Whether this account sees open items at all.
@@ -88,6 +93,7 @@ public final class SessionItemsStore {
     }
 
     private func load(_ sessionId: String) async {
+        await awaitKnown()
         guard mayDecide else { return }
         let sequence = (sequences[sessionId] ?? 0) + 1
         sequences[sessionId] = sequence

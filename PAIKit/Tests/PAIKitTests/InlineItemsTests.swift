@@ -175,6 +175,24 @@ final class InlineItemsTests: XCTestCase {
         XCTAssertEqual(after.measured.height, before.measured.height + 15 + 8, accuracy: 0.001)
     }
 
+    /// A free item inside a reply has Transfer like the web's card, so its row has room for the
+    /// extra button; an item of a report moves with the report and has none.
+    func testAFreeItemInAReplyMakesRoomForTransfer() throws {
+        func measured(_ report: OpenItemReport?) throws -> Double {
+            let one = OpenItem(
+                id: "i", kind: .decision, label: "D3", number: 3, title: "Q", options: ["a"], report: report)
+            let display = InlineItemDisplay.open(InlineOpenItem(item: one, draftState: .none))
+            return try XCTUnwrap(cards("{{D3}}", displays: [.decision(3): display]).first?.openItems.first).measured
+                .height
+        }
+        let free = try measured(nil)
+        let inReport = try measured(OpenItemReport(id: "r", title: "R"))
+        XCTAssertGreaterThan(free, inReport)
+        XCTAssertEqual(
+            InlineItemLayout.answers(OpenItem(id: "i", title: "Q", options: ["a"]), offersTransfer: true).last,
+            .transfer)
+    }
+
     /// The search index plans a row without displays; a row drawn with them must still have the
     /// same blocks at the same indices, or a hit would land on the wrong text.
     func testDrawingTheItemsLeavesTheReplysBlocksWhereTheSearchIndexPlansThem() throws {

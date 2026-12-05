@@ -162,36 +162,3 @@ public final class NotesFilterFocus {
         return armed
     }
 }
-
-/// A new session that continues another session's open decisions: the new-session screen opens
-/// with that session's folder and a first line, names it in a chip that leads back, and the send
-/// carries the session so its open decisions move into the new one once it exists. One-shot like
-/// ``CallModeLaunchRequest``.
-@MainActor
-public final class SessionContinuationRequest {
-    public static let shared = SessionContinuationRequest()
-
-    public struct Source: Equatable, Sendable {
-        public let id: String
-        public let title: String
-
-        public init(id: String, title: String) {
-            self.id = id
-            self.title = title
-        }
-    }
-
-    private var armed: Source?
-
-    public init() {}
-
-    public func arm(_ source: Source) {
-        armed = source
-    }
-
-    /// The source at most once per ``arm(_:)``.
-    public func consume() -> Source? {
-        defer { armed = nil }
-        return armed
-    }
-}

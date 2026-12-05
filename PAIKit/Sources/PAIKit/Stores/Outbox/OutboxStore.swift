@@ -142,9 +142,6 @@ public final class OutboxStore {
     /// The newest message a session's transcript view holds, read when an entry for that session
     /// is queued (`OutboxEntry.seenMessageId`).
     public var seenMessageIdAtSend: (@MainActor (_ sessionId: String) -> Int?)?
-    /// Called with the session an entry's ``OutboxEntry/takeFromSession`` names and the session
-    /// that entry created, the moment the create reached the server.
-    public var onCreatedFromSession: (@MainActor (_ source: String, _ created: String) -> Void)?
     /// Called when an entry leaves the queue without having reached the server: discarded, pulled
     /// back by Undo send, or refused.
     public var onAbandoned: (@MainActor (OutboxEntry) -> Void)?
@@ -233,7 +230,6 @@ public final class OutboxStore {
         onSent = { [weak self, weak drafts, weak sessions] entry in
             drafts?.recordVersionAfterSend(key: entry.draftKey, version: entry.result?.draftVersion)
             if let created = sessions?.adoptCreatedSession(entry) {
-                if let source = entry.takeFromSession { self?.onCreatedFromSession?(source, created) }
                 handoff.created(sessionID: created)
             } else if let sessionId = entry.target.sessionId {
                 sessions?.noteOwnSend(sessionId: sessionId)

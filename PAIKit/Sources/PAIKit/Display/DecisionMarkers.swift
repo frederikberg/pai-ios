@@ -141,11 +141,11 @@ public enum DecisionMarkers {
         calloutHead(line, kind: "decision")
     }
 
-    /// The lowercased kind of a `decision`, `act` or `more` callout a line opens, `nil` for any
-    /// other line. An `act` or `more` callout takes its `>` lines with it, a nested decision block
-    /// included.
+    /// The lowercased kind of a `decision`, `act`, `suggestion` or `more` callout a line opens, `nil`
+    /// for any other line. Any kind but `decision` takes its `>` lines with it, a nested decision
+    /// block included (a `suggestion` block that made no card stays in the text this way).
     private static func calloutKind(_ line: Substring) -> String? {
-        ["decision", "act", "more"].first { calloutHead(line, kind: $0) != nil }
+        ["decision", "act", "suggestion", "more"].first { calloutHead(line, kind: $0) != nil }
     }
 
     private static func calloutHead(_ line: Substring, kind: String) -> Substring? {

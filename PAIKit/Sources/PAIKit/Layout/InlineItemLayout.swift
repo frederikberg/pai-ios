@@ -328,7 +328,7 @@ public enum InlineItemLayout {
         case .open(let open):
             let item = open.item
             let rows = gridRows(
-                answers(item, offersTransfer: false), of: item, cardWidth: width, height: height(_:at:))
+                answers(item, offersTransfer: true), of: item, cardWidth: width, height: height(_:at:))
             return assembled(
                 head: metrics.trailerLineHeight + 2 * chipVerticalPadding,
                 title: height(titleBlock(item), at: inner), recommendation: 0,
