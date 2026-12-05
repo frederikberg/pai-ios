@@ -93,26 +93,16 @@ struct ReportOwnerBar: View {
     }
 
     private var addButton: some View {
-        let action = store.addToMessage
-        let composerLive = state == .live || state == .slot
+        let add = store.addToMessage(canWrite: state == .live || state == .slot)
         return Button {
             store.addPicksToMessage()
         } label: {
-            Text(addLabel(action))
+            Text(add.label)
                 .lineLimit(1)
         }
         .buttonStyle(.borderedProminent)
-        .disabled(!composerLive || action == .nothing || action == .done)
+        .disabled(!add.isEnabled)
         .accessibilityIdentifier("report-add-to-message")
-    }
-
-    private func addLabel(_ action: ReportViewerStore.AddToMessage) -> String {
-        switch action {
-        case .nothing: "Add to message"
-        case .add(let count): "Add \(count) to message"
-        case .update: "Update message"
-        case .done: "In your message ✓"
-        }
     }
 
     // MARK: Right

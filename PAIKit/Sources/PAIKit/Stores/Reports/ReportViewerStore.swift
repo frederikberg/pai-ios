@@ -162,69 +162,41 @@ public final class ReportViewerStore {
         }
     }
 
-    /// What Add to message would do now.
-    public enum AddToMessage: Equatable, Sendable {
-        /// Nothing is picked.
-        case nothing
-        /// This many picked items have no line yet.
-        case add(Int)
-        /// Every picked item has a line, and at least one differs from its pick.
-        case update
-        /// The draft carries every pick as picked.
-        case done
-    }
-
-    public var addToMessage: AddToMessage {
-        let picked = picked
-        guard !picked.isEmpty else { return .nothing }
-        let lines = AnswerLines.itemAnswers(in: ownerDraftKey.map { drafts.draftText(for: $0) } ?? "")
-        let missing = picked.filter { $0.item.label.flatMap { lines[$0] } == nil }.count
-        if missing > 0 { return .add(missing) }
-        return picked.allSatisfy(\.inMessage) ? .done : .update
-    }
-
     /// The report's open items in reading order.
     public var openItems: [OpenItem] {
         (report?.items ?? []).filter(\.present).compactMap(\.item).filter { $0.state == .open }
     }
 
-    /// The open items with a pick, and whether the owner's draft carries that pick as typed.
-    public var picked: [(item: OpenItem, inMessage: Bool)] {
-        let lines = AnswerLines.itemAnswers(in: ownerDraftKey.map { drafts.draftText(for: $0) } ?? "")
-        return openItems.compactMap { item in
-            guard let pick = item.pick, let label = item.label else { return nil }
-            return (item, lines[label] == pick)
-        }
+    private var ownerDraft: String { ownerDraftKey.map { drafts.draftText(for: $0) } ?? "" }
+
+    /// The bar's Add to message: its words, and whether it acts. `canWrite` is whether a composer
+    /// of the owner is live to write into.
+    public func addToMessage(canWrite: Bool) -> AddToMessage {
+        AddToMessage.of(openItems, draft: ownerDraft, canWrite: canWrite)
     }
 
-    /// Writes every picked item's line into the owner's draft: an item that has a line gets it
-    /// rewritten where it stands, a new one is appended. Text typed between lines stays.
+    /// Writes every picked item's line into the owner's draft (``AddToMessage/apply(_:to:)``).
     public func addPicksToMessage() {
         guard let key = ownerDraftKey else { return }
-        var draft = drafts.draftText(for: key)
-        for (item, _) in picked {
-            guard let label = item.label, let pick = item.pick else { continue }
-            draft = AnswerLines.settingItem(label, answer: pick, in: draft)
-        }
-        drafts.setDraftText(key: key, text: draft)
+        drafts.setDraftText(key: key, text: AddToMessage.apply(openItems, to: drafts.draftText(for: key)))
     }
 
     /// Every item's state as the page should draw it now. Reads the owner's draft, so a view that
     /// reads it re-renders when the draft changes.
     public var itemStates: [String: ReportItemState] {
         guard let report, !isReadOnlyPage else { return [:] }
-        let lines = AnswerLines.itemAnswers(in: ownerDraftKey.map { drafts.draftText(for: $0) } ?? "")
+        let draft = ownerDraft
         var states: [String: ReportItemState] = [:]
         for entry in (report.items ?? []).filter(\.present) {
             guard let item = entry.item else {
                 states[entry.key] = ReportItemState(kind: entry.kind.rawValue, state: "open", vote: entry.vote)
                 continue
             }
-            let inMessage = item.label.flatMap { lines[$0] } != nil
+            let inMessage = OpenItemDraftState.of(item, draft: draft) != .none
             states[entry.key] = ReportItemState(
                 kind: item.kind.rawValue, state: item.state.rawValue, label: item.label, answer: item.answer,
                 pick: item.state == .open ? item.pick : nil, vote: entry.vote,
-                inMessage: item.state == .open && inMessage, at: item.resolvedAt,
+                inMessage: inMessage, at: item.resolvedAt,
                 movedTo: item.movedTo?.sessionTitle)
         }
         return states

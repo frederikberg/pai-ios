@@ -203,12 +203,12 @@ final class ReportsTests: XCTestCase {
         let state = try XCTUnwrap((try json(delivered.last)["items"] as? [String: [String: Any]])?["q"])
         XCTAssertEqual(state["pick"] as? String, "yes")
         XCTAssertEqual(state["in_message"] as? Bool, false)
-        XCTAssertEqual(store.addToMessage, .add(1))
+        XCTAssertEqual(store.addToMessage(canWrite: true).state, .add(1))
 
         store.addPicksToMessage()
         XCTAssertEqual(drafts.texts["s1"], "Looks good.\nD9: yes\n")
         XCTAssertEqual(store.itemStates["q"]?.inMessage, true)
-        XCTAssertEqual(store.addToMessage, .done)
+        XCTAssertEqual(store.addToMessage(canWrite: true).state, .inMessage)
         drafts.texts["s1"] = "Looks good."
         XCTAssertEqual(store.itemStates["q"]?.inMessage, false, "deleting the line takes it out of the message")
     }
