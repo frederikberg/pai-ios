@@ -17,6 +17,9 @@ public enum DecisionMarkers {
     public enum Segment: Equatable, Sendable {
         case markdown(String)
         case decision(Int)
+        /// A line that is exactly `{{S<n>}}`: the session's suggestion `n`, which lives in the open
+        /// items and is not drawn inside the reply.
+        case suggestion(Int)
         /// A decision block with its place among the reply's blocks and its lines as written.
         case block(position: Int, text: String)
     }
@@ -52,7 +55,7 @@ public enum DecisionMarkers {
     /// name, in order. A chunk that is only whitespace is dropped; text without a marker is one
     /// segment.
     public static func split(_ text: String) -> [Segment] {
-        guard text.contains("{{D") || text.contains("[!") else { return [.markdown(text)] }
+        guard text.contains("{{D") || text.contains("{{S") || text.contains("[!") else { return [.markdown(text)] }
         var segments: [Segment] = []
         var chunk: [Substring] = []
         var fence: String?
@@ -96,9 +99,14 @@ public enum DecisionMarkers {
                 }
                 continue
             }
-            if let number = markerNumber(line) {
+            if let number = markerNumber(line, letter: "D") {
                 flush()
                 segments.append(.decision(number))
+                continue
+            }
+            if let number = markerNumber(line, letter: "S") {
+                flush()
+                segments.append(.suggestion(number))
                 continue
             }
             chunk.append(line)
@@ -118,7 +126,7 @@ public enum DecisionMarkers {
         guard text.contains("{{D") || text.contains("[!") else { return [] }
         return split(text).compactMap { segment in
             switch segment {
-            case .markdown: nil
+            case .markdown, .suggestion: nil
             case .decision(let number): Place(key: number, blockText: nil)
             case .block(let position, let text): Place(key: blockKey(position: position), blockText: text)
             }
@@ -174,9 +182,9 @@ public enum DecisionMarkers {
         ).trimmingCharacters(in: .whitespaces)
     }
 
-    /// The number of a line that is exactly `{{D<n>}}`, trailing spaces or tabs allowed.
-    private static func markerNumber(_ line: Substring) -> Int? {
-        guard var rest = MarkdownFence.dropIndent(line), rest.hasPrefix("{{D") else { return nil }
+    /// The number of a line that is exactly `{{<letter><n>}}`, trailing spaces or tabs allowed.
+    private static func markerNumber(_ line: Substring, letter: Character) -> Int? {
+        guard var rest = MarkdownFence.dropIndent(line), rest.hasPrefix("{{\(letter)") else { return nil }
         rest = rest.dropFirst(3)
         let digits = rest.prefix { $0.isASCII && $0.isNumber }
         guard !digits.isEmpty, let number = Int(digits) else { return nil }

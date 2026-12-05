@@ -85,8 +85,9 @@ struct ReportViewerScreen: View {
         if let notice = store.notice {
             noticeBar(notice) { store.dismissNotice() }
         }
-        if store.report != nil {
+        if store.report != nil, !store.isForeign {
             ReportOwnerBar(store: store)
+                .id(store.reportID)
         }
     }
 
@@ -230,7 +231,8 @@ final class ReportViewerModel {
                     sessionLoads: { sessionId in
                         await sessions.ensureSessionLoaded(id: sessionId)
                         return sessions.session(withId: sessionId) != nil
-                    })
+                    },
+                    viewerIsGuest: connection.me.isGuest)
             },
             log: { ReportPagerLog.line($0) })
     }

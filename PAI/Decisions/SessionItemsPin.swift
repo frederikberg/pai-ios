@@ -106,7 +106,8 @@ struct SessionItemsPin: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("items-pin-toggle")
             HStack {
-                AddToMessageButton(items: items, owner: addTarget(items))
+                let target = addTarget(items)
+                AddToMessageButton(items: items, owner: target, canWrite: target.hasLiveComposer)
                 Spacer()
             }
         }

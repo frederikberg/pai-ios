@@ -119,7 +119,7 @@ public final class OpenItemsStore {
 
     /// A tap on an offered answer: it becomes the pick, or the pick goes when it already says it.
     public func choose(_ option: String, for item: OpenItem) async {
-        await pick(item, item.pick == option ? nil : option)
+        await pick(item, item.isPicked(option) ? nil : option)
     }
 
     /// The recommendation as the pick of every open decision that has none.
@@ -132,8 +132,10 @@ public final class OpenItemsStore {
         }
     }
 
-    /// Todo or Dismiss: the item closes on the server and stays in ``items`` for its Undo.
-    public func close(_ item: OpenItem, as closing: Closing) async {
+    /// Todo or Dismiss: the item closes on the server and stays in ``items`` for its Undo. Returns
+    /// whether it closed.
+    @discardableResult
+    public func close(_ item: OpenItem, as closing: Closing) async -> Bool {
         busy.insert(item.id)
         defer { busy.remove(item.id) }
         do {
@@ -145,9 +147,11 @@ public final class OpenItemsStore {
             keptClosed[item.id] = closed
             replace(item.id) { _ in closed }
             errorMessage = nil
+            return true
         } catch {
             errorMessage = Self.message(for: error, fallback: "That could not be saved.")
             await refresh()
+            return false
         }
     }
 
