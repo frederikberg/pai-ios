@@ -183,8 +183,8 @@ final class ReportsTests: XCTestCase {
     // MARK: Viewer store
 
     /// A pick is stored on the item, not written into a draft, and the page hears the item's new
-    /// state naming that key; Add to message then writes the line, and the page sees it there.
-    func testAPickIsStoredOnTheItemAndAddToMessageWritesItsLine() async throws {
+    /// state naming that key; once its line is in the owner's draft, the page sees it there.
+    func testAPickIsStoredOnTheItemAndThePageSeesItsLineInTheMessage() async throws {
         let api = FakeReportsApi()
         api.detail = report("r1", items: [openItem("q", label: "D9"), openItem("warm", label: "S4", kind: .act)])
         let drafts = FakeComposerDrafts()
@@ -203,12 +203,10 @@ final class ReportsTests: XCTestCase {
         let state = try XCTUnwrap((try json(delivered.last)["items"] as? [String: [String: Any]])?["q"])
         XCTAssertEqual(state["pick"] as? String, "yes")
         XCTAssertEqual(state["in_message"] as? Bool, false)
-        XCTAssertEqual(store.addToMessage(canWrite: true).state, .add(1))
 
-        store.addPicksToMessage()
+        drafts.texts["s1"] = AddToMessage.apply(store.openItems, to: "Looks good.")
         XCTAssertEqual(drafts.texts["s1"], "Looks good.\nD9: yes\n")
         XCTAssertEqual(store.itemStates["q"]?.inMessage, true)
-        XCTAssertEqual(store.addToMessage(canWrite: true).state, .inMessage)
         drafts.texts["s1"] = "Looks good."
         XCTAssertEqual(store.itemStates["q"]?.inMessage, false, "deleting the line takes it out of the message")
     }

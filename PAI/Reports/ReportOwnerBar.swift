@@ -92,17 +92,11 @@ struct ReportOwnerBar: View {
         }
     }
 
+    @ViewBuilder
     private var addButton: some View {
-        let add = store.addToMessage(canWrite: state == .live || state == .slot)
-        return Button {
-            store.addPicksToMessage()
-        } label: {
-            Text(add.label)
-                .lineLimit(1)
+        if let owner = store.report?.owner {
+            AddToMessageButton(items: store.openItems, owner: owner)
         }
-        .buttonStyle(.borderedProminent)
-        .disabled(!add.isEnabled)
-        .accessibilityIdentifier("report-add-to-message")
     }
 
     // MARK: Right
@@ -120,9 +114,8 @@ struct ReportOwnerBar: View {
     @ViewBuilder
     private var transferSheet: some View {
         if let report = store.report {
-            ReportTransferSheet(report: report) {
-                Task { await store.refresh() }
-            }
+            TransferSheet(subject: .report(id: report.id, title: report.title, owner: report.owner))
+                .onDisappear { Task { await store.refresh() } }
         }
     }
 
