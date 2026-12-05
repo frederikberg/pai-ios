@@ -284,9 +284,10 @@ private struct ReportFilterSheet: View {
 
     private var rows: [Row] {
         let kinds = store.facets?.kinds
-        let all =
-            [Row(type: "session", count: kinds?.session), Row(type: "pai", count: kinds?.pai)]
-            + (store.facets?.families ?? []).map { Row(type: $0.family, count: $0.total) }
+        let families: [Row] = (store.facets?.families ?? []).map { family in
+            Row(type: family.family, count: family.total)
+        }
+        let all: [Row] = [Row(type: "session", count: kinds?.session), Row(type: "pai", count: kinds?.pai)] + families
         let needle = search.trimmingCharacters(in: .whitespaces).lowercased()
         guard !needle.isEmpty else { return all }
         return all.filter { ReportTypeName.of($0.type).lowercased().contains(needle) }
