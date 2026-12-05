@@ -69,6 +69,7 @@ public final class ReportViewerStore {
     public let reportID: String
 
     private let api: DynamicReportsApiClient
+    private let viewerIsGuest: Bool
     private let drafts: ComposerDrafts
     private let sessionLoads: @MainActor (String) async -> Bool
     private let positions: ReportPositions
@@ -83,8 +84,10 @@ public final class ReportViewerStore {
     public init(
         reportID: String, api: DynamicReportsApiClient, drafts: ComposerDrafts, positions: ReportPositions? = nil,
         clock: @escaping @MainActor () -> Date = { Date() },
-        sessionLoads: @escaping @MainActor (String) async -> Bool = { _ in false }
+        sessionLoads: @escaping @MainActor (String) async -> Bool = { _ in false },
+        viewerIsGuest: Bool = false
     ) {
+        self.viewerIsGuest = viewerIsGuest
         self.reportID = reportID
         self.api = api
         self.drafts = drafts
@@ -104,6 +107,8 @@ public final class ReportViewerStore {
             report = loadedReport
             if loadedReport.format == .page {
                 notice = "This report is read-only: answers given in it are not kept or sent."
+            } else if !viewerIsGuest, loadedReport.namespace != nil {
+                notice = "This is a guest's report: you can read it, not answer or send from it."
             }
             if let sessionId = loadedReport.owner.sessionId { ownerLoads = await sessionLoads(sessionId) }
             pageHTML = loadedPage
@@ -130,6 +135,12 @@ public final class ReportViewerStore {
     /// Whether the page is one published before the report kit: shown as stored, read-only.
     public var isReadOnlyPage: Bool { report?.format == .page }
 
+    /// A report of a guest's namespace, opened by Freddy: shown, never answered, no bar. A guest's
+    /// own namespace is where they belong, so for them nothing is foreign.
+    public var isForeign: Bool { !viewerIsGuest && report?.namespace != nil }
+
+    private var isReadOnly: Bool { isReadOnlyPage || isForeign }
+
     /// The owner as the bar draws it. `session` is the owner session as the session list holds
     /// it, which follows a resume live; without it the report's own word on the owner counts.
     public func ownerState(session: Session?) -> ReportOwnerState {
@@ -154,7 +165,7 @@ public final class ReportViewerStore {
     /// Every item's state as the page should draw it now. Reads the owner's draft, so a view that
     /// reads it re-renders when the draft changes.
     public var itemStates: [String: ReportItemState] {
-        guard let report, !isReadOnlyPage else { return [:] }
+        guard let report, !isReadOnly else { return [:] }
         let draft = ownerDraft
         var states: [String: ReportItemState] = [:]
         for entry in (report.items ?? []).filter(\.present) {
@@ -192,13 +203,13 @@ public final class ReportViewerStore {
         case .nav(let direction):
             onNav?(direction)
         case .pick(let key, let answer):
-            guard !isReadOnlyPage else { return nil }
+            guard !isReadOnly else { return nil }
             Task { await write(key: key) { api, id in try await api.pickOpenItem(id: id, pick: answer) } }
         case .vote(let key, let value):
-            guard !isReadOnlyPage else { return nil }
+            guard !isReadOnly else { return nil }
             Task { await vote(key: key, value: value) }
         case .act(let key, let action, let note):
-            guard !isReadOnlyPage else { return nil }
+            guard !isReadOnly else { return nil }
             Task {
                 await write(key: key) { api, id in
                     switch action {

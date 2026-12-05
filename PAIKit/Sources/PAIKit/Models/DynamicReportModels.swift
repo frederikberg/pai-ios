@@ -16,6 +16,8 @@ public struct DynamicReport: Codable, Sendable, Equatable, Identifiable {
     public let writerSessionTitle: String?
     /// Taken out of the inbox by the reader.
     public let archived: Bool
+    /// The namespace's slug; `nil` is Freddy's own. A report of another namespace is read-only here.
+    public let namespace: String?
     /// The PAI link that opens the report in the app.
     public let url: String
     public let createdAt: String
@@ -47,7 +49,7 @@ public struct DynamicReport: Codable, Sendable, Equatable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, url, kind, format, slug, family, summary, version, unread, items, seen, answers, decisions
-        case owner, archived
+        case owner, archived, namespace
         case sessionId = "session_id"
         case sessionTitle = "session_title"
         case writerSessionId = "writer_session_id"
@@ -66,8 +68,10 @@ public struct DynamicReport: Codable, Sendable, Equatable, Identifiable {
         readAt: String? = nil, readMinutes: Int = 1, openItems: ReportOpenItems = ReportOpenItems(),
         items: [ReportItem]? = nil, seen: [String]? = nil, answers: [String: PaiJSONValue]? = nil,
         decisions: ReportDecisionCount? = nil, owner: OpenItemOwner = OpenItemOwner(),
-        writerSessionId: String? = nil, writerSessionTitle: String? = nil, archived: Bool = false
+        writerSessionId: String? = nil, writerSessionTitle: String? = nil, archived: Bool = false,
+        namespace: String? = nil
     ) {
+        self.namespace = namespace
         self.owner = owner
         self.writerSessionId = writerSessionId
         self.writerSessionTitle = writerSessionTitle
@@ -108,7 +112,7 @@ extension DynamicReport {
             version: version, unread: unread ?? self.unread, readAt: readAt ?? self.readAt,
             readMinutes: readMinutes, openItems: openItems ?? self.openItems, items: items ?? self.items, seen: seen,
             answers: answers, decisions: decisions, owner: owner, writerSessionId: writerSessionId,
-            writerSessionTitle: writerSessionTitle, archived: archived ?? self.archived)
+            writerSessionTitle: writerSessionTitle, archived: archived ?? self.archived, namespace: namespace)
     }
 }
 

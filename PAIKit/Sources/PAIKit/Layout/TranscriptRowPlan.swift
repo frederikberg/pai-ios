@@ -398,6 +398,7 @@ public enum TranscriptRowPlan {
                 for segment in DecisionMarkers.split(text) {
                     switch segment {
                     case .markdown(let text): blocks += MarkdownParser.parse(text)
+                    case .suggestion: break
                     case .decision(let number):
                         slots.append(.decision(DecisionSlot(position: blocks.count, number: number)))
                     case .block(let position, _):

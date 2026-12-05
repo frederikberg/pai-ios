@@ -95,7 +95,7 @@ struct ReportOwnerBar: View {
     @ViewBuilder
     private var addButton: some View {
         if let owner = store.report?.owner {
-            AddToMessageButton(items: store.openItems, owner: owner)
+            AddToMessageButton(items: store.openItems, owner: owner, canWrite: state == .live || state == .slot)
         }
     }
 

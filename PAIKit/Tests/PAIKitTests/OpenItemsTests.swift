@@ -19,6 +19,14 @@ final class OpenItemsTests: XCTestCase {
             createdAt: created)
     }
 
+    func testAPickMatchesItsOptionWhateverTheCase() {
+        let picked = item("S1", pick: " YES ")
+        XCTAssertTrue(picked.isPicked("yes"))
+        XCTAssertNil(picked.ownWords)
+        XCTAssertEqual(item("S2", pick: "maybe").ownWords, "maybe")
+        XCTAssertNil(item("S3").ownWords)
+    }
+
     // MARK: Add to message
 
     func testAddToMessageWritesEachPickOnceAndRewritesALineHandEdited() {

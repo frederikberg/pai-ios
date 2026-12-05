@@ -47,6 +47,15 @@ final class InlineDecisionsTests: XCTestCase {
         XCTAssertEqual(DecisionMarkers.split(reply).prefix(2), [.markdown("Intro line"), .decision(1)])
     }
 
+    func testASuggestionMarkerIsReadAndDrawsNoDecision() {
+        let reply = "Intro\n{{S5}}\n{{D2}}\nnot {{S6}}"
+        XCTAssertEqual(
+            DecisionMarkers.split(reply),
+            [.markdown("Intro"), .suggestion(5), .decision(2), .markdown("not {{S6}}")])
+        XCTAssertEqual(DecisionMarkers.embeddedNumbers(in: reply), [2])
+        XCTAssertEqual(DecisionMarkers.withoutMarkers(reply), "Intro\nnot {{S6}}")
+    }
+
     // MARK: - Decision blocks
 
     /// A block is found by its place among the reply's blocks, those that made no card counted, and

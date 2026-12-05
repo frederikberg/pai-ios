@@ -15,6 +15,9 @@ struct OpenItemCard: View {
     @State private var contextShown = false
     @State private var writingOther = false
     @State private var otherText = ""
+    /// What the code last put into the Other field; a save follows only from text that differs, the
+    /// reader's own edit.
+    @State private var codeText = ""
     @State private var pendingSave: Task<Void, Never>?
     @FocusState private var otherFocused: Bool
 
@@ -24,10 +27,7 @@ struct OpenItemCard: View {
     private var store: OpenItemsStore? { environment.connection?.openItems }
 
     /// The words the reader typed as the answer, when the pick is none of the offered options.
-    private var ownWords: String? {
-        guard let pick = item.pick, !item.options.contains(pick) else { return nil }
-        return pick
-    }
+    private var ownWords: String? { item.ownWords }
 
     private var otherChosen: Bool { writingOther || ownWords != nil }
 
@@ -49,9 +49,9 @@ struct OpenItemCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PaiPalette.Semantic.raisedSurface, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(borderColor))
-        .onAppear { otherText = ownWords ?? "" }
+        .onAppear { setOther(ownWords ?? "") }
         .onChange(of: item.pick) {
-            if !otherFocused { otherText = ownWords ?? "" }
+            if !otherFocused { setOther(ownWords ?? "") }
         }
         .accessibilityIdentifier("open-item-\(item.label ?? item.id)")
     }
@@ -102,7 +102,7 @@ struct OpenItemCard: View {
         VStack(alignment: .leading, spacing: 8) {
             NoteInlineFlowLayout {
                 ForEach(item.options, id: \.self) { option in
-                    DecisionOptionButton(label: optionLabel(option), selected: item.pick == option) {
+                    DecisionOptionButton(label: optionLabel(option), selected: item.isPicked(option)) {
                         choose(option)
                     }
                 }
@@ -186,7 +186,7 @@ struct OpenItemCard: View {
     private func choose(_ option: String) {
         pendingSave?.cancel()
         writingOther = false
-        otherText = ""
+        setOther("")
         Task { await store?.choose(option, for: item) }
     }
 
@@ -194,7 +194,7 @@ struct OpenItemCard: View {
         if otherChosen {
             pendingSave?.cancel()
             writingOther = false
-            otherText = ""
+            setOther("")
             if ownWords != nil { Task { await store?.pick(item, nil) } }
             return
         }
@@ -202,12 +202,26 @@ struct OpenItemCard: View {
         otherFocused = true
     }
 
+    /// Todo or Dismiss, then a toast with Undo: the card leaves the list at once.
     private func close(_ closing: OpenItemsStore.Closing) {
-        Task { await store?.close(item, as: closing) }
+        guard let store, let toasts = environment.connection?.toasts else { return }
+        let item = item
+        Task {
+            guard await store.close(item, as: closing) else { return }
+            toasts.show(
+                closing == .todo ? "Made a todo" : "Dismissed",
+                action: ToastMessage.Action(label: "Undo") { Task { await store.reopen(item) } })
+        }
+    }
+
+    private func setOther(_ text: String) {
+        codeText = text
+        otherText = text
     }
 
     private func scheduleSave() {
         pendingSave?.cancel()
+        guard otherText != codeText else { return }
         let text = otherText
         pendingSave = Task {
             try? await Task.sleep(for: .milliseconds(700))
@@ -218,7 +232,7 @@ struct OpenItemCard: View {
 
     private func saveNow() {
         pendingSave?.cancel()
-        guard otherText != (item.pick ?? "") else { return }
+        guard otherText != codeText, otherText != (item.pick ?? "") else { return }
         let text = otherText
         Task { await store?.pick(item, text) }
     }

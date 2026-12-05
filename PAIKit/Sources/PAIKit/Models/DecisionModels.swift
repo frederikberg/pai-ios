@@ -398,6 +398,23 @@ public struct OpenItem: Codable, Sendable, Hashable, Identifiable {
         return !wanted.isEmpty && option.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == wanted
     }
 
+    /// Whether the pick says `option`, ignoring case and surrounding space: a report page sends a
+    /// suggestion's answer as it wrote it ("do it"), the item offers "Do it".
+    public func isPicked(_ option: String) -> Bool {
+        guard let pick else { return false }
+        return Self.normalised(pick) == Self.normalised(option)
+    }
+
+    /// The pick when it is the reader's own words, `nil` when it is none or one of the options.
+    public var ownWords: String? {
+        guard let pick, !options.contains(where: isPicked) else { return nil }
+        return pick
+    }
+
+    private static func normalised(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
     /// This item with a different pick, nothing else changed.
     public func picking(_ pick: String?) -> OpenItem {
         OpenItem(
