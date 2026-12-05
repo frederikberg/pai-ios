@@ -18,7 +18,18 @@ import SwiftUI
 /// environment — the store's own doc comment is explicit that the machine choice must never be
 /// remembered between visits, and a store scoped to this view's lifetime is what makes that true
 /// for free rather than needing an explicit reset call every time the sheet reopens.
+///
+/// With `onCreated` set the view is only the composer, embedded under a report the slot owns (the
+/// Reports reader's bar): the same draft, plus menu, microphone and attachments, with the machine
+/// and folder pickers left to this screen. A send hands the message to the outbox as here; the
+/// session it creates is reported to `onCreated` instead of being opened, so the reader stays on
+/// the report, which belongs to that session from then on.
 struct CreateSessionView: View {
+    /// The embedded composer's way of hearing that its own send created a session.
+    var onCreated: ((String) -> Void)?
+
+    private var isEmbedded: Bool { onCreated != nil }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var environment
     @Environment(MachineStore.self) private var machines
@@ -66,193 +77,210 @@ struct CreateSessionView: View {
     /// screen is pushed from `onDisappear`, never while the dismissal is still running.
     @State private var callToOpenAfterDismiss: String?
     @State private var continuedSession: SessionContinuationRequest.Source?
+    /// An embedded composer reacts only to a session its own send created, never to one made on the
+    /// New Session screen above it.
+    @State private var awaitingCreated = false
 
     var body: some View {
-        NavigationStack {
+        root
+            .onDisappear { disappeared() }
+            .onChange(of: NewSessionHandoff.shared.createdSessionID) { _, created in
+                guard created != nil else { return }
+                handleCreated()
+            }
+            .task { await prepare() }
+            #if DEBUG
+                .task { await autoCreate() }
+            #endif
+    }
+
+    @ViewBuilder
+    private var root: some View {
+        if isEmbedded {
             content
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    // Leaving discards nothing: the draft stays and a take keeps recording, so this
-                    // is a way back, never a cancellation.
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            dismiss()
-                        } label: {
-                            Label("Back", systemImage: "chevron.left")
-                                .labelStyle(.titleAndIcon)
+        } else {
+            NavigationStack {
+                content
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        // Leaving discards nothing: the draft stays and a take keeps recording, so this
+                        // is a way back, never a cancellation.
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button {
+                                dismiss()
+                            } label: {
+                                Label("Back", systemImage: "chevron.left")
+                                    .labelStyle(.titleAndIcon)
+                            }
+                            .accessibilityIdentifier("create-session-back")
                         }
-                        .accessibilityIdentifier("create-session-back")
                     }
-                }
+            }
         }
-        .onDisappear {
-            // Debounced writes land regardless (the pending `Task` lives on `DraftStore`, not on
-            // this view), but flushing explicitly here is what makes leaving then force-quitting
-            // safe without depending on the 700ms window having already elapsed.
+    }
+
+    private func disappeared() {
+        if isEmbedded {
+            // The composer only goes while its report does; the draft is the one the New Session
+            // screen reads, and a take carries on in the shared recorder.
             Task { await drafts.flush(key: DraftKey.newSession) }
-            // 🚨 A take never ends because this screen closed: the recorder is app-wide, the words
-            // keep landing in the draft, and only the reader's own stop or send ends it. Reopening
-            // finds it still running, and the session list shows it meanwhile.
-            if let voiceController = environment.connection?.voice, isRecordingHere(voiceController),
-                voiceController.state != .stopping
-            {
-                NewSessionReturn.shared.keep(
-                    machine: createSession?.selectedMachine, startsCall: startsCallOnSend)
-            } else if startsCallOnSend {
-                // Dismissed without sending. Left armed, this would turn whichever session is
-                // created next into a call nobody asked for — `openCreatedSession()` clears the
-                // flag itself for the case where the request is genuinely wanted.
-                CallModeLaunchRequest.shared.cancel()
-            }
-            // A send that lands from here on has no screen left to open it. Dropping the offer
-            // is what stops it opening against the *next* visit to this screen instead — the
-            // session is in the list either way.
             NewSessionHandoff.shared.withdrawCreated()
-            // The sheet is gone now; a push made while it was leaving is dropped.
-            if let sessionID = callToOpenAfterDismiss {
-                callToOpenAfterDismiss = nil
-                ComputerCallEntry.open(environment, connectSession: sessionID)
-            }
+            return
         }
-        // The session a send from this screen created, the moment the outbox lands it. A change
-        // rather than an initial read: anything already sitting here when this screen appears
-        // belongs to an earlier visit and must not open now.
-        .onChange(of: NewSessionHandoff.shared.createdSessionID) { _, created in
-            guard created != nil else { return }
+        // Debounced writes land regardless (the pending `Task` lives on `DraftStore`, not on
+        // this view), but flushing explicitly here is what makes leaving then force-quitting
+        // safe without depending on the 700ms window having already elapsed.
+        Task { await drafts.flush(key: DraftKey.newSession) }
+        // 🚨 A take never ends because this screen closed: the recorder is app-wide, the words
+        // keep landing in the draft, and only the reader's own stop or send ends it. Reopening
+        // finds it still running, and the session list shows it meanwhile.
+        if let voiceController = environment.connection?.voice, isRecordingHere(voiceController),
+            voiceController.state != .stopping
+        {
+            NewSessionReturn.shared.keep(
+                machine: createSession?.selectedMachine, startsCall: startsCallOnSend)
+        } else if startsCallOnSend {
+            // Dismissed without sending. Left armed, this would turn whichever session is
+            // created next into a call nobody asked for — `openCreatedSession()` clears the
+            // flag itself for the case where the request is genuinely wanted.
+            CallModeLaunchRequest.shared.cancel()
+        }
+        // A send that lands from here on has no screen left to open it. Dropping the offer
+        // is what stops it opening against the *next* visit to this screen instead — the
+        // session is in the list either way.
+        NewSessionHandoff.shared.withdrawCreated()
+        // The sheet is gone now; a push made while it was leaving is dropped.
+        if let sessionID = callToOpenAfterDismiss {
+            callToOpenAfterDismiss = nil
+            ComputerCallEntry.open(environment, connectSession: sessionID)
+        }
+    }
+
+    /// The session a send created, the moment the outbox lands it. A change rather than an initial
+    /// read: anything already sitting here when this screen appears belongs to an earlier visit and
+    /// must not open now.
+    private func handleCreated() {
+        guard isEmbedded else {
             openCreatedSession()
+            return
         }
-        .task {
-            guard createSession == nil, let connection = environment.connection else { return }
-            let store = CreateSessionStore(machines: machines, api: connection.apiClient)
-            createSession = store
-            continuedSession = SessionContinuationRequest.shared.consume()
-            // Back on a take that kept recording: the same composition carries on, on the choices
-            // it was started with. A take that ended meanwhile is an ordinary new opening.
-            let kept = NewSessionReturn.shared.consume()
-            let resumed = isRecordingHere(connection.voice) ? kept : nil
-            // Freshest possible online/offline picture at the moment stakes are highest: a
-            // session about to launch on whichever machine turns out to be reachable.
+        guard awaitingCreated, let sessionID = NewSessionHandoff.shared.consumeCreated() else { return }
+        awaitingCreated = false
+        onCreated?(sessionID)
+    }
+
+    private func prepare() async {
+        guard createSession == nil, let connection = environment.connection else { return }
+        let store = CreateSessionStore(machines: machines, api: connection.apiClient)
+        createSession = store
+        if isEmbedded {
+            // Starts where the New Session draft already stands; the one-shot requests below belong
+            // to the screen itself and stay for it.
             await machines.refresh()
             await store.start()
             await drafts.syncFromServer()
-            if let machine = resumed?.machine, machines.launchableMachines.contains(where: { $0.slug == machine }) {
-                store.selectMachine(machine)
-            }
-            // A persisted launch choice — restored after a relaunch, or set by a home-screen
-            // shortcut ahead of navigating here — wins over the preselection `store.start()` just
-            // applied. `workingDir` implies `sessionType == "custom"` already (`selectWorkingDir`
-            // sets both), so restoring it alone is enough; a plain type restores through its own
-            // setter.
-            let persisted = drafts.draft(for: DraftKey.newSession)
-            if let workingDir = persisted.workingDir {
-                store.selectWorkingDir(workingDir)
-            } else if let sessionType = persisted.sessionType {
-                store.selectSessionType(sessionType)
-            }
-            // Model and effort belong to one creation: every opening starts on Default, and the
-            // persisted pair is cleared (which also drops the effort) so the previous session's choice cannot come back.
-            if resumed != nil {
-                store.selectModel(persisted.model)
-                store.selectThinking(persisted.thinking)
-                store.selectNoMemory(persisted.noMemory == true)
-                startsCallOnSend = resumed?.startsCall ?? false
-            } else {
-                // Like the model, a creation starts ordinary: a switch left on would silently
-                // delete the next session on close. A default of this screen's, never written:
-                // another device's choice for the same draft stays on the server.
-                drafts.applyDefaults {
-                    $0.model = nil
-                    $0.thinking = nil
-                    if $0.noMemory == true { $0.noMemory = false }
-                }
-            }
-            // The point of this screen is the text field — true whether it was reached by tapping
-            // "+" or by a home-screen shortcut built to land here ready to type. The camera quick
-            // action opens the camera first; closing it brings the keyboard up instead.
-            if CameraLaunchRequest.shared.consume(), CameraCapture.isAvailable {
-                showingCamera = true
-            } else {
-                isComposerFocused = true
-            }
-            // A call tile on the launcher asked for this session to be spoken rather than typed.
-            // There is no session yet to bind a call to — the backend will not create one without
-            // a first message — so the first turn is dictated into this composer, and the call
-            // itself opens on the session that send creates. Arming the microphone here is what
-            // makes that one press rather than two.
-            if CallModeLaunchRequest.shared.consume(), let voiceController = environment.connection?.voice {
-                // A take already running here becomes the call's first turn; toggling would end it.
-                if !isRecordingHere(voiceController) {
-                    await toggleRecording(voiceController: voiceController)
-                }
-                // Only a take that actually started commits this session to becoming a call.
-                // The microphone is one shared resource, so a call already running elsewhere
-                // refuses this one — and arming anyway would open a call afterwards on whatever
-                // the reader then typed by hand, having seen only an error about the microphone.
-                startsCallOnSend = isRecordingHere(voiceController)
+            _ = restoreLaunchChoice(store)
+            return
+        }
+        continuedSession = SessionContinuationRequest.shared.consume()
+        // Back on a take that kept recording: the same composition carries on, on the choices
+        // it was started with. A take that ended meanwhile is an ordinary new opening.
+        let kept = NewSessionReturn.shared.consume()
+        let resumed = isRecordingHere(connection.voice) ? kept : nil
+        // Freshest possible online/offline picture at the moment stakes are highest: a
+        // session about to launch on whichever machine turns out to be reachable.
+        await machines.refresh()
+        await store.start()
+        await drafts.syncFromServer()
+        if let machine = resumed?.machine, machines.launchableMachines.contains(where: { $0.slug == machine }) {
+            store.selectMachine(machine)
+        }
+        let persisted = restoreLaunchChoice(store)
+        // Model and effort belong to one creation: every opening starts on Default, and the
+        // persisted pair is cleared (which also drops the effort) so the previous session's choice cannot come back.
+        if resumed != nil {
+            store.selectModel(persisted.model)
+            store.selectThinking(persisted.thinking)
+            store.selectNoMemory(persisted.noMemory == true)
+            startsCallOnSend = resumed?.startsCall ?? false
+        } else {
+            // Like the model, a creation starts ordinary: a switch left on would silently
+            // delete the next session on close. A default of this screen's, never written:
+            // another device's choice for the same draft stays on the server.
+            drafts.applyDefaults {
+                $0.model = nil
+                $0.thinking = nil
+                if $0.noMemory == true { $0.noMemory = false }
             }
         }
-        #if DEBUG
-            .task {
-                // `-PaiFixtureAutoCreateSession` — how the Mac workflow presses Send with no
-                // device interaction to tap it. Drives the real button, not a shortcut past it:
-                // the outbox entry, the create response, the handover that carries the new id
-                // back here, and the push racing the sheet's own dismissal all run exactly as
-                // they do on a phone. A shortcut that pushed the route itself would photograph a
-                // working screen whatever the send path did.
-                guard PaiFixtureLaunch.isEnabled(), PaiFixtureLaunch.autoCreatesSession() else { return }
-                // Lets the sheet's presentation settle, so this races its *exit* the way a real
-                // send does rather than its entrance, and gives the screen's own `.task` time to
-                // build the store Send needs.
-                try? await Task.sleep(for: .seconds(1))
-                guard let store = createSession, let voiceController = environment.connection?.voice else { return }
-                drafts.setDraftText(
-                    key: DraftKey.newSession, text: "Does Send open the session it creates?")
-                send(store, voiceController)
+        // The point of this screen is the text field — true whether it was reached by tapping
+        // "+" or by a home-screen shortcut built to land here ready to type. The camera quick
+        // action opens the camera first; closing it brings the keyboard up instead.
+        if CameraLaunchRequest.shared.consume(), CameraCapture.isAvailable {
+            showingCamera = true
+        } else {
+            isComposerFocused = true
+        }
+        // A call tile on the launcher asked for this session to be spoken rather than typed.
+        // There is no session yet to bind a call to — the backend will not create one without
+        // a first message — so the first turn is dictated into this composer, and the call
+        // itself opens on the session that send creates. Arming the microphone here is what
+        // makes that one press rather than two.
+        if CallModeLaunchRequest.shared.consume(), let voiceController = environment.connection?.voice {
+            // A take already running here becomes the call's first turn; toggling would end it.
+            if !isRecordingHere(voiceController) {
+                await toggleRecording(voiceController: voiceController)
             }
-        #endif
+            // Only a take that actually started commits this session to becoming a call.
+            // The microphone is one shared resource, so a call already running elsewhere
+            // refuses this one — and arming anyway would open a call afterwards on whatever
+            // the reader then typed by hand, having seen only an error about the microphone.
+            startsCallOnSend = isRecordingHere(voiceController)
+        }
     }
+
+    /// A persisted launch choice — restored after a relaunch, or set by a home-screen shortcut
+    /// ahead of navigating here — wins over the preselection `store.start()` just applied.
+    /// `workingDir` implies `sessionType == "custom"` already (`selectWorkingDir` sets both), so
+    /// restoring it alone is enough; a plain type restores through its own setter.
+    private func restoreLaunchChoice(_ store: CreateSessionStore) -> DraftEntry {
+        let persisted = drafts.draft(for: DraftKey.newSession)
+        if let workingDir = persisted.workingDir {
+            store.selectWorkingDir(workingDir)
+        } else if let sessionType = persisted.sessionType {
+            store.selectSessionType(sessionType)
+        }
+        return persisted
+    }
+
+    #if DEBUG
+        private func autoCreate() async {
+            // `-PaiFixtureAutoCreateSession` — how the Mac workflow presses Send with no
+            // device interaction to tap it. Drives the real button, not a shortcut past it:
+            // the outbox entry, the create response, the handover that carries the new id
+            // back here, and the push racing the sheet's own dismissal all run exactly as
+            // they do on a phone. A shortcut that pushed the route itself would photograph a
+            // working screen whatever the send path did.
+            guard !isEmbedded, PaiFixtureLaunch.isEnabled(), PaiFixtureLaunch.autoCreatesSession() else { return }
+            // Lets the sheet's presentation settle, so this races its *exit* the way a real
+            // send does rather than its entrance, and gives the screen's own `.task` time to
+            // build the store Send needs.
+            try? await Task.sleep(for: .seconds(1))
+            guard let store = createSession, let voiceController = environment.connection?.voice else { return }
+            drafts.setDraftText(
+                key: DraftKey.newSession, text: "Does Send open the session it creates?")
+            send(store, voiceController)
+        }
+    #endif
 
     @ViewBuilder
     private var content: some View {
         if let createSession, let voiceController = environment.connection?.voice {
             VStack(spacing: 0) {
-                ScrollView {
-                    VStack(spacing: 28) {
-                        welcomeHeader
-
-                        if MachineStore.hasMultipleAgents(machines.launchableMachines) {
-                            machinePicker(createSession)
-                        } else if machines.loaded && machines.launchableMachines.isEmpty {
-                            // The web has no equivalent warning — sending to an offline VM
-                            // silently creates a row that queues. Worth surfacing rather than
-                            // porting the gap.
-                            Label("No machine is online right now.", systemImage: "exclamationmark.triangle.fill")
-                                .font(PaiTypography.caption.font)
-                                .foregroundStyle(PaiPalette.Semantic.warningText)
-                        }
-
-                        if !createSession.availableSessionTypes.isEmpty {
-                            sessionTypePicker(createSession)
-                        }
-
-                        if let dir = createSession.workingDir {
-                            workingDirRow(dir, createSession)
-                        } else if let sunkType = selectedSunkType(createSession) {
-                            sunkTypeRow(sunkType)
-                        }
-
-                        if !createSession.availableSessionTypes.isEmpty {
-                            modelButton(createSession)
-                        }
-
-                        if let errorMessage {
-                            Label(errorMessage, systemImage: "exclamationmark.circle.fill")
-                                .font(PaiTypography.caption.font)
-                                .foregroundStyle(PaiPalette.Semantic.errorText)
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 24)
+                if isEmbedded {
+                    if let errorMessage { errorLabel(errorMessage) }
+                } else {
+                    setupScroll(createSession)
                 }
                 // A send waiting on a link that is down, or one the server refused — the only
                 // place a not-yet-created session's queued message is visible at all, since it
@@ -350,6 +378,50 @@ struct CreateSessionView: View {
             ProgressView()
                 .paiScreenBackground()
         }
+    }
+
+    /// The launch choices above the composer: machine, session type, folder, model.
+    private func setupScroll(_ createSession: CreateSessionStore) -> some View {
+        ScrollView {
+            VStack(spacing: 28) {
+                welcomeHeader
+
+                if MachineStore.hasMultipleAgents(machines.launchableMachines) {
+                    machinePicker(createSession)
+                } else if machines.loaded && machines.launchableMachines.isEmpty {
+                    // The web has no equivalent warning — sending to an offline VM
+                    // silently creates a row that queues. Worth surfacing rather than
+                    // porting the gap.
+                    Label("No machine is online right now.", systemImage: "exclamationmark.triangle.fill")
+                        .font(PaiTypography.caption.font)
+                        .foregroundStyle(PaiPalette.Semantic.warningText)
+                }
+
+                if !createSession.availableSessionTypes.isEmpty {
+                    sessionTypePicker(createSession)
+                }
+
+                if let dir = createSession.workingDir {
+                    workingDirRow(dir, createSession)
+                } else if let sunkType = selectedSunkType(createSession) {
+                    sunkTypeRow(sunkType)
+                }
+
+                if !createSession.availableSessionTypes.isEmpty {
+                    modelButton(createSession)
+                }
+
+                if let errorMessage { errorLabel(errorMessage) }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+        }
+    }
+
+    private func errorLabel(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark.circle.fill")
+            .font(PaiTypography.caption.font)
+            .foregroundStyle(PaiPalette.Semantic.errorText)
     }
 
     // MARK: - Secrets granted ahead of the session
@@ -607,12 +679,6 @@ struct CreateSessionView: View {
             .padding(.vertical, 8)
     }
 
-    /// What the next session takes over from the slot, while the slot holds anything.
-    private var takeoverLine: String? {
-        guard let connection = environment.connection else { return nil }
-        return SlotTakeover.line(items: connection.openItems.items, reports: connection.reports.reports)
-    }
-
     /// The same shape `ComposerBar`'s drivable composer uses, over the same `DraftKey.newSession`
     /// draft, minus Cancel and Grant Secret Access — nothing is running yet, so neither has
     /// anything sensible to do (`hasSession: false`, `canGrantSecretAccess: false`). Secrets can
@@ -635,7 +701,10 @@ struct CreateSessionView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            SessionItemsPin(owner: .slot, foldedLine: takeoverLine)
+            if !isEmbedded {
+                TakesOverLine()
+                SessionItemsPin(owner: .slot)
+            }
             if let continuedSession {
                 continuationChip(title: continuedSession.title, hint: "Back to the open items")
             }
@@ -674,11 +743,11 @@ struct CreateSessionView: View {
                 .frame(height: textHeight)
                 .background(PaiPalette.Semantic.raisedSurface)
                 .clipShape(RoundedRectangle(cornerRadius: 18))
-                .accessibilityIdentifier("new-session-message")
+                .accessibilityIdentifier(isEmbedded ? "report-slot-message" : "new-session-message")
 
                 ComposerActionMenu(
                     hasSession: false,
-                    offersStartCallAfterSend: !startsCallOnSend,
+                    offersStartCallAfterSend: !isEmbedded && !startsCallOnSend,
                     canGrantSecretAccess: false,
                     // An API session has no process of its own to hand a grant to. `nil`
                     // (not `false`) is what hides the entry entirely; see
@@ -781,7 +850,7 @@ struct CreateSessionView: View {
         }
         .disabled(!canSend)
         .accessibilityLabel("Send")
-        .accessibilityIdentifier("create-session-send")
+        .accessibilityIdentifier(isEmbedded ? "report-slot-send" : "create-session-send")
     }
 
     /// No in-flight state of its own: a send is handed to the outbox and the composer clears in
@@ -839,6 +908,7 @@ struct CreateSessionView: View {
             if !messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 settings.saveSentMessage(messageText)
             }
+            awaitingCreated = isEmbedded
             createSession.enqueueSend(
                 message: messageText, files: files, draftAttachmentIds: uploadedAttachmentIds,
                 supersededUploadIds: supersededUploadIds, outbox: outbox,

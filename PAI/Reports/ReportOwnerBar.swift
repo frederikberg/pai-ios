@@ -8,7 +8,8 @@ import SwiftUI
 /// - a live session: its name (opens it) · Add to message · Transfer, its composer below;
 /// - a closed session: its name · Resume · Transfer, and one muted line instead of a composer;
 ///   Resume brings the session back in place and its composer appears, the report stays;
-/// - the slot: New session (opens the New Session screen) · Add to message · Transfer;
+/// - the slot: New session (opens the New Session screen) · Add to message · Transfer, the New
+///   Session composer below; its first send starts the session, which owns the report from then on;
 /// - nobody: "No session" · Add to message, greyed · Assign.
 struct ReportOwnerBar: View {
     let store: ReportViewerStore
@@ -126,14 +127,7 @@ struct ReportOwnerBar: View {
         switch state {
         case .live:
             if let id = store.report?.owner.sessionId, store.ownerLoads {
-                ComposerBar(sessionID: id) {
-                    sentAt = Date()
-                    Task {
-                        await store.refresh()
-                        try? await Task.sleep(for: .seconds(4))
-                        sentAt = nil
-                    }
-                }
+                ComposerBar(sessionID: id, onSent: { sent() })
             }
         case .closed:
             Text(resumeError ?? "The session is closed. Resume it to write to it here; picks are kept meanwhile.")
@@ -143,14 +137,20 @@ struct ReportOwnerBar: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
         case .slot:
-            Text("Picks you add go to the New Session screen's message.")
-                .font(PaiTypography.caption.font)
-                .foregroundStyle(PaiPalette.Semantic.textMuted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
+            CreateSessionView(onCreated: { _ in sent() })
         case .nobody:
             EmptyView()
+        }
+    }
+
+    /// A message went out from the composer under the report: the report is read again (a slot's
+    /// report belongs to the session the send created), and the bar says so for a moment.
+    private func sent() {
+        sentAt = Date()
+        Task {
+            await store.refresh()
+            try? await Task.sleep(for: .seconds(4))
+            sentAt = nil
         }
     }
 

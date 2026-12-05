@@ -74,6 +74,19 @@ final class OpenItemsTests: XCTestCase {
         XCTAssertEqual(SlotTakeover.line(items: items, reports: []), "Takes over: 1 report · 3 items")
     }
 
+    func testTheSlotListsEachParkedReportOnceAndTheFreeItemsApart() {
+        let items = [
+            item("D1", report: "r", session: nil), item("S2", report: "r", session: nil), item("D3", session: nil),
+            item("D4", report: "elsewhere"),
+        ]
+        let contents = SlotContents(items: items, reports: [])
+        XCTAssertEqual(contents.reports.map(\.id), ["r"])
+        XCTAssertEqual(contents.reports.first?.openItems, 2)
+        XCTAssertEqual(contents.freeItems.map(\.label), ["D3"])
+        XCTAssertEqual(contents.itemCount, 3)
+        XCTAssertTrue(SlotContents(items: [item("D4")], reports: []).isEmpty)
+    }
+
     func testTheBadgeLeavesAZeroPartOut() {
         XCTAssertEqual(ReportsBadge.text(unread: 7, decisions: 4), "7 / 4")
         XCTAssertEqual(ReportsBadge.text(unread: 0, decisions: 4), "/ 4")

@@ -2,7 +2,7 @@ import PAIKit
 import SwiftUI
 
 /// A session's open items, pinned above its transcript, or the slot's above the New Session
-/// composer. Folded to one row by default: "12 open · 3 decisions · 9 suggestions · 2 picked · 1
+/// composer (under the "Takes over" line, ``TakesOverLine``). Folded to one row by default: "12 open · 3 decisions · 9 suggestions · 2 picked · 1
 /// blocks", Add to message and Show. Open, it lists at most half the container, scrolling, with
 /// rows drawn lazily: free items first, then one sub-head per report (a tap opens the report); one
 /// line per item (label, title, state), and a tap unfolds its card in place, one at a time. Above
@@ -28,8 +28,6 @@ struct SessionItemsPin: View {
     @State private var transferring: OpenItem?
 
     let owner: Owner
-    /// Replaces the headline of the folded row (the New Session screen's "Takes over" line).
-    var foldedLine: String?
 
     private var store: OpenItemsStore? { environment.connection?.openItems }
 
@@ -70,12 +68,6 @@ struct SessionItemsPin: View {
                 .padding(.top, 8)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("items-pin")
-            } else if let foldedLine {
-                Text(foldedLine)
-                    .font(PaiTypography.caption.font)
-                    .foregroundStyle(PaiPalette.Semantic.textMuted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
             }
         }
         .task { await store?.refresh() }
@@ -94,7 +86,7 @@ struct SessionItemsPin: View {
         VStack(alignment: .leading, spacing: 8) {
             Button(action: toggle) {
                 HStack(spacing: 6) {
-                    Text(foldedLine ?? summary.headline)
+                    Text(summary.headline)
                         .font(PaiTypography.bodyEmphasized.font)
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: 4)

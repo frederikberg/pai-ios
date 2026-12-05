@@ -250,12 +250,12 @@ public enum SlotTakeover {
     /// "Takes over: 2 reports · 3 items", or `nil` while the slot holds nothing. `reports` are the
     /// reports the slot owns, whether or not an item of theirs is open.
     public static func line(items: [OpenItem], reports: [DynamicReport]) -> String? {
-        let slotItems = items.filter { $0.state == .open && $0.owner.kind == .new }
-        var reportIds = Set(slotItems.compactMap { $0.report?.id })
-        for report in reports where report.owner.kind == .new { reportIds.insert(report.id) }
+        let slot = SlotContents(items: items, reports: reports)
         var parts: [String] = []
-        if !reportIds.isEmpty { parts.append(reportIds.count == 1 ? "1 report" : "\(reportIds.count) reports") }
-        if !slotItems.isEmpty { parts.append(slotItems.count == 1 ? "1 item" : "\(slotItems.count) items") }
+        if !slot.reports.isEmpty {
+            parts.append(slot.reports.count == 1 ? "1 report" : "\(slot.reports.count) reports")
+        }
+        if slot.itemCount > 0 { parts.append(slot.itemCount == 1 ? "1 item" : "\(slot.itemCount) items") }
         return parts.isEmpty ? nil : "Takes over: " + parts.joined(separator: " · ")
     }
 }
