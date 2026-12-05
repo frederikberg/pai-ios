@@ -308,6 +308,7 @@ struct RootView: View {
                         UserActivityRecognizer.installOnAllWindows()
                         AppVoiceDiagnosticsLog.shared.log(.info, .lifecycle, "app active")
                         connectNotificationStream(connection)
+                        connection.openItems.retryPicks()
                         connection.wakeWordSamples.drain()
                         // A send or a dictation still owed to the server picks up at once rather
                         // than after whatever backoff it was waiting out while suspended.
@@ -779,6 +780,7 @@ struct RootView: View {
                         weak ringing = connection.ringingAlarms, weak slotReports = connection.slotReports
                     ] in
                     sessions?.requestSync()
+                    openItems?.retryPicks()
                     Task {
                         await ringing?.refresh()
                         await reports?.refreshFacets()

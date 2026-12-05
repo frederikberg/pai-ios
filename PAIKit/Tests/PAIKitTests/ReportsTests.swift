@@ -227,6 +227,28 @@ final class ReportsTests: XCTestCase {
         XCTAssertEqual(try json(delivered.last)["type"] as? String, "failed")
     }
 
+    /// A pick the server cannot take (a restart) stays on the page, the page is told it is not saved
+    /// yet, and once the server answers the page holds the saved pick and no error.
+    func testAPickTheServerCannotTakeIsKeptAndRetriedUntilItLands() async throws {
+        let api = FakeReportsApi()
+        api.detail = report("r1", items: [openItem("q", label: "D9")])
+        api.pickErrors = [PaiError.http(statusCode: 503, reason: "service unavailable"), PaiError.transport("offline")]
+        let saver = PickSaver(send: { id, pick in try await api.pickOpenItem(id: id, pick: pick) }, pause: { _ in })
+        let store = ReportViewerStore(reportID: "r1", api: api, drafts: FakeComposerDrafts(), pickSaver: saver)
+        await store.load()
+        var delivered: [[String: Any]] = []
+        store.deliver = { delivered.append((try? self.json($0)) ?? [:]) }
+
+        _ = store.receive(json: message("pick", #""key": "q", "answer": "my own words""#))
+        await waitUntil { delivered.last?["type"] as? String == "items" && api.picks.count == 1 }
+        XCTAssertEqual(api.picks.first?.pick, "my own words")
+        XCTAssertEqual(delivered.filter { $0["type"] as? String == "failed" }.count, 2, "told on each failed try")
+        XCTAssertNil(saver.pending(for: "i-q"))
+        let state = try XCTUnwrap((delivered.last?["items"] as? [String: [String: Any]])?["q"])
+        XCTAssertEqual(state["pick"] as? String, "my own words")
+        XCTAssertEqual(store.itemStates["q"]?.pick, "my own words")
+    }
+
     /// Opening marks the report read at once; leaving records the time on screen with the furthest
     /// share reached; a report the reader marked unread stays unread when he leaves.
     func testOpeningMarksReadAndLeavingRecordsTheTimeUnlessMarkedUnread() async throws {
@@ -337,7 +359,10 @@ final class FakeReportsApi: DynamicReportsApiClient, @unchecked Sendable {
     }
     var picks: [(id: String, pick: String?)] = []
     var actions: [String] = []
+    /// Errors the next pick writes fail with, one each, before one succeeds.
+    var pickErrors: [Error] = []
     func pickOpenItem(id: String, pick: String?) async throws -> OpenItem {
+        if !pickErrors.isEmpty { throw pickErrors.removeFirst() }
         if let itemError { throw itemError }
         picks.append((id, pick))
         return OpenItem(id: id, label: "D9", title: "Q", pick: pick)

@@ -69,6 +69,7 @@ public final class ReportViewerStore {
     public let reportID: String
 
     private let api: DynamicReportsApiClient
+    private let pickSaver: PickSaver
     private let viewerIsGuest: Bool
     private let drafts: ComposerDrafts
     private let sessionLoads: @MainActor (String) async -> Bool
@@ -81,15 +82,18 @@ public final class ReportViewerStore {
     private var markedRead = false
 
     /// - Parameter sessionLoads: whether the session with this id can be opened by this reader.
+    /// - Parameter pickSaver: the app-wide saver of picks, shared with the cards; one of its own
+    ///   when none is given.
     public init(
         reportID: String, api: DynamicReportsApiClient, drafts: ComposerDrafts, positions: ReportPositions? = nil,
         clock: @escaping @MainActor () -> Date = { Date() },
         sessionLoads: @escaping @MainActor (String) async -> Bool = { _ in false },
-        viewerIsGuest: Bool = false
+        viewerIsGuest: Bool = false, pickSaver: PickSaver? = nil
     ) {
         self.viewerIsGuest = viewerIsGuest
         self.reportID = reportID
         self.api = api
+        self.pickSaver = pickSaver ?? PickSaver(send: { id, pick in try await api.pickOpenItem(id: id, pick: pick) })
         self.drafts = drafts
         self.positions = positions ?? .shared
         self.clock = clock
@@ -104,7 +108,7 @@ public final class ReportViewerStore {
             async let row = api.getDynamicReport(id: reportID)
             async let html = api.getDynamicReportPage(id: reportID)
             let (loadedReport, loadedPage) = try await (row, html)
-            report = loadedReport
+            report = withPendingPicks(loadedReport)
             if loadedReport.format == .page {
                 notice = "This report is read-only: answers given in it are not kept or sent."
             } else if !viewerIsGuest, loadedReport.namespace != nil {
@@ -124,7 +128,7 @@ public final class ReportViewerStore {
     public func refresh() async {
         guard report != nil, let current = try? await api.getDynamicReport(id: reportID) else { return }
         let bodyChanged = current.version != report?.version
-        report = current
+        report = withPendingPicks(current)
         if let sessionId = current.owner.sessionId { ownerLoads = await sessionLoads(sessionId) }
         if bodyChanged, let html = try? await api.getDynamicReportPage(id: reportID) {
             markedRead = false
@@ -204,7 +208,7 @@ public final class ReportViewerStore {
             onNav?(direction)
         case .pick(let key, let answer):
             guard !isReadOnly else { return nil }
-            Task { await write(key: key) { api, id in try await api.pickOpenItem(id: id, pick: answer) } }
+            Task { await pick(key: key, answer: answer) }
         case .vote(let key, let value):
             guard !isReadOnly else { return nil }
             Task { await vote(key: key, value: value) }
@@ -239,19 +243,57 @@ public final class ReportViewerStore {
             return
         }
         do {
-            let updated = try await change(api, item.id)
-            replace(key: key) { old in
-                ReportItem(
-                    key: old.key, kind: old.kind, title: old.title, detail: old.detail, state: old.state,
-                    pick: old.pick, vote: old.vote, decision: old.decision, todoId: old.todoId,
-                    present: old.present, updatedAt: old.updatedAt, item: updated)
-            }
+            setItem(try await change(api, item.id), key: key)
             deliver?(itemsMessage)
         } catch {
             deliver?(
                 ReportProtocol.failedMessage(
                     key: key, text: (error as? PaiError)?.userMessage ?? "That could not be saved."))
         }
+    }
+
+    /// A tapped option or the words under Other…: kept and sent again until the server has them.
+    /// While it is on its way the page shows the pick, with a line saying it is not saved yet; the
+    /// saved item takes that line away.
+    private func pick(key: String, answer: String?) async {
+        guard let entry = report?.items?.first(where: { $0.key == key && $0.present }), let item = entry.item else {
+            deliver?(ReportProtocol.failedMessage(key: key, text: "This item takes no answer here."))
+            return
+        }
+        do {
+            let saved = try await pickSaver.save(item.id, pick: answer) { [weak self] in
+                guard let self, let waiting = self.currentItem(key: key) else { return }
+                self.setItem(waiting.picking(answer), key: key)
+                self.deliver?(ReportProtocol.failedMessage(key: key, text: "Not saved yet: trying again."))
+            }
+            setItem(saved, key: key)
+            deliver?(itemsMessage)
+        } catch {
+            deliver?(
+                ReportProtocol.failedMessage(
+                    key: key, text: (error as? PaiError)?.userMessage ?? "That could not be saved."))
+        }
+    }
+
+    private func currentItem(key: String) -> OpenItem? {
+        report?.items?.first(where: { $0.key == key && $0.present })?.item
+    }
+
+    /// The report's row for `key` with `item` as its open item; the page is told by the caller.
+    private func setItem(_ item: OpenItem, key: String) {
+        replace(key: key) { $0.with(item: item) }
+    }
+
+    /// The report with every pick still on its way laid over the server's version of its items.
+    private func withPendingPicks(_ report: DynamicReport) -> DynamicReport {
+        guard let items = report.items else { return report }
+        let laid = items.map { entry -> ReportItem in
+            guard let item = entry.item, item.state == .open, let pending = pickSaver.pending(for: item.id) else {
+                return entry
+            }
+            return entry.with(item: item.picking(pending.text))
+        }
+        return report.replacing(items: laid)
     }
 
     private func vote(key: String, value: Int) async {
@@ -357,5 +399,14 @@ public final class ReportViewerStore {
             notice = "The report could not be deleted."
             return false
         }
+    }
+}
+
+extension ReportItem {
+    /// This row with another open item behind it, nothing else changed.
+    fileprivate func with(item: OpenItem) -> ReportItem {
+        ReportItem(
+            key: key, kind: kind, title: title, detail: detail, state: state, pick: pick, vote: vote,
+            decision: decision, todoId: todoId, present: present, updatedAt: updatedAt, item: item)
     }
 }
