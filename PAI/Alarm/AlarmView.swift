@@ -1,9 +1,9 @@
 import PAIKit
 import SwiftUI
 
-/// The Alarm app: alarms ringing right now pinned on top with Dismiss, the armed ones under
-/// them, "+" (or a tap on the empty area) to arm another and a gear for how a ring behaves. The
-/// server owns every state; the screen re-reads it every couple of seconds while it is visible.
+/// The Alarm app: the armed alarms, "+" (or a tap on the empty area) to arm another and a gear for
+/// how a ring behaves. Opening it stops every alarm ringing, with nothing to press. The server
+/// owns every state; the screen re-reads it every couple of seconds while it is visible.
 struct AlarmView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(SettingsStore.self) private var settings
@@ -76,7 +76,6 @@ struct AlarmView: View {
         .onChange(of: store?.errorMessage) { _, message in
             if let message { toasts.show(message, kind: .error) }
         }
-        .fixtureFact("alarmRinging", "\(store?.ringing.count ?? -1)")
         .fixtureFact("alarmArmed", "\(store?.alarms.count ?? -1)")
     }
 
@@ -89,9 +88,9 @@ struct AlarmView: View {
 
     @ViewBuilder
     private func content(_ store: AlarmStore) -> some View {
-        if store.isLoading && store.alarms.isEmpty && store.ringing.isEmpty {
+        if store.isLoading && store.alarms.isEmpty {
             ProgressView()
-        } else if store.alarms.isEmpty && store.ringing.isEmpty {
+        } else if store.alarms.isEmpty {
             Text("No alarms. Tap anywhere to set one.")
                 .font(PaiTypography.body.font)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
@@ -103,19 +102,6 @@ struct AlarmView: View {
                 .accessibilityIdentifier("alarm-empty")
         } else {
             List {
-                if !store.ringing.isEmpty {
-                    Section {
-                        ForEach(store.ringing) { alarm in
-                            RingingRow(alarm: alarm) { Task { await store.dismiss(alarm) } }
-                        }
-                        if store.ringing.count > 1 {
-                            Button("Dismiss all", role: .destructive) { Task { await store.dismissAll() } }
-                                .accessibilityIdentifier("alarm-dismiss-all")
-                        }
-                    } header: {
-                        Text("Ringing")
-                    }
-                }
                 if !store.alarms.isEmpty {
                     Section {
                         ForEach(store.alarms) { alarm in
@@ -183,25 +169,6 @@ private enum AlarmEntryMode: String, CaseIterable, Identifiable {
         case .time: "At time"
         case .relative: "In"
         }
-    }
-}
-
-private struct RingingRow: View {
-    let alarm: RingingAlarm
-    let onDismiss: () -> Void
-
-    var body: some View {
-        HStack {
-            Text(AlarmTime.title(alarm.name))
-                .font(PaiTypography.bodyEmphasized.font)
-                .foregroundStyle(PaiPalette.Semantic.errorText)
-            Spacer()
-            Button("Dismiss", action: onDismiss)
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .accessibilityIdentifier("alarm-dismiss-\(alarm.id)")
-        }
-        .padding(.vertical, 4)
     }
 }
 

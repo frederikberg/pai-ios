@@ -204,7 +204,11 @@ struct RootView: View {
                     ToastOverlay(toasts: connection.toasts, clearsBottomBars: true)
                 }
                 .overlay(alignment: .top) {
-                    ArrivalBannerView(store: arrivals) { environment.router.surfaceInItsApp(.notifications) }
+                    ArrivalBannerView(
+                        store: arrivals, alarms: connection.ringingAlarms,
+                        isOnAlarmScreen: environment.router.path.contains(.alarm),
+                        onOpen: { environment.router.surfaceInItsApp(.notifications) },
+                        onOpenAlarm: { environment.router.surfaceInItsApp(.alarm) })
                 }
                 // The one page ground for every screen the stack pushes — none of them paint
                 // their own, so this is what stops each one falling through to pure black. See
@@ -756,14 +760,19 @@ struct RootView: View {
                         await openItems?.refresh()
                     }
                 },
+                onAlarmChanged: { [weak ringing = connection.ringingAlarms] in
+                    Task { await ringing?.refresh() }
+                },
                 onActivity: {},
                 onConnected: {
                     [
                         weak sessions = connection.sessions, weak decisions = connection.decisions,
-                        weak reports = connection.reports, weak openItems = connection.openItems
+                        weak reports = connection.reports, weak openItems = connection.openItems,
+                        weak ringing = connection.ringingAlarms
                     ] in
                     sessions?.requestSync()
                     Task {
+                        await ringing?.refresh()
                         await decisions?.refresh()
                         await reports?.refreshFacets()
                         await openItems?.refresh()

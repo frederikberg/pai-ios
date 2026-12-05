@@ -157,6 +157,8 @@ final class AppEnvironment {
         /// Every open item, decisions and suggestions, with the picks stored on the server —
         /// app-wide for the Reports tile's count, the session pins and the Open items tab.
         let openItems: OpenItemsStore
+        /// What rings now, for the arrival banner of the open app.
+        let ringingAlarms: RingingAlarmsStore
         /// Grants running after their sheet closed; app-wide because a request outlives the sheet
         /// and the session screen that started it.
         let secretGrants: SecretGrantRunStore
@@ -590,6 +592,7 @@ final class AppEnvironment {
             decisions: decisions,
             reports: ReportListStore(api: client, storage: Self.persistentFilterStorage(defaults)),
             openItems: OpenItemsStore(api: client, capabilities: { [weak me] in me?.capabilities ?? .unknown }),
+            ringingAlarms: RingingAlarmsStore(api: client),
             secretGrants: secretGrants,
             location: LocationReportStore(
                 api: client, settings: settingsStore.registry, cache: defaults,

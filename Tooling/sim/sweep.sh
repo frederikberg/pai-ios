@@ -375,9 +375,8 @@ if want watch-key-revoke; then
 fi
 
 if want alarm-facts; then
-  # The Alarm screen read the fixture list: one ringing, two armed.
+  # The Alarm screen read the fixture list: two armed.
   screenshot alarm-facts -PaiFixtureRoute alarm
-  fact_assert alarm-facts alarmRinging 1
   fact_assert alarm-facts alarmArmed 2
   # The blank row's height is the room under the rows; it is printed, not asserted, because it
   # depends on the device.

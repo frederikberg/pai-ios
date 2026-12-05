@@ -94,6 +94,38 @@ final class PaiNotificationStreamClientTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(wakes, 1, "the `sessions` event never reached the wake callback")
     }
 
+    func testAnAlarmEventFiresTheAlarmCallback() async throws {
+        PaiStubURLProtocol.stub = .init(
+            statusCode: 200, headers: [:], body: Data("event: alarm\r\ndata: \r\n\r\n".utf8))
+
+        let factory = try PaiRequestFactory(
+            baseURL: "https://stub.example.com", deviceName: "Test iPhone", tokenProvider: { "jwt" })
+        let signal = PaiStreamConnectionSignal()
+        var alarms = 0
+
+        let callbacks = PaiNotificationStreamClient.Callbacks(
+            onNotification: { _ in },
+            onRead: { _ in },
+            onAlarmChanged: {
+                alarms += 1
+                Task { await signal.fire() }
+            },
+            onActivity: {},
+            onConnected: {},
+            onDisconnected: { Task { await signal.fire() } }
+        )
+
+        let client = PaiNotificationStreamClient(
+            requestFactory: factory, callbacks: callbacks,
+            urlSessionConfiguration: PaiStubURLProtocol.makeConfiguration()
+        )
+        client.connect()
+        await signal.wait()
+        client.disconnect()
+
+        XCTAssertGreaterThanOrEqual(alarms, 1, "the `alarm` event never reached its callback")
+    }
+
     /// A `ping` keeps the connection alive but names neither callback — the routing this proves
     /// is that an unrecognised/no-op event name is dropped rather than mis-dispatched to one of
     /// them, which a looser `switch` (falling through to `default` only by luck) could get wrong.

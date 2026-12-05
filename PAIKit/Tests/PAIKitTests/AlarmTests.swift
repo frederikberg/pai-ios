@@ -297,17 +297,27 @@ final class AlarmTests: XCTestCase {
         XCTAssertEqual(message, "fire_at must be in the future")
     }
 
-    func testDismissingCallsTheServerThenShowsItsAnswer() async throws {
+    func testLoadingStopsWhatRingsWithNothingPressed() async {
         let api = FakeAlarmApi()
         let store = await AlarmStore(api: api)
         await store.load()
-        let current = await store.ringing
-        let ringing = try XCTUnwrap(current.first)
-        await store.dismiss(ringing)
-        let dismissed = await api.dismissed
-        XCTAssertEqual(dismissed, [ringing.id])
-        let after = await store.ringing
-        XCTAssertTrue(after.isEmpty)
+        let stops = await api.dismissedAll
+        XCTAssertEqual(stops, 1)
+        let alarms = await store.alarms
+        XCTAssertEqual(alarms.count, 2)
+    }
+
+    func testTheBannerNamesWhatRingsAndGoesWhenNothingDoes() async {
+        let api = FakeAlarmApi()
+        let ringing = await RingingAlarmsStore(api: api)
+        let before = await ringing.bannerTitle
+        XCTAssertNil(before)
+        await ringing.refresh()
+        let named = await ringing.bannerTitle
+        XCTAssertEqual(named, "Wecker")
+        await ringing.clear()
+        let after = await ringing.bannerTitle
+        XCTAssertNil(after)
     }
 
     func testAFailedLoadKeepsWhatWasShown() async {
@@ -421,7 +431,7 @@ private actor FakeAlarmApi: AlarmApiClient {
         AlarmListResponse.self, from: Data(PaiFixtures.alarmList.utf8))
     private var failure: PaiError?
     private(set) var created: [AlarmCreate] = []
-    private(set) var dismissed: [String] = []
+    private(set) var dismissedAll = 0
 
     func failNext(_ error: PaiError) { failure = error }
 
@@ -445,13 +455,11 @@ private actor FakeAlarmApi: AlarmApiClient {
 
     func deleteAlarm(id: String) async throws { try check() }
 
-    func dismissAlarm(id: String) async throws {
+    func dismissRingingAlarms() async throws {
         try check()
-        dismissed.append(id)
+        dismissedAll += 1
         response = AlarmListResponse(alarms: response.alarms, ringing: [], serverTime: response.serverTime)
     }
-
-    func dismissRingingAlarms() async throws { try check() }
 }
 
 private actor FakeWatchKeysApi: WatchKeysApiClient {
