@@ -140,13 +140,13 @@ public struct TranscriptCardPlan: Equatable, Sendable {
     /// measured exactly as it is drawn, so shorten it here rather than in the view.
     public let header: String?
     /// What a reply draws between and after its ``blocks``, in the order it is drawn: one per
-    /// `{{D<n>}}` line (``DecisionMarkers``) and per `pai-file:` line (``FileMarkers``), whose lines
-    /// are not among the blocks. Empty for every other card.
+    /// `{{D<n>}}` or `{{S<n>}}` line and decision block (``DecisionMarkers``) and per `pai-file:`
+    /// line (``FileMarkers``), whose lines are not among the blocks. Empty for every other card.
     public let slots: [ReplySlot]
 
-    /// The decision places among ``slots``, in order.
-    public var decisionSlots: [DecisionSlot] {
-        slots.compactMap { if case .decision(let slot) = $0 { slot } else { nil } }
+    /// The open item places among ``slots``, in order.
+    public var openItemSlots: [OpenItemSlot] {
+        slots.compactMap { if case .openItem(let slot) = $0 { slot } else { nil } }
     }
 
     public init(
@@ -173,14 +173,14 @@ public struct TranscriptCardPlan: Equatable, Sendable {
 
 /// A place in a reply where something is drawn between its markdown blocks.
 public enum ReplySlot: Hashable, Sendable {
-    case decision(DecisionSlot)
+    case openItem(OpenItemSlot)
     /// The file a `pai-file:` line names.
     case file(FileSlot)
 
     /// How many of the card's blocks come before it.
     public var position: Int {
         switch self {
-        case .decision(let slot): slot.position
+        case .openItem(let slot): slot.position
         case .file(let slot): slot.position
         }
     }
@@ -384,7 +384,7 @@ public enum TranscriptRowPlan {
         return cards
     }
 
-    /// A reply's markdown blocks, and where its `pai-file:` and `{{D<n>}}` lines stood among them.
+    /// A reply's markdown blocks, and where its `pai-file:` lines and open items stood among them.
     /// The text between two markers is parsed on its own, as the web renders it, so a marker
     /// written directly under a paragraph line still splits it there.
     private static func replyBlocks(_ content: String) -> (blocks: [MarkdownBlock], slots: [ReplySlot]) {
@@ -398,14 +398,13 @@ public enum TranscriptRowPlan {
                 for segment in DecisionMarkers.split(text) {
                     switch segment {
                     case .markdown(let text): blocks += MarkdownParser.parse(text)
-                    case .suggestion: break
                     case .decision(let number):
-                        slots.append(.decision(DecisionSlot(position: blocks.count, number: number)))
+                        slots.append(.openItem(OpenItemSlot(position: blocks.count, place: .decision(number))))
+                    case .suggestion(let number):
+                        slots.append(.openItem(OpenItemSlot(position: blocks.count, place: .suggestion(number))))
                     case .block(let position, _):
                         slots.append(
-                            .decision(
-                                DecisionSlot(
-                                    position: blocks.count, number: DecisionMarkers.blockKey(position: position))))
+                            .openItem(OpenItemSlot(position: blocks.count, place: .block(position: position))))
                     }
                 }
             }

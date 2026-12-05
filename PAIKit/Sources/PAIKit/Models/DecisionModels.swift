@@ -130,27 +130,6 @@ public struct Decision: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// `GET /api/decisions`
-public struct OpenDecisionsResponse: Codable, Sendable, Equatable {
-    public let decisions: [Decision]
-
-    public init(decisions: [Decision]) {
-        self.decisions = decisions
-    }
-}
-
-/// `GET /api/session/{id}/decisions?state=`: one session's decisions by number.
-public struct SessionDecisionsResponse: Codable, Sendable, Equatable {
-    public let decisions: [Decision]
-    /// The line a hook shows the session's agent each turn; `nil` when none is open.
-    public let reminder: String?
-
-    public init(decisions: [Decision], reminder: String? = nil) {
-        self.decisions = decisions
-        self.reminder = reminder
-    }
-}
-
 /// The owner that took an item over, and the number it asks it under there. Both are `nil` while
 /// the slot or nobody holds it.
 public struct DecisionMovedTo: Codable, Sendable, Hashable {
@@ -169,13 +148,6 @@ public struct DecisionMovedTo: Codable, Sendable, Hashable {
         self.sessionTitle = sessionTitle
         self.number = number
     }
-}
-
-/// `POST /api/session/{id}/decisions/{n}/take`: the original, now `moved`, and the open copy under
-/// the taking session's next number.
-public struct TakenDecision: Codable, Sendable, Equatable {
-    public let decision: Decision
-    public let copy: Decision
 }
 
 // MARK: - Open items

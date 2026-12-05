@@ -744,10 +744,11 @@ struct RootView: View {
                 // runs one too, since the stream replays nothing from while it was down.
                 onSessionsChanged: { [weak sessions = connection.sessions] in sessions?.requestSync() },
                 // Read again on connect too: an event sent while the stream was down is not replayed.
-                onDecisionsChanged: { [weak decisions = connection.decisions, weak openItems = connection.openItems] in
+                onDecisionsChanged: {
+                    [weak openItems = connection.openItems, weak sessionItems = connection.sessionItems] in
                     Task {
-                        await decisions?.refresh()
                         await openItems?.refresh()
+                        await sessionItems?.refresh()
                     }
                 },
                 onReportsChanged: { [weak reports = connection.reports, weak openItems = connection.openItems] in
@@ -759,14 +760,14 @@ struct RootView: View {
                 onActivity: {},
                 onConnected: {
                     [
-                        weak sessions = connection.sessions, weak decisions = connection.decisions,
-                        weak reports = connection.reports, weak openItems = connection.openItems
+                        weak sessions = connection.sessions, weak reports = connection.reports,
+                        weak openItems = connection.openItems, weak sessionItems = connection.sessionItems
                     ] in
                     sessions?.requestSync()
                     Task {
-                        await decisions?.refresh()
                         await reports?.refreshFacets()
                         await openItems?.refresh()
+                        await sessionItems?.refresh()
                     }
                 },
                 onDisconnected: {}

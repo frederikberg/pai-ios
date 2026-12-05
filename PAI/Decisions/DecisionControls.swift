@@ -1,44 +1,8 @@
 import PAIKit
 import SwiftUI
 
-// The small parts every decision and open-item surface draws: the answer button, the colours of
-// an item's states, the chip.
-
-/// One answer of a decision as a button. `muted` is the quieter look of an action that sends
-/// nothing (Dismiss).
-struct DecisionOptionButton: View {
-    let label: String
-    let selected: Bool
-    var dashed = false
-    var muted = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(label)
-                .font(PaiTypography.captionEmphasized.font)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .foregroundStyle(foreground)
-                .background(selected ? DecisionTone.inMessage : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(border, style: StrokeStyle(lineWidth: 1, dash: dashed ? [4] : [])))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var foreground: Color {
-        if selected { return .white }
-        return muted ? PaiPalette.Semantic.textSecondary : PaiPalette.Semantic.textPrimary
-    }
-
-    private var border: Color {
-        if selected { return DecisionTone.inMessage }
-        return muted ? PaiPalette.Semantic.borderDefault : PaiPalette.Semantic.borderStrong
-    }
-}
+// The small parts every decision and open-item surface draws: the colours of an item's states,
+// the chip.
 
 /// The colours of a decision's three states, the same on every surface: amber while its answer
 /// sits in the unsent message, green once answered.

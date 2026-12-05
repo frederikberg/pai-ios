@@ -58,16 +58,10 @@ private struct TranscriptRow: Equatable {
     /// is measured, and read by both the height and the cell — a row that reserves a separator and
     /// then draws none is a gap, and the reverse is an overlap.
     let timeSeparator: String?
-    /// What the decisions this row draws show, decided with its height and read by its cell.
-    let decisions: RowDecisions
-}
-
-/// The decisions one row draws: what each embedded one shows, by number. Part of the row's
-/// identity, so a pick that changes a card without changing its height still redraws the cell.
-private struct RowDecisions: Equatable {
-    var displays: [Int: InlineDecisionDisplay] = [:]
-
-    static let empty = RowDecisions()
+    /// What the open items this row draws show, by place, decided with its height and read by its
+    /// cell. Part of the row's identity, so a pick that changes a card without changing its height
+    /// still redraws the cell.
+    let openItems: [OpenItemPlace: InlineItemDisplay]
 }
 
 /// The transcript list: a `UICollectionView` on ``TranscriptLayout``, owning the bootstrap/SSE
@@ -114,19 +108,18 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// between them. Nothing here mutates it except ``searchState/isLoadingFullHistory``; every
     /// other field is the search bar's own, and this controller only ever reacts to it.
     private let searchState: TranscriptSearchState
-    /// The session's decisions, drawn where its replies embed them — the store the pin above the
-    /// transcript reads, so a pick in either is the same pick. `nil` draws every marker as text.
-    private let decisions: DecisionsStore?
-    /// Where the answers picked in this transcript's cards are added to the message being written.
+    /// The session's open items, drawn where its replies embed them, with the live state the pin
+    /// above the transcript shows, so a pick in either is the same pick. `nil` draws every marker
+    /// as text.
+    private let sessionItems: SessionItemsStore?
+    /// The draft whose answer lines say whether a card's pick is in the message.
     private let drafts: DraftStore?
-    /// Each inline card's own Send or Dismiss in flight and its last refusal, by decision number.
-    private var decisionCardStates: [Int: InlineDecisionContext.CardState] = [:]
-    /// The draft's answer lines and the session's decisions as the rows were last measured with.
-    private var draftAnswers: [Int: String] = [:]
-    private var observedListing: [Decision]?
-    /// The decision numbers each loaded reply embeds, remembered with the text they were read from
-    /// so a pass over the window scans only the replies that are new or changed.
-    private var embeddedDecisions: [Int: (content: String, places: [DecisionMarkers.Place])] = [:]
+    /// The draft's answer lines and the session's items as the rows were last measured with.
+    private var draftAnswers: [String: String] = [:]
+    private var observedItems: [OpenItem]?
+    /// The places each loaded reply embeds, remembered with the text they were read from so a pass
+    /// over the window scans only the replies that are new or changed.
+    private var embeddedItems: [Int: (content: String, places: [DecisionMarkers.Embedded])] = [:]
 
     private let measurer = TextKitBlockMeasurer()
     private let cache = BlockHeightCache()
@@ -149,8 +142,8 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// bounded preview is the design, and a row left open is a reader's momentary choice, not a
     /// setting.
     private var revealed: Set<RevealKey> = []
-    /// The resolved decisions the reader tapped open again, by number — kept like `revealed`.
-    private var reopenedDecisions: Set<Int> = []
+    /// The closed items the reader tapped open again, by id — kept like `revealed`.
+    private var reopenedItems: Set<String> = []
 
     private var edgeFollow = EdgeFollowLatch()
     /// What lets `edgeFollow` tell the reader returning to the end from one of this controller's
@@ -287,12 +280,12 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     init(
         sessionID: String, store: TranscriptStore, apiClient: PaiApiClient, settings: SettingsStore,
         outbox: OutboxStore, requestFactory: PaiRequestFactory, searchState: TranscriptSearchState,
-        decisions: DecisionsStore? = nil, drafts: DraftStore? = nil,
+        sessionItems: SessionItemsStore? = nil, drafts: DraftStore? = nil,
         initialJumpMessageID: Int? = nil, jumpRequests: TranscriptJumpRequests,
         persistedReadPosition: PersistedReadPosition? = nil, onPullBackIntoComposer: @escaping () -> Void = {}
     ) {
         self.sessionID = sessionID
-        self.decisions = decisions
+        self.sessionItems = sessionItems
         self.drafts = drafts
         self.store = store
         self.apiClient = apiClient
@@ -320,9 +313,9 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         // captures the client rather than `self`, which is already being deallocated.
         let client = sseClient
         Task { @MainActor in client?.disconnect() }
-        if let decisions {
+        if let sessionItems {
             let sessionID = sessionID
-            Task { @MainActor in decisions.unwatch(sessionId: sessionID) }
+            Task { @MainActor in sessionItems.unwatch(sessionId: sessionID) }
         }
         // This controller is recreated on every navigation into a session (`Route.session`'s own
         // doc comment), so `deinit` is exactly the moment the web's own per-session cleanup
@@ -390,9 +383,9 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         observeSearchState()
         observePendingBubbles()
         observeJumpRequests()
-        if let decisions {
-            Task { [sessionID] in await decisions.watch(sessionId: sessionID) }
-            observeDecisions()
+        if let sessionItems {
+            Task { [sessionID] in await sessionItems.watch(sessionId: sessionID) }
+            observeOpenItems()
         }
         // The debounce below never elapses on its own once the app stops running frames — same
         // reasoning as the web's `visibilitychange`/`pagehide` flush, the closest UIKit
@@ -902,7 +895,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             sizeCategoryToken: traitCollection.preferredContentSizeCategory.rawValue)
         let metrics = Self.layoutMetrics(for: environment)
         let revealedByMessage = revealedCardsByMessage()
-        let decisionsByRow = rowDecisions(for: serverMessages)
+        let itemsByRow = rowItems(for: serverMessages)
         let calendar = Calendar.current
 
         var newRows: [TranscriptRow] = []
@@ -915,18 +908,18 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             let date = rowMemo.date(of: message)
             let separator = Self.timeSeparatorText(
                 date: date, previousDate: isFirstRow ? nil : previousDate, calendar: calendar)
-            let decisions = decisionsByRow[message.id] ?? RowDecisions.empty
+            let openItems = itemsByRow[message.id] ?? [:]
             let cards = memoisedCards(
                 for: message, width: width, environment: environment, metrics: metrics,
                 revealedCards: revealedByMessage[message.id] ?? [], hasTimeSeparator: separator != nil,
-                decisions: decisions)
+                openItems: openItems)
             guard
                 let height = TranscriptRowLayout.height(
                     of: cards, hasTimeSeparator: separator != nil, metrics: metrics)
             else { continue }
             newRows.append(
                 TranscriptRow(
-                    id: message.id, message: message, height: height, timeSeparator: separator, decisions: decisions))
+                    id: message.id, message: message, height: height, timeSeparator: separator, openItems: openItems))
             // Only a row that carries a time updates the reference. A row without one — a message
             // still on its way — says nothing about when the conversation was, and letting it
             // clear this would stamp a full date on the next ordinary row.
@@ -936,7 +929,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         if rowMemo.count > displayMessages.count + Self.rowMemoSlack {
             let ids = Set(displayMessages.map(\.id))
             rowMemo.retain(only: ids)
-            embeddedDecisions = embeddedDecisions.filter { ids.contains($0.key) }
+            embeddedItems = embeddedItems.filter { ids.contains($0.key) }
         }
 
         #if DEBUG
@@ -988,16 +981,16 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// cell drawing one row measure by, so the two cannot disagree about a height.
     private func memoisedCards(
         for message: Message, width: Double, environment: MeasurementEnvironment, metrics: MessageLayoutMetrics,
-        revealedCards: Set<Int>, hasTimeSeparator: Bool, decisions: RowDecisions
+        revealedCards: Set<Int>, hasTimeSeparator: Bool, openItems: [OpenItemPlace: InlineItemDisplay]
     ) -> [MeasuredCard] {
         let inputs = TranscriptRowMemo.Inputs(
             width: width, environment: environment, revealedCards: revealedCards, hasTimeSeparator: hasTimeSeparator,
-            decisions: decisions.displays)
+            openItems: openItems)
         return rowMemo.cards(for: message, inputs: inputs) {
             TranscriptRowLayout.measure(
                 for: message, width: width, environment: environment, isRevealed: { revealedCards.contains($0) },
                 measurer: measurer, cache: cache, metrics: metrics, hasTimeSeparator: hasTimeSeparator,
-                decisionDisplays: decisions.displays)
+                itemDisplays: openItems)
         }
     }
 
@@ -1017,7 +1010,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         let revealedCards = Set(revealed.lazy.filter { $0.messageId == row.id }.map(\.cardIndex))
         return memoisedCards(
             for: row.message, width: width, environment: environment, metrics: Self.layoutMetrics(for: environment),
-            revealedCards: revealedCards, hasTimeSeparator: row.timeSeparator != nil, decisions: row.decisions)
+            revealedCards: revealedCards, hasTimeSeparator: row.timeSeparator != nil, openItems: row.openItems)
     }
 
     /// What one row's separator costs in a given version of the row list — `0` when that row is
@@ -1066,182 +1059,85 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             trailerLineHeight: TextKitBlockMeasurer.trailerLineHeight(for: environment))
     }
 
-    // MARK: - Decisions inside replies
+    // MARK: - Open items inside replies
 
-    /// Re-measures the rows whenever the session's decisions or the open list change, or the
-    /// answer lines of its draft do — a card appears, resolves, or goes into the message. A
-    /// keystroke that leaves the answer lines as they were re-measures nothing. Same recursive
-    /// re-registration as `observePendingBubbles`.
-    private func observeDecisions() {
-        guard let decisions else { return }
+    /// Re-measures the rows whenever the session's items change (a card appears, is picked or
+    /// closes, wherever that happened) or the answer lines of its draft do. A keystroke that
+    /// leaves the answer lines as they were re-measures nothing. Same recursive re-registration as
+    /// `observePendingBubbles`.
+    private func observeOpenItems() {
+        guard let sessionItems else { return }
         withObservationTracking {
-            _ = decisions.bySession[sessionID]
-            _ = decisions.open
+            _ = sessionItems.items(ofSession: sessionID)
             _ = drafts?.draftText(for: sessionID)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
                 let answers = self.currentDraftAnswers()
-                if answers != self.draftAnswers || decisions.bySession[self.sessionID] != self.observedListing {
+                let items = sessionItems.items(ofSession: self.sessionID)
+                if answers != self.draftAnswers || items != self.observedItems {
                     self.draftAnswers = answers
-                    self.observedListing = decisions.bySession[self.sessionID]
-                    self.decisionsChanged()
+                    self.observedItems = items
+                    self.openItemsChanged()
                 }
-                self.observeDecisions()
+                self.observeOpenItems()
             }
         }
     }
 
-    private func currentDraftAnswers() -> [Int: String] {
-        AnswerLines.decisionAnswers(in: drafts?.draftText(for: sessionID) ?? "")
+    private func currentDraftAnswers() -> [String: String] {
+        AnswerLines.itemAnswers(in: drafts?.draftText(for: sessionID) ?? "")
     }
 
     /// A card changing height is a height change like any other: anchored on the row at the top
     /// of the viewport, or kept on the bottom for a reader following the live edge.
-    private func decisionsChanged() {
+    private func openItemsChanged() {
         recomputeRows(applying: edgeFollow.isPinned ? .stickToBottomIfPinned : .compensateFromTopVisibleRow)
     }
 
-    private func inlineDecisionContext() -> InlineDecisionContext? {
-        guard let decisions else { return nil }
-        guard decisions.mayDecide else { return InlineDecisionContext(mayDecide: false, listed: nil) }
-        return InlineDecisionContext(
-            mayDecide: true, listed: decisions.bySession[sessionID], draftAnswers: currentDraftAnswers(),
-            cardStates: decisionCardStates, reopened: reopenedDecisions)
+    private func inlineItemContext() -> InlineItemContext {
+        guard let sessionItems, sessionItems.mayDecide else { return InlineItemContext(mayDecide: false, listed: nil) }
+        return InlineItemContext(
+            mayDecide: true, listed: sessionItems.items(ofSession: sessionID),
+            draft: drafts?.draftText(for: sessionID) ?? "", reopened: reopenedItems)
     }
 
-    private func toggleReopened(_ number: Int) {
-        if reopenedDecisions.remove(number) == nil { reopenedDecisions.insert(number) }
+    private func toggleReopened(_ id: String) {
+        if reopenedItems.remove(id) == nil { reopenedItems.insert(id) }
         // The same anchoring path as opening any other card in a row.
         recomputeRows(applying: .compensateFromTopVisibleRow)
     }
 
-    /// What each loaded row's decisions show: the ones its reply embeds, by `{{D<n>}}` line or as a
-    /// decision block.
-    private func rowDecisions(for messages: [Message]) -> [Int: RowDecisions] {
-        var embeddedByMessage: [Int: [DecisionMarkers.Place]] = [:]
+    /// What each loaded row's open items show: the ones its reply embeds, by `{{D<n>}}` or
+    /// `{{S<n>}}` line or as a decision block.
+    private func rowItems(for messages: [Message]) -> [Int: [OpenItemPlace: InlineItemDisplay]] {
+        let context = inlineItemContext()
+        var result: [Int: [OpenItemPlace: InlineItemDisplay]] = [:]
         for message in messages where message.type == .assistant {
             guard let content = message.content else { continue }
-            let places: [DecisionMarkers.Place]
-            if let known = embeddedDecisions[message.id], known.content == content {
+            let places: [DecisionMarkers.Embedded]
+            if let known = embeddedItems[message.id], known.content == content {
                 places = known.places
             } else {
                 places = DecisionMarkers.places(in: content)
-                embeddedDecisions[message.id] = (content, places)
+                embeddedItems[message.id] = (content, places)
             }
             guard !places.isEmpty else { continue }
-            embeddedByMessage[message.id] = places
-        }
-
-        let context = inlineDecisionContext()
-        var result: [Int: RowDecisions] = [:]
-        for (id, places) in embeddedByMessage {
-            var row = RowDecisions()
-            for place in places {
-                if let text = place.blockText, let position = DecisionMarkers.blockPosition(ofKey: place.key) {
-                    row.displays[place.key] =
-                        (context ?? InlineDecisionContext(mayDecide: false, listed: nil))
-                        .display(ofBlock: text, position: position, inMessage: id)
-                } else {
-                    row.displays[place.key] = context?.display(for: place.key) ?? .marker(number: place.key)
-                }
+            var displays: [OpenItemPlace: InlineItemDisplay] = [:]
+            for embedded in places {
+                displays[embedded.place] = context.display(
+                    for: embedded.place, blockText: embedded.blockText, inMessage: message.id)
             }
-            result[id] = row
+            result[message.id] = displays
         }
         return result
     }
 
-    /// What the cards inside this transcript's replies do; `nil` while decisions cannot be read,
-    /// when the cards are the marker text and do nothing.
-    private func inlineDecisionActions() -> InlineDecisionActions? {
-        guard let decisions, decisions.mayDecide, let drafts else { return nil }
-        return InlineDecisionActions(
-            pick: { [weak decisions, weak drafts] decision, option in
-                guard let drafts else { return }
-                decisions?.choose(option, for: decision, drafts: drafts)
-            },
-            ownWords: { [weak self] decision in self?.askOwnWords(for: decision) },
-            dismiss: { [weak self] decision in self?.confirmDismiss(decision) },
-            toggleReopened: { [weak self] number in self?.toggleReopened(number) })
-    }
-
-    /// The topmost controller this one can present over — a prompt raised while a sheet is up
-    /// goes on the sheet.
-    private func presenter() -> UIViewController {
-        var presenter: UIViewController = self
-        while let next = presenter.presentedViewController { presenter = next }
-        return presenter
-    }
-
-    /// Other…: the owner's own words, written as the decision's line once confirmed. A prompt
-    /// rather than a field inside the card, so typing never changes the height of a row in the
-    /// list. Where the line already holds own words it starts from them, and Remove takes the
-    /// line out, as choosing a selected Other… does elsewhere.
-    private func askOwnWords(for decision: Decision) {
-        guard let decisions, let drafts else { return }
-        let current = DecisionAnswerState.ownWords(decision, store: decisions, drafts: drafts)
-        let alert = UIAlertController(
-            title: "Your answer to D\(decision.number)", message: decision.title, preferredStyle: .alert)
-        alert.addTextField { field in
-            field.text = current
-            field.autocapitalizationType = .sentences
-            field.clearButtonMode = .whileEditing
-        }
-        let done = UIAlertAction(title: "Done", style: .default) { [weak alert] _ in
-            let words = alert?.textFields?.first?.text ?? ""
-            // Empty words take out an own-words line and leave an option's line alone.
-            if words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && current == nil { return }
-            decisions.write(words, for: decision, drafts: drafts)
-        }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        if current != nil {
-            alert.addAction(
-                UIAlertAction(title: "Remove", style: .destructive) { _ in
-                    decisions.write(nil, for: decision, drafts: drafts)
-                })
-        }
-        alert.addAction(done)
-        alert.preferredAction = done
-        presenter().present(alert, animated: true)
-    }
-
-    private func confirmDismiss(_ decision: Decision) {
-        let sheet = UIAlertController(
-            title: "Dismiss D\(decision.number)?",
-            message:
-                "Use this for a question you already answered in the conversation. The agent is not told anything.",
-            preferredStyle: .actionSheet)
-        sheet.addAction(
-            UIAlertAction(title: "Dismiss", style: .destructive) { [weak self] _ in
-                self?.runCardRequest(number: decision.number, fallback: "Could not dismiss this decision") { store in
-                    try await store.withdraw(decision)
-                }
-            })
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        sheet.popoverPresentationController?.sourceView = view
-        presenter().present(sheet, animated: true)
-    }
-
-    /// Runs one card's request with that card showing it in flight, then its refusal, if any.
-    private func runCardRequest(
-        number: Int, fallback: String, _ request: @escaping @MainActor (DecisionsStore) async throws -> Void
-    ) {
-        guard let decisions, decisionCardStates[number]?.isSending != true else { return }
-        decisionCardStates[number] = InlineDecisionContext.CardState(isSending: true, errorMessage: nil)
-        decisionsChanged()
-        Task { @MainActor [weak self] in
-            var refusal: String?
-            do {
-                try await request(decisions)
-            } catch {
-                refusal = DecisionAnswerState.message(for: error, fallback: fallback)
-            }
-            guard let self else { return }
-            self.decisionCardStates[number] = refusal.map {
-                InlineDecisionContext.CardState(isSending: false, errorMessage: $0)
-            }
-            self.decisionsChanged()
-        }
+    /// What the items inside this transcript's replies ask of it; `nil` while items cannot be
+    /// read, when the places are the marker text.
+    private func inlineItemActions() -> InlineItemActions? {
+        guard let sessionItems, sessionItems.mayDecide else { return nil }
+        return InlineItemActions(toggleReopened: { [weak self] id in self?.toggleReopened(id) })
     }
 
     // MARK: - Search: find / locate / reveal / mark
@@ -1529,7 +1425,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                 environment: environment, isRevealed: revealResolver(forMessageId: hit.messageId),
                 measurer: measurer, cache: cache, metrics: metrics,
                 hasTimeSeparator: rows[index].timeSeparator != nil,
-                decisionDisplays: rows[index].decisions.displays) ?? 0
+                itemDisplays: rows[index].openItems) ?? 0
         // A row can run to thousands of points and one block inside it can run to hundreds of
         // lines on its own — landing on the block's own top still leaves a hit on line 300 far
         // below the viewport. A code block (never wraps) adds its hit line's offset; an expanded
@@ -2126,7 +2022,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                         for: row.message, width: width, environment: environment,
                         isRevealed: revealResolver(forMessageId: row.id), measurer: measurer, cache: cache,
                         metrics: metrics, hasTimeSeparator: row.timeSeparator != nil,
-                        decisionDisplays: row.decisions.displays)
+                        itemDisplays: row.openItems)
                 else { return nil }
 
                 let content = TranscriptRowContent(
@@ -2138,7 +2034,8 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                     onToggleReveal: { _ in },
                     timeSeparator: row.timeSeparator
                 )
-                let hosting = UIHostingController(rootView: content.frame(width: width).environment(store))
+                let hosting = UIHostingController(
+                    rootView: content.frame(width: width).environment(store).environment(AppEnvironment.shared))
                 let rendered = hosting.sizeThatFits(
                     in: CGSize(width: width, height: .greatestFiniteMagnitude)
                 ).height
@@ -2240,7 +2137,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                     // and a kind search has no needle at all to paint via `highlights`, so this is
                     // the only ring a kind landing ever gets.
                     isRinged: messageId == self.highlightedMessageId || messageId == self.searchState.currentMessageId,
-                    decisionActions: self.inlineDecisionActions()
+                    itemActions: self.inlineItemActions()
                 )
                 // Faded, at the same 0.6 the web uses, so a message still on its way is
                 // legible but visibly not yet part of the conversation. Opacity only — it
@@ -2253,8 +2150,10 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                 // anything at all.
                 .confirmingExternalLinks()
                 // Read by the pictures in a row, which step the full-screen viewer through the
-                // session's loaded messages; a cell's tree does not inherit the screen's environment.
+                // session's loaded messages, and by the open item cards in a reply, which write
+                // through the app's stores; a cell's tree does not inherit the screen's environment.
                 .environment(self.store)
+                .environment(AppEnvironment.shared)
             } else {
                 EmptyView()
             }
@@ -2279,10 +2178,10 @@ struct TranscriptCollectionView: UIViewControllerRepresentable {
     let outbox: OutboxStore
     let requestFactory: PaiRequestFactory
     let searchState: TranscriptSearchState
-    /// The session's decisions, drawn where its replies embed them; `nil` draws every marker line
+    /// The session's open items, drawn where its replies embed them; `nil` draws every marker line
     /// as text.
-    var decisions: DecisionsStore? = nil
-    /// The drafts the answers picked in those cards are added to.
+    var sessionItems: SessionItemsStore? = nil
+    /// The drafts whose answer lines say whether a card's pick is in the message.
     var drafts: DraftStore? = nil
     /// Where to jump once the transcript is open. `nil` for an ordinary open.
     var initialJumpMessageID: Int? = nil
@@ -2304,7 +2203,7 @@ struct TranscriptCollectionView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> TranscriptCollectionViewController {
         let controller = TranscriptCollectionViewController(
             sessionID: sessionID, store: store, apiClient: apiClient, settings: settings, outbox: outbox,
-            requestFactory: requestFactory, searchState: searchState, decisions: decisions, drafts: drafts,
+            requestFactory: requestFactory, searchState: searchState, sessionItems: sessionItems, drafts: drafts,
             initialJumpMessageID: initialJumpMessageID,
             jumpRequests: jumpRequests, persistedReadPosition: persistedReadPosition,
             onPullBackIntoComposer: onPullBackIntoComposer
