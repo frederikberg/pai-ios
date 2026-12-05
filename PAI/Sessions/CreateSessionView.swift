@@ -65,9 +65,6 @@ struct CreateSessionView: View {
     /// The session a call-mode send created, held until this sheet has finished leaving: the call
     /// screen is pushed from `onDisappear`, never while the dismissal is still running.
     @State private var callToOpenAfterDismiss: String?
-    /// The report this new session continues: named in a chip that leads back to it, and carried
-    /// by the send so its open decisions move here.
-    @State private var continuedReport: ReportContinuationRequest.Report?
     @State private var continuedSession: SessionContinuationRequest.Source?
 
     var body: some View {
@@ -128,7 +125,6 @@ struct CreateSessionView: View {
             guard createSession == nil, let connection = environment.connection else { return }
             let store = CreateSessionStore(machines: machines, api: connection.apiClient)
             createSession = store
-            continuedReport = ReportContinuationRequest.shared.consume()
             continuedSession = SessionContinuationRequest.shared.consume()
             // Back on a take that kept recording: the same composition carries on, on the choices
             // it was started with. A take that ended meanwhile is an ordinary new opening.
@@ -611,6 +607,12 @@ struct CreateSessionView: View {
             .padding(.vertical, 8)
     }
 
+    /// What the next session takes over from the slot, while the slot holds anything.
+    private var takeoverLine: String? {
+        guard let connection = environment.connection else { return nil }
+        return SlotTakeover.line(items: connection.openItems.items, reports: connection.reports.reports)
+    }
+
     /// The same shape `ComposerBar`'s drivable composer uses, over the same `DraftKey.newSession`
     /// draft, minus Cancel and Grant Secret Access — nothing is running yet, so neither has
     /// anything sensible to do (`hasSession: false`, `canGrantSecretAccess: false`). Secrets can
@@ -633,9 +635,8 @@ struct CreateSessionView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if let continuedReport {
-                continuationChip(title: continuedReport.title, hint: "Back to the report")
-            } else if let continuedSession {
+            SessionItemsPin(owner: .slot, foldedLine: takeoverLine)
+            if let continuedSession {
                 continuationChip(title: continuedSession.title, hint: "Back to the open items")
             }
             if pregrantArmed, !createSession.isApiSessionSelected {
@@ -842,7 +843,7 @@ struct CreateSessionView: View {
                 message: messageText, files: files, draftAttachmentIds: uploadedAttachmentIds,
                 supersededUploadIds: supersededUploadIds, outbox: outbox,
                 drafts: drafts, clientMessageId: clientMessageId, heldTake: held?.heldTake,
-                fromReport: continuedReport?.id, takeFromSession: continuedSession?.id)
+                takeFromSession: continuedSession?.id)
             staging.set([], for: DraftKey.newSession)
         }
     }

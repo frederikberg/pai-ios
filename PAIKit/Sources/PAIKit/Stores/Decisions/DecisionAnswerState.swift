@@ -28,8 +28,29 @@ public enum DecisionAnswerState: Equatable, Sendable {
         case .answered(let answer): answer.map { "answered: \($0)" } ?? "answered"
         case .withdrawn: "withdrawn"
         case .moved(let to):
-            to.flatMap { target in target.number.map { "moved to D\($0) in \(target.sessionTitle ?? "another owner")" } }
+            to.flatMap { target in target.number.map { "moved to D\($0) in \(target.sessionTitle ?? "another owner")" }
+            }
                 ?? "moved"
         }
+    }
+}
+
+extension DecisionAnswerState {
+    /// The draft's answer for `decision` when it is none of the offered options.
+    @MainActor
+    public static func ownWords(_ decision: Decision, store: DecisionsStore, drafts: ComposerDrafts) -> String? {
+        guard let answer = store.answerInDraft(decision, drafts: drafts), !decision.options.contains(answer) else {
+            return nil
+        }
+        return answer
+    }
+
+    /// The server's own words for a refusal, else the fallback.
+    public static func message(for error: Error, fallback: String) -> String {
+        if let error = error as? PaiError {
+            if case .http(409, _) = error { return "This decision was answered, withdrawn or changed meanwhile." }
+            return error.userMessage
+        }
+        return fallback
     }
 }

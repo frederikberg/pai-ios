@@ -154,7 +154,8 @@ final class AppEnvironment {
         let decisions: DecisionsStore
         /// The Reports list, its filters and facets — app-wide for the unread count on its tile.
         let reports: ReportListStore
-        /// The open could-act items of every report — app-wide for the Open items tile's count.
+        /// Every open item, decisions and suggestions, with the picks stored on the server —
+        /// app-wide for the Reports tile's count, the session pins and the Open items tab.
         let openItems: OpenItemsStore
         /// Grants running after their sheet closed; app-wide because a request outlives the sheet
         /// and the session screen that started it.
@@ -588,7 +589,7 @@ final class AppEnvironment {
             transcriptJumps: TranscriptJumpRequests(),
             decisions: decisions,
             reports: ReportListStore(api: client, storage: Self.persistentFilterStorage(defaults)),
-            openItems: OpenItemsStore(api: client),
+            openItems: OpenItemsStore(api: client, capabilities: { [weak me] in me?.capabilities ?? .unknown }),
             secretGrants: secretGrants,
             location: LocationReportStore(
                 api: client, settings: settingsStore.registry, cache: defaults,

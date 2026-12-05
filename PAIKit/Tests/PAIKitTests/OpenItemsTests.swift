@@ -24,22 +24,23 @@ final class OpenItemsTests: XCTestCase {
     func testAddToMessageWritesEachPickOnceAndRewritesALineHandEdited() {
         let items = [item("D1", pick: "yes"), item("S2", pick: "do it"), item("D3")]
         let draft = "hello\nD1: maybe\nbye"
-        XCTAssertEqual(AddToMessage.of(items, draft: draft, canWrite: true).state, .add(1))
+        XCTAssertEqual(AddToMessage.of(items, draft: draft, canWrite: true).phase, .add(1))
         let written = AddToMessage.apply(items, to: draft)
         XCTAssertEqual(written, "hello\nD1: yes\nbye\nS2: do it\n")
-        XCTAssertEqual(AddToMessage.of(items, draft: written, canWrite: true).state, .inMessage)
+        XCTAssertEqual(AddToMessage.of(items, draft: written, canWrite: true).phase, .inMessage)
         // A pick changed after its line was written reads as an update, not as in the message.
         let changed = [item("D1", pick: "no"), item("S2", pick: "do it")]
-        XCTAssertEqual(AddToMessage.of(changed, draft: written, canWrite: true).state, .update)
+        XCTAssertEqual(AddToMessage.of(changed, draft: written, canWrite: true).phase, .update)
     }
 
     func testAddToMessageIsGreyWithoutAComposerOrAPick() {
-        XCTAssertEqual(AddToMessage.of([item("D1", pick: "yes")], draft: "", canWrite: false).state, .disabled)
-        XCTAssertEqual(AddToMessage.of([item("D1")], draft: "", canWrite: true).state, .disabled)
+        XCTAssertEqual(AddToMessage.of([item("D1", pick: "yes")], draft: "", canWrite: false).phase, .disabled)
+        XCTAssertEqual(AddToMessage.of([item("D1")], draft: "", canWrite: true).phase, .disabled)
     }
 
     func testSuggestionLinesUseTheSPrefix() {
-        XCTAssertEqual(AnswerLines.itemAnswers(in: "S5: do it\nD7 (long title): no\nSx: nope"), ["S5": "do it", "D7": "no"])
+        XCTAssertEqual(
+            AnswerLines.itemAnswers(in: "S5: do it\nD7 (long title): no\nSx: nope"), ["S5": "do it", "D7": "no"])
     }
 
     // MARK: Groups and the slot
@@ -59,7 +60,9 @@ final class OpenItemsTests: XCTestCase {
 
     func testTheSlotLineCountsReportsOnceAndSaysNothingWhenEmpty() {
         XCTAssertNil(SlotTakeover.line(items: [item("D1")], reports: []))
-        let items = [item("D1", report: "r", session: nil), item("S2", report: "r", session: nil), item("D3", session: nil)]
+        let items = [
+            item("D1", report: "r", session: nil), item("S2", report: "r", session: nil), item("D3", session: nil),
+        ]
         XCTAssertEqual(SlotTakeover.line(items: items, reports: []), "Takes over: 1 report · 3 items")
     }
 

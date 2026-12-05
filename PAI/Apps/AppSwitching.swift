@@ -73,19 +73,25 @@ extension View {
     }
 }
 
-/// One app as a tile: the start screen and the sleep screen are grids of these.
-/// The number an app's tile and row carry: open items waiting, unread reports.
+/// The numbers an app's tile and row carry: Reports shows unread reports over open decisions.
 @MainActor
 enum AppCount {
-    static func of(_ entry: AppEntry, in connection: AppEnvironment.Connection?) -> Int? {
-        guard let connection else { return nil }
-        let count: Int
-        switch entry.id {
-        case AppRegistry.openItemsID: count = connection.openItems.count(decisions: connection.decisions)
-        case AppRegistry.reportsID: count = connection.reports.facets?.unread ?? 0
-        default: return nil
-        }
-        return count > 0 ? count : nil
+    private static func reports(in connection: AppEnvironment.Connection) -> (unread: Int, decisions: Int) {
+        (connection.reports.facets?.unread ?? 0, connection.openItems.openDecisions)
+    }
+
+    /// The tile's badge, `nil` when nothing waits.
+    static func badge(_ entry: AppEntry, in connection: AppEnvironment.Connection?) -> String? {
+        guard let connection, entry.id == AppRegistry.reportsID else { return nil }
+        let counts = reports(in: connection)
+        return ReportsBadge.text(unread: counts.unread, decisions: counts.decisions)
+    }
+
+    /// What stands at the end of the app's row in the Apps sheet; empty when nothing waits.
+    static func detail(_ entry: AppEntry, in connection: AppEnvironment.Connection?) -> String {
+        guard let connection, entry.id == AppRegistry.reportsID else { return "" }
+        let counts = reports(in: connection)
+        return ReportsBadge.detail(unread: counts.unread, decisions: counts.decisions)
     }
 }
 
@@ -118,8 +124,8 @@ struct AppTile: View {
     }
 
     @ViewBuilder private var badge: some View {
-        if let count = AppCount.of(entry, in: environment.connection) {
-            Text(count > 99 ? "99+" : "\(count)")
+        if let text = AppCount.badge(entry, in: environment.connection) {
+            Text(text)
                 .font(PaiTypography.captionEmphasized.font)
                 .monospacedDigit()
                 .foregroundStyle(.white)

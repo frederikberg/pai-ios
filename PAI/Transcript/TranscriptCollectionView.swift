@@ -1179,7 +1179,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// line out, as choosing a selected Other… does elsewhere.
     private func askOwnWords(for decision: Decision) {
         guard let decisions, let drafts else { return }
-        let current = DecisionListState.ownWords(decision, store: decisions, drafts: drafts)
+        let current = DecisionAnswerState.ownWords(decision, store: decisions, drafts: drafts)
         let alert = UIAlertController(
             title: "Your answer to D\(decision.number)", message: decision.title, preferredStyle: .alert)
         alert.addTextField { field in
@@ -1234,7 +1234,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             do {
                 try await request(decisions)
             } catch {
-                refusal = DecisionListState.message(for: error, fallback: fallback)
+                refusal = DecisionAnswerState.message(for: error, fallback: fallback)
             }
             guard let self else { return }
             self.decisionCardStates[number] = refusal.map {
