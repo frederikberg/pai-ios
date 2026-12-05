@@ -4,8 +4,8 @@ import SwiftUI
 /// One open item, a decision (`D7`) or a suggestion (`S7`), the same card wherever it is answered:
 /// inside a reply, in the session's pin and in Open items. Its answers are the agent's options
 /// (a suggestion's is Do it), Other…, Todo and Dismiss. A tap on an option stores the pick on the
-/// server, visible on every device and editable until sent; Other… asks for own words in a prompt
-/// (``OwnWordsPrompt``) and stores them the same way. Nothing reaches a composer from here: Add to
+/// server, visible on every device and editable until sent; Other… asks for own words in a sheet
+/// (``OwnWordsSheet``) and stores them the same way. Nothing reaches a composer from here: Add to
 /// message (``AddToMessageButton``) does that. Todo and Dismiss close the item with an Undo toast.
 ///
 /// Its sections and words are ``InlineItemLayout``'s. Inside a reply (``init(inline:measured:)``)
@@ -226,7 +226,7 @@ struct OpenItemCard: View {
         case .option(let option):
             Task { await store.choose(option, for: item) }
         case .ownWords:
-            OwnWordsPrompt.present(for: item, current: item.ownWords) { (words: String?) in
+            OwnWordsSheet.present(for: item, current: item.ownWords) { (words: String?) in
                 Task { await store.pick(item, words) }
             }
         case .todo: close(.todo)
