@@ -70,22 +70,14 @@ extension PaiApiClient {
             body: try Self.jsonBody(Body(seconds: seconds, version: version, progress: progress)))
     }
 
-    /// `PUT /api/dynamic-reports/{id}/items/{key}` with `{vote}` or `{action, note}`.
-    public func putReportItem(reportId: String, key: String, change: ReportItemChange) async throws -> ReportItem {
+    /// `PUT /api/dynamic-reports/{id}/items/{key}` with `{vote}`: a thumb on a votable topic.
+    public func putReportItemVote(reportId: String, key: String, vote: Int) async throws -> ReportItem {
         struct Vote: Encodable { let vote: Int }
-        struct Action: Encodable {
-            let action: String
-            let note: String?
-        }
         struct Response: Decodable { let item: ReportItem }
-        let body: Data
-        switch change {
-        case .vote(let value): body = try Self.jsonBody(Vote(vote: value))
-        case .action(let action, let note): body = try Self.jsonBody(Action(action: action.rawValue, note: note))
-        }
         let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? key
         let response: Response = try await send(
-            path: "/api/dynamic-reports/\(reportId)/items/\(encodedKey)", method: "PUT", body: body)
+            path: "/api/dynamic-reports/\(reportId)/items/\(encodedKey)", method: "PUT",
+            body: try Self.jsonBody(Vote(vote: vote)))
         return response.item
     }
 
@@ -103,17 +95,5 @@ extension PaiApiClient {
             path: "/api/dynamic-reports/\(id)/\(archived ? "archive" : "unarchive")", method: "POST", body: nil,
             contentType: nil)
         return response.report
-    }
-
-    /// The open could-act items across the caller's reports, newest report first.
-    public func getOpenReportItems() async throws -> [OpenReportItem] {
-        let response: OpenReportItemsResponse = try await send(
-            path: "/api/dynamic-reports/items", query: [URLQueryItem(name: "open", value: "true")])
-        return response.items
-    }
-
-    /// What the new-session screen opens with to continue the report elsewhere.
-    public func continueDynamicReport(id: String) async throws -> ReportContinuation {
-        try await send(path: "/api/dynamic-reports/\(id)/continue", method: "POST", body: nil, contentType: nil)
     }
 }

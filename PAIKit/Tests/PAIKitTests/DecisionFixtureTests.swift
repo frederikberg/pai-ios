@@ -21,22 +21,12 @@ struct DecisionFixtureTests {
             let answers: [String: String]
         }
         struct AnswerLines: Decodable { let cases: [AnswerCase] }
-        struct ActCase: Decodable {
-            let line: String
-            let answer: String?
-        }
-        struct ActLines: Decodable {
-            let title: String
-            let cases: [ActCase]
-        }
         let decisionBlocks: [BlockCase]
         let answerLines: AnswerLines
-        let actLines: ActLines
 
         enum CodingKeys: String, CodingKey {
             case decisionBlocks = "decision_blocks"
             case answerLines = "answer_lines"
-            case actLines = "act_lines"
         }
     }
 
@@ -67,16 +57,6 @@ struct DecisionFixtureTests {
             let got = Dictionary(
                 uniqueKeysWithValues: AnswerLines.decisionAnswers(in: item.text).map { (String($0.key), $0.value) })
             #expect(got == item.answers, "\(item.text.debugDescription)")
-        }
-    }
-
-    @Test("Every Do line case answers the could-act item of the fixture")
-    func actLines() throws {
-        let fixture = try Self.load()
-        #expect(fixture.actLines.cases.count >= 13, "case table looks truncated")
-        for item in fixture.actLines.cases {
-            let got = AnswerLines.actAnswer(title: fixture.actLines.title, in: item.line)
-            #expect(got == item.answer, "\(item.line.debugDescription)")
         }
     }
 }

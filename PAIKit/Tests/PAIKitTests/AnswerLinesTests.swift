@@ -33,18 +33,4 @@ final class AnswerLinesTests: XCTestCase {
         XCTAssertEqual(
             AnswerLines.decisionAnswers(in: "D4:\n  D5 (x): ok"), [5: "ok"], "an empty line answers nothing")
     }
-
-    /// Two items starting with the same words are told apart, so a line never answers the wrong one.
-    func testACouldActLineNamesItsItemByAStartOnlyItHas() {
-        let titles = ["Raise the Postgres memory request first", "Raise the Postgres memory limit too"]
-        let draft = AnswerLines.settingAct(title: titles[0], others: titles, answer: "only for the test", in: "Hi")
-        XCTAssertEqual(draft, "Hi\nDo (Raise the Postgres memory request…): only for the test\n")
-        XCTAssertEqual(AnswerLines.actAnswer(title: titles[0], in: draft), "only for the test")
-        XCTAssertNil(AnswerLines.actAnswer(title: titles[1], in: draft))
-        XCTAssertEqual(AnswerLines.actAnswer(title: titles[0], in: "Do (raise the postgres memory request): ok"), "ok")
-        XCTAssertEqual(AnswerLines.count(in: draft + "D2: yes\nD3:"), 2)
-
-        XCTAssertEqual(AnswerLines.actLine(title: "Rotate keys", answer: "do it"), "Do (Rotate keys): do it")
-        XCTAssertEqual(AnswerLines.settingAct(title: titles[0], others: titles, answer: nil, in: draft), "Hi\n")
-    }
 }
