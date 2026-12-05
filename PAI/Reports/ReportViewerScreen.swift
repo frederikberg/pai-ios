@@ -69,8 +69,10 @@ struct ReportViewerScreen: View {
     /// Whether a live composer is shown, and how many answer lines its draft carries.
     private var barFact: String {
         guard let store = reader?.reader.current, let sessionId = store.report?.owner.sessionId,
-            store.ownerState == .live, let drafts = environment.connection?.drafts
+            let connection = environment.connection,
+            store.ownerState(session: connection.sessions.session(withId: sessionId)) == .live
         else { return "none" }
+        let drafts = connection.drafts
         return "bar,\(AnswerLines.count(in: drafts.draftText(for: sessionId)))"
     }
 
@@ -213,7 +215,6 @@ struct ReportViewerScreen: View {
 /// The reader as the screen holds it: made once per screen, from the path the list armed for the
 /// report it opened.
 @MainActor
-@Observable
 final class ReportViewerModel {
     let reader: ReportReader
 
