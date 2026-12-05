@@ -271,6 +271,19 @@ final class ReportsTests: XCTestCase {
         XCTAssertEqual(restored.query, ReportListQuery(view: .archive, types: ["pai", "security"]))
     }
 
+    func testTheTypeChipIsAPaiReportsFamilyOrSession() {
+        func make(_ kind: DynamicReportKind, slug: String?, family: String?) -> DynamicReport {
+            DynamicReport(
+                id: "r", title: "T", sessionId: nil, sessionTitle: nil, url: "https://x/apps/reports/r",
+                createdAt: "2026-11-26T18:30:00+00:00", updatedAt: "2026-11-26T18:30:00+00:00", kind: kind,
+                slug: slug, family: family)
+        }
+        XCTAssertEqual(make(.pai, slug: "ai-news", family: "ai").typeChip, "ai")
+        XCTAssertEqual(make(.pai, slug: "solo", family: nil).typeChip, "solo")
+        XCTAssertEqual(make(.pai, slug: nil, family: nil).typeChip, "PAI")
+        XCTAssertEqual(make(.session, slug: nil, family: nil).typeChip, "Session")
+    }
+
     // MARK: Helpers
 
     private func report(
