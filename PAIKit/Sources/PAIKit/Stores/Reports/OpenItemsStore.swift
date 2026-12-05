@@ -124,7 +124,8 @@ public final class OpenItemsStore {
 
     /// The recommendation as the pick of every open decision that has none.
     public func pickAllRecommended(_ scope: [OpenItem]) async {
-        for item in scope where item.state == .open && item.kind == .decision && item.pick == nil
+        for item in scope
+        where item.state == .open && item.kind == .decision && item.pick == nil
             && !item.recommendation.isEmpty
         {
             await pick(item, item.recommendation)

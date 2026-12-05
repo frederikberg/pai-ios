@@ -125,26 +125,26 @@ extension PaiFixtures {
              "answer": null, "pick": null, "picked_at": null, "todo_id": null,
              "owner": 
         """# + fixtureOwner + #"""
-            , "report":
-        """# + fixtureItemReport + #"""
-            , "report_key": "rollout", "moved_to": null, "message_id": null, "message_position": null,
-             "created_at": "2026-11-26T18:30:00+00:00", "updated_at": "2026-11-26T18:45:00+00:00",
-             "resolved_at": null},
-            {"id": "7c1f0c3e-52b1-4b3a-9a60-0c2b6f1d8a02", "kind": "act", "label": "S4", "number": 4,
-             "title": "Warm the build cache before the rollout", "context": "A cold cache doubles the first build.",
-             "recommendation": "Do it", "options": ["Do it"], "blocks": false, "state": "open",
-             "answer": null, "pick": null, "picked_at": null, "todo_id": null,
-             "owner":
-        """# + fixtureOwner + #"""
-            , "report":
-        """# + fixtureItemReport + #"""
-            , "report_key": "warm-cache", "moved_to": null, "message_id": null, "message_position": null,
-             "created_at": "2026-11-26T18:30:00+00:00", "updated_at": "2026-11-26T18:45:00+00:00",
-             "resolved_at": null}
-          ],
-          "counts": {"decisions": 1, "acts": 1}
-        }
-        """#
+                , "report":
+            """# + fixtureItemReport + #"""
+                , "report_key": "rollout", "moved_to": null, "message_id": null, "message_position": null,
+                 "created_at": "2026-11-26T18:30:00+00:00", "updated_at": "2026-11-26T18:45:00+00:00",
+                 "resolved_at": null},
+                {"id": "7c1f0c3e-52b1-4b3a-9a60-0c2b6f1d8a02", "kind": "act", "label": "S4", "number": 4,
+                 "title": "Warm the build cache before the rollout", "context": "A cold cache doubles the first build.",
+                 "recommendation": "Do it", "options": ["Do it"], "blocks": false, "state": "open",
+                 "answer": null, "pick": null, "picked_at": null, "todo_id": null,
+                 "owner":
+            """# + fixtureOwner + #"""
+                , "report":
+            """# + fixtureItemReport + #"""
+                , "report_key": "warm-cache", "moved_to": null, "message_id": null, "message_position": null,
+                 "created_at": "2026-11-26T18:30:00+00:00", "updated_at": "2026-11-26T18:45:00+00:00",
+                 "resolved_at": null}
+              ],
+              "counts": {"decisions": 1, "acts": 1}
+            }
+            """#
 
     public static let reportItemWritten = #"{"item": "# + actItem + "}"
 
