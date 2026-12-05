@@ -1,41 +1,73 @@
 import Foundation
 import Observation
 
+/// The three views of the Reports list: not archived, unread among those, archived.
+public enum ReportListView: String, CaseIterable, Sendable, Codable, Identifiable {
+    case inbox, unread, archive
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .inbox: "Inbox"
+        case .unread: "Unread"
+        case .archive: "Archive"
+        }
+    }
+}
+
 /// The filters of the Reports list, as the list route takes them.
 public struct ReportListQuery: Equatable, Sendable {
     public var text: String
-    public var kind: DynamicReportKind?
-    public var family: String?
-    public var unreadOnly: Bool
+    public var view: ReportListView
+    /// Kinds (`session`, `pai`) and PAI report families; a report of any of them is shown.
+    /// Empty shows every type.
+    public var types: [String]
 
-    public init(text: String = "", kind: DynamicReportKind? = nil, family: String? = nil, unreadOnly: Bool = false) {
+    public init(text: String = "", view: ReportListView = .inbox, types: [String] = []) {
         self.text = text
-        self.kind = kind
-        self.family = family
-        self.unreadOnly = unreadOnly
+        self.view = view
+        self.types = types
     }
 
     /// The query items of `GET /api/dynamic-reports`, without paging.
     public var queryItems: [URLQueryItem] {
-        var items: [URLQueryItem] = []
+        var items = [URLQueryItem(name: "view", value: view.rawValue)]
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { items.append(URLQueryItem(name: "q", value: trimmed)) }
-        if let kind { items.append(URLQueryItem(name: "kind", value: kind.rawValue)) }
-        if let family { items.append(URLQueryItem(name: "family", value: family)) }
-        if unreadOnly { items.append(URLQueryItem(name: "unread", value: "true")) }
+        if !types.isEmpty { items.append(URLQueryItem(name: "types", value: types.joined(separator: ","))) }
         return items
     }
 
-    /// The filters kept across launches; the search text is not.
+    /// Adds `type` to the filter, or takes it out.
+    public mutating func toggle(type: String) {
+        if let index = types.firstIndex(of: type) {
+            types.remove(at: index)
+        } else {
+            types.append(type)
+        }
+    }
+
+    /// The view and the types, kept across launches; the search text is not.
     struct Kept: Codable {
-        let kind: String?
-        let family: String?
-        let unreadOnly: Bool
+        let view: ReportListView
+        let types: [String]
     }
 }
 
-/// The Reports app's list: the caller's reports under the chosen filters, unread first then
-/// newest, paged by the oldest `created_at` held, and the facets of the whole list (the unread
+/// What one type of the filter is called: the two kinds by name, a family as itself.
+public enum ReportTypeName {
+    public static func of(_ type: String) -> String {
+        switch type {
+        case "session": "Session reports"
+        case "pai": "PAI reports"
+        default: type
+        }
+    }
+}
+
+/// The Reports app's list: the caller's reports in one view under the chosen types, newest
+/// first, paged by the oldest `created_at` held, and the facets of the whole list (the unread
 /// count on the Reports tile, the family chips). App-wide, so the tile's count is current
 /// wherever the app is; re-read on the stream's `reports` event. The filters are kept per device
 /// across launches, as the session list's are. Swift port of `ReportList.tsx`.
@@ -66,23 +98,21 @@ public final class ReportListStore {
         if let data = storage?.data(forKey: Self.storageKey),
             let kept = try? JSONDecoder().decode(ReportListQuery.Kept.self, from: data)
         {
-            restored.kind = kept.kind.map { DynamicReportKind.knownValues[$0] ?? .unrecognized($0) }
-            restored.family = kept.family
-            restored.unreadOnly = kept.unreadOnly
+            restored.view = kept.view
+            restored.types = kept.types
         }
         query = restored
     }
 
-    /// The list as shown: unread first, then newest, each part in the server's order.
-    public var shown: [DynamicReport] {
-        reports.filter(\.unread) + reports.filter { !$0.unread }
-    }
+    /// The list as shown: the server's order, newest first. The reader pages through it in this
+    /// order.
+    public var shown: [DynamicReport] { reports }
 
     /// Changes the filters and reads the list again.
     public func setQuery(_ next: ReportListQuery) async {
         guard next != query else { return }
         query = next
-        let kept = ReportListQuery.Kept(kind: next.kind?.rawValue, family: next.family, unreadOnly: next.unreadOnly)
+        let kept = ReportListQuery.Kept(view: next.view, types: next.types)
         if let data = try? JSONEncoder().encode(kept) { storage?.set(data, forKey: Self.storageKey) }
         await load()
     }
@@ -121,8 +151,12 @@ public final class ReportListStore {
         }
     }
 
+    /// Goes up on every stream `reports` event, so an open report reads itself again.
+    public private(set) var changes = 0
+
     /// Something in the list changed on the server (the stream's `reports` event): read it again.
     public func refreshFacets() async {
+        changes += 1
         await load()
     }
 
@@ -132,9 +166,42 @@ public final class ReportListStore {
         await load()
     }
 
+    /// Read without opening it: the row's swipe. Counts as an open on the server, as the read
+    /// route always does.
+    public func markRead(id: String) async {
+        guard let report = reports.first(where: { $0.id == id }),
+            let updated = try? await api.markDynamicReportRead(id: id, version: report.version, blocks: nil)
+        else { return }
+        replace(updated)
+        await load()
+    }
+
+    /// Into the archive, or out of it again; either way the row leaves the view it was in.
+    public func setArchived(id: String, _ archived: Bool) async {
+        do {
+            if archived {
+                _ = try await api.archiveDynamicReport(id: id)
+            } else {
+                _ = try await api.unarchiveDynamicReport(id: id)
+            }
+            remove(id: id)
+        } catch {
+            errorMessage = (error as? PaiError)?.userMessage ?? "The report could not be moved."
+        }
+        await load()
+    }
+
+    /// The reports shown, read. With no type and no search narrowing the list, that is every
+    /// unread report, which the server marks in one request; otherwise each shown one is marked.
     public func markAllRead() async {
         do {
-            try await api.markAllDynamicReportsRead()
+            if query.types.isEmpty, query.text.trimmingCharacters(in: .whitespaces).isEmpty, query.view != .archive {
+                try await api.markAllDynamicReportsRead()
+            } else {
+                for report in shown where report.unread {
+                    _ = try await api.markDynamicReportRead(id: report.id, version: report.version, blocks: nil)
+                }
+            }
         } catch {
             errorMessage = (error as? PaiError)?.userMessage ?? "Could not mark the reports read."
         }
