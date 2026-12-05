@@ -97,3 +97,12 @@ extension PaiApiClient {
         return response.report
     }
 }
+
+extension PaiApiClient {
+
+    /// `GET /api/dynamic-reports?owner=new` — every report parked on the New Session slot, in any
+    /// view and under no filter: what the next new session takes over.
+    public func listSlotReports() async throws -> DynamicReportsResponse {
+        try await send(path: "/api/dynamic-reports", query: [URLQueryItem(name: "owner", value: "new")])
+    }
+}

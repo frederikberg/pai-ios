@@ -10,10 +10,16 @@ struct TakesOverLine: View {
 
     private var line: String? {
         guard let connection = environment.connection else { return nil }
-        return SlotTakeover.line(items: connection.openItems.items, reports: connection.reports.reports)
+        return SlotTakeover.line(items: connection.openItems.items, reports: connection.slotReports.reports)
     }
 
     var body: some View {
+        Group { button }
+            .task { await environment.connection?.slotReports.refresh() }
+    }
+
+    @ViewBuilder
+    private var button: some View {
         if let line {
             Button {
                 listing = true
@@ -46,7 +52,7 @@ struct SlotContentsSheet: View {
 
     private var contents: SlotContents {
         guard let connection = environment.connection else { return SlotContents(items: [], reports: []) }
-        return SlotContents(items: connection.openItems.items, reports: connection.reports.reports)
+        return SlotContents(items: connection.openItems.items, reports: connection.slotReports.reports)
     }
 
     var body: some View {
@@ -67,7 +73,7 @@ struct SlotContentsSheet: View {
             }
             .sheet(
                 item: $transferring,
-                onDismiss: { Task { await environment.connection?.reports.load() } }
+                onDismiss: { Task { await environment.connection?.slotReports.refresh() } }
             ) { TransferSheet(subject: $0) }
         }
         .accessibilityIdentifier("takes-over-list")

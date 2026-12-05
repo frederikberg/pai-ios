@@ -49,6 +49,22 @@ struct DecisionFixtureTests {
         }
     }
 
+    @Test("A decision line inside a suggestion block belongs to the suggestion")
+    func decisionInsideSuggestion() {
+        let text = "> [!suggestion] Try it\n> [!decision] Which one?\n> Recommended: a\n\n> [!decision] Real\n> - a"
+        let segments = DecisionMarkers.split(text)
+        let blocks = segments.compactMap { segment -> (Int, String)? in
+            if case .block(let position, let text) = segment { (position, text) } else { nil }
+        }
+        #expect(blocks.map(\.0) == [0])
+        #expect(blocks.map(\.1) == ["> [!decision] Real\n> - a"])
+        guard case .markdown(let kept) = segments.first else {
+            Issue.record("no leading text")
+            return
+        }
+        #expect(kept.contains("> [!decision] Which one?"))
+    }
+
     @Test("Every answer line case answers the decisions of the fixture")
     func answerLines() throws {
         let fixture = try Self.load()

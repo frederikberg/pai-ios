@@ -307,6 +307,19 @@ final class AlarmTests: XCTestCase {
         XCTAssertEqual(alarms.count, 2)
     }
 
+    func testLoadingLeavesARingAloneWhileTheAppIsNotInFront() async {
+        let api = FakeAlarmApi()
+        let store = await AlarmStore(api: api)
+        await MainActor.run { store.isAtApp = false }
+        await store.load()
+        let stopsInBackground = await api.dismissedAll
+        XCTAssertEqual(stopsInBackground, 0)
+        await MainActor.run { store.isAtApp = true }
+        await store.load()
+        let stopsInFront = await api.dismissedAll
+        XCTAssertEqual(stopsInFront, 1)
+    }
+
     func testTheBannerNamesWhatRingsAndGoesWhenNothingDoes() async {
         let api = FakeAlarmApi()
         let ringing = await RingingAlarmsStore(api: api)

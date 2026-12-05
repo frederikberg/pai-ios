@@ -76,7 +76,6 @@ struct CreateSessionView: View {
     /// The session a call-mode send created, held until this sheet has finished leaving: the call
     /// screen is pushed from `onDisappear`, never while the dismissal is still running.
     @State private var callToOpenAfterDismiss: String?
-    @State private var continuedSession: SessionContinuationRequest.Source?
     /// An embedded composer reacts only to a session its own send created, never to one made on the
     /// New Session screen above it.
     @State private var awaitingCreated = false
@@ -182,7 +181,6 @@ struct CreateSessionView: View {
             _ = restoreLaunchChoice(store)
             return
         }
-        continuedSession = SessionContinuationRequest.shared.consume()
         // Back on a take that kept recording: the same composition carries on, on the choices
         // it was started with. A take that ended meanwhile is an ordinary new opening.
         let kept = NewSessionReturn.shared.consume()
@@ -461,28 +459,6 @@ struct CreateSessionView: View {
         .accessibilityIdentifier("pregrant-chip")
     }
 
-    /// The report or session this one continues; the chip goes back to it, which keeps the draft.
-    private func continuationChip(title: String, hint: String) -> some View {
-        Button {
-            dismiss()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.uturn.backward")
-                Text("Continues \u{201C}\(title)\u{201D}").lineLimit(1)
-            }
-            .font(PaiTypography.captionEmphasized.font)
-            .foregroundStyle(PaiPalette.Semantic.accentText)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(PaiPalette.Semantic.raisedSurface, in: Capsule())
-            .overlay(Capsule().strokeBorder(PaiPalette.Semantic.borderDefault, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityHint(hint)
-        .accessibilityIdentifier("continuation-chip")
-    }
-
     private func togglePregrant() {
         guard pregrantArmed else {
             showingPregrantSheet = true
@@ -705,9 +681,6 @@ struct CreateSessionView: View {
                 TakesOverLine()
                 SessionItemsPin(owner: .slot)
             }
-            if let continuedSession {
-                continuationChip(title: continuedSession.title, hint: "Back to the open items")
-            }
             if pregrantArmed, !createSession.isApiSessionSelected {
                 pregrantChip
             }
@@ -912,8 +885,7 @@ struct CreateSessionView: View {
             createSession.enqueueSend(
                 message: messageText, files: files, draftAttachmentIds: uploadedAttachmentIds,
                 supersededUploadIds: supersededUploadIds, outbox: outbox,
-                drafts: drafts, clientMessageId: clientMessageId, heldTake: held?.heldTake,
-                takeFromSession: continuedSession?.id)
+                drafts: drafts, clientMessageId: clientMessageId, heldTake: held?.heldTake)
             staging.set([], for: DraftKey.newSession)
         }
     }

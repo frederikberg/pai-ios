@@ -8,6 +8,7 @@ struct AlarmView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(SettingsStore.self) private var settings
     @Environment(ToastCenter.self) private var toasts
+    @Environment(\.scenePhase) private var scenePhase
     @State private var store: AlarmStore?
     @State private var isAdding = false
     @State private var isConfiguring = false
@@ -61,6 +62,7 @@ struct AlarmView: View {
             } else if let client = environment.connection?.apiClient {
                 current = AlarmStore(api: client)
                 store = current
+                current.isAtApp = scenePhase == .active
                 #if DEBUG
                     if PaiFixtureLaunch.isEnabled(), let named = PaiFixtureLaunch.requestedAlarmSheet() {
                         fixtureEntryMode = named == "in" ? .relative : .time
@@ -72,6 +74,9 @@ struct AlarmView: View {
             }
             await settings.registry.load()
             await current.poll()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            store?.isAtApp = phase == .active
         }
         .onChange(of: store?.errorMessage) { _, message in
             if let message { toasts.show(message, kind: .error) }

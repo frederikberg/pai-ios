@@ -157,6 +157,9 @@ final class AppEnvironment {
         /// Every item, in any state, of each session a transcript shows, with the live state of
         /// ``openItems`` laid over it: what the cards inside replies draw.
         let sessionItems: SessionItemsStore
+        /// The reports parked on the New Session slot, read with the list route's `owner=new` so
+        /// the Takes over line counts every one whatever the Reports list's filter.
+        let slotReports: SlotReportsStore
         /// What rings now, for the arrival banner of the open app.
         let ringingAlarms: RingingAlarmsStore
         /// Grants running after their sheet closed; app-wide because a request outlives the sheet
@@ -582,7 +585,11 @@ final class AppEnvironment {
             reports: ReportListStore(api: client, storage: Self.persistentFilterStorage(defaults)),
             openItems: openItems,
             sessionItems: SessionItemsStore(
-                api: client, openItems: openItems, capabilities: { [weak me] in me?.capabilities ?? .unknown }),
+                api: client, openItems: openItems, capabilities: { [weak me] in me?.capabilities ?? .unknown },
+                awaitKnown: { [weak me] in await me?.ensureKnown() }),
+            slotReports: SlotReportsStore(
+                api: client, capabilities: { [weak me] in me?.capabilities ?? .unknown },
+                awaitKnown: { [weak me] in await me?.ensureKnown() }),
             ringingAlarms: RingingAlarmsStore(api: client),
             secretGrants: secretGrants,
             location: LocationReportStore(

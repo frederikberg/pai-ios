@@ -356,7 +356,7 @@ public final class CreateSessionStore {
         message: String, files: [PaiFileUpload] = [], draftAttachmentIds: [String] = [],
         supersededUploadIds: [String] = [], outbox: OutboxStore,
         drafts: DraftStore? = nil, clientMessageId: String = UUID().uuidString, heldTake: HeldTake? = nil,
-        fromReport: String? = nil, takeFromSession: String? = nil
+        fromReport: String? = nil
     ) {
         let inlineFiles = files.map { file in
             OutboxInlineFile(localId: UUID().uuidString, filename: file.filename, mimeType: file.mimeType)
@@ -377,7 +377,7 @@ public final class CreateSessionStore {
                     thinking: keepsChoice ? selectedThinking : nil),
                 text: message, draftAttachmentIds: draftAttachmentIds, inlineFiles: inlineFiles,
                 supersededUploadIds: supersededUploadIds, heldTake: heldTake, noMemory: noMemory ? true : nil,
-                fromReport: fromReport, takeFromSession: takeFromSession
+                fromReport: fromReport
             ),
             inlineFileData: inlineFileData)
         drafts?.clearAfterSend(key: DraftKey.newSession)

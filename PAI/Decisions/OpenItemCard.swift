@@ -11,13 +11,17 @@ import SwiftUI
 /// Its sections and words are ``InlineItemLayout``'s. Inside a reply (``init(inline:measured:)``)
 /// each section is pinned to the height the transcript measured for its row and the context is
 /// always shown; in a list (``init(item:onTransfer:)``) the card sizes itself, the title folds the
-/// context, and `onTransfer` adds Transfer to a free item.
+/// context, and `onTransfer` adds Transfer to a free item; inside a reply a free item always has
+/// Transfer, and the card presents the transfer sheet itself.
 struct OpenItemCard: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var contextShown = false
+    @State private var transferring: OpenItem?
 
     let item: OpenItem
     private let onTransfer: ((OpenItem) -> Void)?
+    /// Whether a free item shows Transfer: in a list when the host handles it, in a reply always.
+    private let offersTransfer: Bool
     /// The draft state the transcript measured the card with; `nil` reads it from the draft.
     private let measuredDraftState: OpenItemDraftState?
     private let measured: InlineItemLayout.Measured?
@@ -25,6 +29,7 @@ struct OpenItemCard: View {
     init(item: OpenItem, onTransfer: ((OpenItem) -> Void)? = nil) {
         self.item = item
         self.onTransfer = onTransfer
+        self.offersTransfer = onTransfer != nil
         self.measuredDraftState = nil
         self.measured = nil
     }
@@ -32,6 +37,7 @@ struct OpenItemCard: View {
     init(inline: InlineOpenItem, measured: InlineItemLayout.Measured) {
         self.item = inline.item
         self.onTransfer = nil
+        self.offersTransfer = true
         self.measuredDraftState = inline.draftState
         self.measured = measured
     }
@@ -68,6 +74,7 @@ struct OpenItemCard: View {
         .frame(height: measured.map { CGFloat($0.height) }, alignment: .top)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("open-item-\(item.label ?? item.id)")
+        .sheet(item: $transferring) { TransferSheet(subject: .item($0)) }
     }
 
     /// Pinned to `height` inside a reply; at its own size in a list.
@@ -126,7 +133,7 @@ struct OpenItemCard: View {
     /// The answers in rows of ``InlineItemLayout/answerColumns``, every button in a row as tall as
     /// its tallest label.
     private var answerGrid: some View {
-        let answers = InlineItemLayout.answers(item, offersTransfer: onTransfer != nil)
+        let answers = InlineItemLayout.answers(item, offersTransfer: offersTransfer)
         let rows = InlineItemLayout.rows(answers)
         return VStack(spacing: InlineItemLayout.answerRowSpacing) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
@@ -224,7 +231,8 @@ struct OpenItemCard: View {
             }
         case .todo: close(.todo)
         case .dismiss: close(.dismissed)
-        case .transfer: onTransfer?(item)
+        case .transfer:
+            if let onTransfer { onTransfer(item) } else { transferring = item }
         }
     }
 
