@@ -6,10 +6,16 @@ import Foundation
 public struct DynamicReport: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let title: String
-    /// The session the report was published from; `nil` for a report published without one, and
-    /// once that session's row is purged.
+    /// The owner session (``owner``'s); `nil` while the slot or nobody owns the report.
     public let sessionId: String?
     public let sessionTitle: String?
+    /// Who owns the report and its items: a session, the slot or nobody.
+    public let owner: OpenItemOwner
+    /// The session that published it, which never changes; `nil` for a report a program filed.
+    public let writerSessionId: String?
+    public let writerSessionTitle: String?
+    /// Taken out of the inbox by the reader.
+    public let archived: Bool
     /// The PAI link that opens the report in the app.
     public let url: String
     public let createdAt: String
@@ -41,8 +47,11 @@ public struct DynamicReport: Codable, Sendable, Equatable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, url, kind, format, slug, family, summary, version, unread, items, seen, answers, decisions
+        case owner, archived
         case sessionId = "session_id"
         case sessionTitle = "session_title"
+        case writerSessionId = "writer_session_id"
+        case writerSessionTitle = "writer_session_title"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
         case readAt = "read_at"
@@ -56,8 +65,13 @@ public struct DynamicReport: Codable, Sendable, Equatable, Identifiable {
         slug: String? = nil, family: String? = nil, summary: String? = nil, version: Int = 1, unread: Bool = false,
         readAt: String? = nil, readMinutes: Int = 1, openItems: ReportOpenItems = ReportOpenItems(),
         items: [ReportItem]? = nil, seen: [String]? = nil, answers: [String: PaiJSONValue]? = nil,
-        decisions: ReportDecisionCount? = nil
+        decisions: ReportDecisionCount? = nil, owner: OpenItemOwner = OpenItemOwner(),
+        writerSessionId: String? = nil, writerSessionTitle: String? = nil, archived: Bool = false
     ) {
+        self.owner = owner
+        self.writerSessionId = writerSessionId
+        self.writerSessionTitle = writerSessionTitle
+        self.archived = archived
         self.id = id
         self.title = title
         self.sessionId = sessionId
@@ -85,14 +99,16 @@ public struct DynamicReport: Codable, Sendable, Equatable, Identifiable {
 extension DynamicReport {
     /// This report with the fields a write changed, everything else kept.
     public func replacing(
-        items: [ReportItem]? = nil, unread: Bool? = nil, readAt: String?? = nil, openItems: ReportOpenItems? = nil
+        items: [ReportItem]? = nil, unread: Bool? = nil, readAt: String?? = nil, openItems: ReportOpenItems? = nil,
+        archived: Bool? = nil
     ) -> DynamicReport {
         DynamicReport(
             id: id, title: title, sessionId: sessionId, sessionTitle: sessionTitle, url: url, createdAt: createdAt,
             updatedAt: updatedAt, kind: kind, format: format, slug: slug, family: family, summary: summary,
             version: version, unread: unread ?? self.unread, readAt: readAt ?? self.readAt,
             readMinutes: readMinutes, openItems: openItems ?? self.openItems, items: items ?? self.items, seen: seen,
-            answers: answers, decisions: decisions)
+            answers: answers, decisions: decisions, owner: owner, writerSessionId: writerSessionId,
+            writerSessionTitle: writerSessionTitle, archived: archived ?? self.archived)
     }
 }
 
@@ -163,7 +179,7 @@ public struct ReportOpenItems: Codable, Sendable, Equatable {
     public var label: String? {
         var parts: [String] = []
         if decisions > 0 { parts.append(decisions == 1 ? "1 decision" : "\(decisions) decisions") }
-        if acts > 0 { parts.append("\(acts) you could do") }
+        if acts > 0 { parts.append(acts == 1 ? "1 suggestion" : "\(acts) suggestions") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
@@ -206,6 +222,8 @@ public struct ReportItem: Codable, Sendable, Equatable, Identifiable {
     public let vote: Int
     public let decision: Decision?
     public let todoId: String?
+    /// The open item behind a decision or a suggestion; `nil` for a topic.
+    public let item: OpenItem?
     /// False once a republish no longer holds the item.
     public let present: Bool
     public let updatedAt: String
@@ -213,7 +231,7 @@ public struct ReportItem: Codable, Sendable, Equatable, Identifiable {
     public var id: String { key }
 
     enum CodingKeys: String, CodingKey {
-        case key, kind, title, detail, state, pick, vote, decision, present
+        case key, kind, title, detail, state, pick, vote, decision, present, item
         case todoId = "todo_id"
         case updatedAt = "updated_at"
     }
@@ -221,8 +239,9 @@ public struct ReportItem: Codable, Sendable, Equatable, Identifiable {
     public init(
         key: String, kind: ReportItemKind, title: String, detail: String = "", state: String = "open",
         pick: String? = nil, vote: Int = 0, decision: Decision? = nil, todoId: String? = nil, present: Bool = true,
-        updatedAt: String = ""
+        updatedAt: String = "", item: OpenItem? = nil
     ) {
+        self.item = item
         self.key = key
         self.kind = kind
         self.title = title
@@ -262,11 +281,14 @@ public struct ReportFacets: Codable, Sendable, Equatable {
         }
     }
 
+    /// Unread among the reports not archived.
     public let unread: Int
+    public let archived: Int
     public let kinds: Kinds
     public let families: [Family]
 
-    public init(unread: Int = 0, kinds: Kinds = Kinds(), families: [Family] = []) {
+    public init(unread: Int = 0, archived: Int = 0, kinds: Kinds = Kinds(), families: [Family] = []) {
+        self.archived = archived
         self.unread = unread
         self.kinds = kinds
         self.families = families

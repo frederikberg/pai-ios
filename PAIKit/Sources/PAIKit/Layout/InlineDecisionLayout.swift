@@ -109,7 +109,7 @@ public struct InlineDecisionContext: Sendable {
                 InlineOpenDecision(
                     decision: decision, inMessage: draftAnswers[number], isSending: state?.isSending ?? false,
                     errorMessage: state?.errorMessage))
-        case .answered, .withdrawn, .moved, .unrecognized:
+        case .answered, .withdrawn, .moved, .dismissed, .todo, .unrecognized:
             if reopened.contains(number) { return .reopened(decision) }
             return .resolved(
                 number: number, title: decision.title, outcome: InlineDecisionLayout.resolvedOutcome(decision),

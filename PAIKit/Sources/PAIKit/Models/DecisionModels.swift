@@ -6,6 +6,8 @@ import Foundation
 /// a state added later (it is just not open).
 public enum DecisionState: Sendable, Hashable {
     case open, answered, withdrawn
+    /// The reader dismissed it, or made a todo of it (``OpenItemState`` says the same of an item).
+    case dismissed, todo
     /// Taken over by another session, which asks it again under its own number
     /// (``Decision/movedTo``).
     case moved
@@ -15,6 +17,7 @@ public enum DecisionState: Sendable, Hashable {
 extension DecisionState: Codable {
     private static let knownValues: [String: DecisionState] = [
         "open": .open, "answered": .answered, "withdrawn": .withdrawn, "moved": .moved,
+        "dismissed": .dismissed, "todo": .todo,
     ]
 
     public init(from decoder: Decoder) throws {
@@ -29,6 +32,8 @@ extension DecisionState: Codable {
         case .answered: try container.encode("answered")
         case .withdrawn: try container.encode("withdrawn")
         case .moved: try container.encode("moved")
+        case .dismissed: try container.encode("dismissed")
+        case .todo: try container.encode("todo")
         case let .unrecognized(raw): try container.encode(raw)
         }
     }
@@ -146,11 +151,12 @@ public struct SessionDecisionsResponse: Codable, Sendable, Equatable {
     }
 }
 
-/// The session that took a decision over, and the number it asks it under there.
+/// The owner that took an item over, and the number it asks it under there. Both are `nil` while
+/// the slot or nobody holds it.
 public struct DecisionMovedTo: Codable, Sendable, Hashable {
-    public let sessionId: String
+    public let sessionId: String?
     public let sessionTitle: String?
-    public let number: Int
+    public let number: Int?
 
     enum CodingKeys: String, CodingKey {
         case number
@@ -158,7 +164,7 @@ public struct DecisionMovedTo: Codable, Sendable, Hashable {
         case sessionTitle = "session_title"
     }
 
-    public init(sessionId: String, sessionTitle: String? = nil, number: Int) {
+    public init(sessionId: String?, sessionTitle: String? = nil, number: Int?) {
         self.sessionId = sessionId
         self.sessionTitle = sessionTitle
         self.number = number
@@ -170,4 +176,283 @@ public struct DecisionMovedTo: Codable, Sendable, Hashable {
 public struct TakenDecision: Codable, Sendable, Equatable {
     public let decision: Decision
     public let copy: Decision
+}
+
+// MARK: - Open items
+
+/// `decision` (`D7`, the agent needs an answer) or `act` (a suggestion, `S7`, nobody waits).
+public enum OpenItemKind: LenientWireEnum, Encodable {
+    case decision, act
+    case unrecognized(String)
+
+    public static let knownValues: [String: OpenItemKind] = ["decision": .decision, "act": .act]
+
+    public var rawValue: String {
+        switch self {
+        case .decision: "decision"
+        case .act: "act"
+        case .unrecognized(let raw): raw
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// `expired`: a suggestion nobody picked, 30 days after its report was filed. Every state but
+/// `open` is final except `dismissed` and `todo`, which the reader can reopen.
+public enum OpenItemState: LenientWireEnum, Encodable {
+    case open, answered, withdrawn, moved, dismissed, todo, expired
+    case unrecognized(String)
+
+    public static let knownValues: [String: OpenItemState] = [
+        "open": .open, "answered": .answered, "withdrawn": .withdrawn, "moved": .moved,
+        "dismissed": .dismissed, "todo": .todo, "expired": .expired,
+    ]
+
+    public var rawValue: String {
+        switch self {
+        case .open: "open"
+        case .answered: "answered"
+        case .withdrawn: "withdrawn"
+        case .moved: "moved"
+        case .dismissed: "dismissed"
+        case .todo: "todo"
+        case .expired: "expired"
+        case .unrecognized(let raw): raw
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// Who owns an open item or a report: a session, the slot (the next session started from the New
+/// Session screen) or nobody.
+public struct OpenItemOwner: Codable, Sendable, Hashable {
+    public enum Kind: LenientWireEnum, Encodable {
+        case session, new, none
+        case unrecognized(String)
+
+        public static let knownValues: [String: Kind] = ["session": .session, "new": .new, "none": .none]
+
+        public var rawValue: String {
+            switch self {
+            case .session: "session"
+            case .new: "new"
+            case .none: "none"
+            case .unrecognized(let raw): raw
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            try container.encode(rawValue)
+        }
+    }
+
+    public let kind: Kind
+    /// The rest is the owning session's; all `nil` for the slot and for nobody.
+    public let sessionId: String?
+    public let sessionTitle: String?
+    /// `starting`, `ready`, `blocked`, `attention` or `closed`.
+    public let sessionState: String?
+    /// The scheduled task the session runs for.
+    public let taskName: String?
+    public let lastActivityAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case sessionId = "session_id"
+        case sessionTitle = "session_title"
+        case sessionState = "session_state"
+        case taskName = "task_name"
+        case lastActivityAt = "last_activity_at"
+    }
+
+    public init(
+        kind: Kind = .none, sessionId: String? = nil, sessionTitle: String? = nil, sessionState: String? = nil,
+        taskName: String? = nil, lastActivityAt: String? = nil
+    ) {
+        self.kind = kind
+        self.sessionId = sessionId
+        self.sessionTitle = sessionTitle
+        self.sessionState = sessionState
+        self.taskName = taskName
+        self.lastActivityAt = lastActivityAt
+    }
+
+    /// A session that is not running: the report's bar offers Resume instead of a composer.
+    public var isClosed: Bool { sessionState == "closed" }
+}
+
+/// The report an open item belongs to.
+public struct OpenItemReport: Codable, Sendable, Hashable {
+    public let id: String
+    public let title: String
+    public let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, title
+        case createdAt = "created_at"
+    }
+
+    public init(id: String, title: String, createdAt: String = "") {
+        self.id = id
+        self.title = title
+        self.createdAt = createdAt
+    }
+}
+
+/// One decision or suggestion (`GET /api/open-items`, `OpenItemWire` in wire.py): the same object
+/// for both kinds, owned by a session, the slot or nobody; an item of a report has its report's
+/// owner. A pick is the answer the reader chose and has not sent: it lives on the server, and
+/// Add to message writes it as a line into the owner's draft.
+public struct OpenItem: Codable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let kind: OpenItemKind
+    /// `D7` or `S7`; `nil` while nobody owns it.
+    public let label: String?
+    public let number: Int?
+    public let title: String
+    /// Short markdown: what it is and what each answer changes.
+    public let context: String
+    public let recommendation: String
+    /// The answers offered as buttons; a free-text answer is always possible. A suggestion's is
+    /// `Do it`.
+    public let options: [String]
+    /// The agent's work waits for the answer.
+    public let blocks: Bool
+    public let state: OpenItemState
+    /// The reader's words once answered, dismissed with a note or made a todo.
+    public let answer: String?
+    public let pick: String?
+    public let pickedAt: String?
+    public let todoId: String?
+    public let owner: OpenItemOwner
+    public let report: OpenItemReport?
+    /// Its element's `id` in the report's page.
+    public let reportKey: String?
+    /// Where a `moved` marker's item went.
+    public let movedTo: DecisionMovedTo?
+    public let messageId: Int?
+    public let messagePosition: Int?
+    public let createdAt: String
+    public let updatedAt: String
+    public let resolvedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, label, number, title, context, recommendation, options, blocks, state, answer, pick, owner
+        case report
+        case pickedAt = "picked_at"
+        case todoId = "todo_id"
+        case reportKey = "report_key"
+        case movedTo = "moved_to"
+        case messageId = "message_id"
+        case messagePosition = "message_position"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case resolvedAt = "resolved_at"
+    }
+
+    public init(
+        id: String, kind: OpenItemKind = .decision, label: String? = nil, number: Int? = nil, title: String,
+        context: String = "", recommendation: String = "", options: [String] = [], blocks: Bool = false,
+        state: OpenItemState = .open, answer: String? = nil, pick: String? = nil, pickedAt: String? = nil,
+        todoId: String? = nil, owner: OpenItemOwner = OpenItemOwner(), report: OpenItemReport? = nil,
+        reportKey: String? = nil, movedTo: DecisionMovedTo? = nil, messageId: Int? = nil,
+        messagePosition: Int? = nil, createdAt: String = "", updatedAt: String = "", resolvedAt: String? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.label = label
+        self.number = number
+        self.title = title
+        self.context = context
+        self.recommendation = recommendation
+        self.options = options
+        self.blocks = blocks
+        self.state = state
+        self.answer = answer
+        self.pick = pick
+        self.pickedAt = pickedAt
+        self.todoId = todoId
+        self.owner = owner
+        self.report = report
+        self.reportKey = reportKey
+        self.movedTo = movedTo
+        self.messageId = messageId
+        self.messagePosition = messagePosition
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.resolvedAt = resolvedAt
+    }
+
+    /// Whether `option` is the recommendation, ignoring case and surrounding space.
+    public func isRecommended(_ option: String) -> Bool {
+        let wanted = recommendation.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return !wanted.isEmpty && option.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == wanted
+    }
+
+    /// This item with a different pick, nothing else changed.
+    public func picking(_ pick: String?) -> OpenItem {
+        OpenItem(
+            id: id, kind: kind, label: label, number: number, title: title, context: context,
+            recommendation: recommendation, options: options, blocks: blocks, state: state, answer: answer,
+            pick: pick, pickedAt: pickedAt, todoId: todoId, owner: owner, report: report, reportKey: reportKey,
+            movedTo: movedTo, messageId: messageId, messagePosition: messagePosition, createdAt: createdAt,
+            updatedAt: updatedAt, resolvedAt: resolvedAt)
+    }
+}
+
+/// How many items of each kind are open across the caller's namespaces.
+public struct OpenItemCounts: Codable, Sendable, Hashable {
+    public let decisions: Int
+    public let acts: Int
+
+    public init(decisions: Int = 0, acts: Int = 0) {
+        self.decisions = decisions
+        self.acts = acts
+    }
+}
+
+/// `GET /api/open-items`
+public struct OpenItemsResponse: Codable, Sendable, Equatable {
+    public let items: [OpenItem]
+    public let counts: OpenItemCounts
+
+    public init(items: [OpenItem], counts: OpenItemCounts = OpenItemCounts()) {
+        self.items = items
+        self.counts = counts
+    }
+}
+
+/// The answer of a write on one item: `{item}`.
+public struct OpenItemResponse: Codable, Sendable, Equatable {
+    public let item: OpenItem
+}
+
+/// Where a report or a free item moves: a session, the slot, or (a report only) nobody.
+public enum TransferTarget: Sendable, Hashable, Encodable {
+    case session(String)
+    case newSession
+    case none
+
+    private enum CodingKeys: String, CodingKey {
+        case sessionId = "session_id"
+        case new, none
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .session(let id): try container.encode(id, forKey: .sessionId)
+        case .newSession: try container.encode(true, forKey: .new)
+        case .none: try container.encode(true, forKey: .none)
+        }
+    }
 }

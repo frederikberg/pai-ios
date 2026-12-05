@@ -89,6 +89,22 @@ extension PaiApiClient {
         return response.item
     }
 
+    /// Moves the report and its open items to a session, to the slot or to nobody.
+    public func transferDynamicReport(id: String, to target: TransferTarget) async throws -> DynamicReport {
+        struct Body: Encodable { let to: TransferTarget }
+        let response: DynamicReportResponse = try await send(
+            path: "/api/dynamic-reports/\(id)/transfer", method: "POST", body: try Self.jsonBody(Body(to: target)))
+        return response.report
+    }
+
+    /// Takes the report out of the inbox (`archive`) or puts it back (`unarchive`).
+    public func setDynamicReportArchived(id: String, archived: Bool) async throws -> DynamicReport {
+        let response: DynamicReportResponse = try await send(
+            path: "/api/dynamic-reports/\(id)/\(archived ? "archive" : "unarchive")", method: "POST", body: nil,
+            contentType: nil)
+        return response.report
+    }
+
     /// The open could-act items across the caller's reports, newest report first.
     public func getOpenReportItems() async throws -> [OpenReportItem] {
         let response: OpenReportItemsResponse = try await send(

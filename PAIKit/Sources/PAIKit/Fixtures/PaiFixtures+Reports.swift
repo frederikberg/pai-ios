@@ -16,6 +16,12 @@ extension PaiFixtures {
         "title": "Launch plan: three decisions",
         "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
         "session_title": "Launch planning",
+        "owner": {"kind": "session", "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
+                  "session_title": "Launch planning", "session_state": "ready", "task_name": null,
+                  "last_activity_at": "2026-11-26T18:45:00+00:00"},
+        "writer_session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
+        "writer_session_title": "Launch planning",
+        "archived": false,
         "url": "https://pai.example.invalid/apps/reports/5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77",
         "answers": {},
         "decisions": {"answered": 0, "total": 1},
@@ -38,6 +44,9 @@ extension PaiFixtures {
                   "title": "Security digest",
                   "session_id": null,
                   "session_title": null,
+                  "owner": {"kind": "none", "session_id": null, "session_title": null, "session_state": null,
+                            "task_name": null, "last_activity_at": null},
+                  "writer_session_id": null, "writer_session_title": null, "archived": false,
                   "url": "https://pai.example.invalid/apps/reports/5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d78",
                   "answers": {},
                   "decisions": {"answered": 0, "total": 0},
@@ -50,7 +59,7 @@ extension PaiFixtures {
                 }
               ],
               "facets": {
-                "unread": 1,
+                "unread": 1, "archived": 0,
                 "kinds": {"session": 1, "pai": 1},
                 "families": [{"family": "security", "total": 1, "unread": 0}]
               }
@@ -110,6 +119,49 @@ extension PaiFixtures {
               ]
             }
             """#
+
+    private static let fixtureOwner = #"""
+        {"kind": "session", "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
+         "session_title": "Launch planning", "session_state": "ready", "task_name": null,
+         "last_activity_at": "2026-11-26T18:45:00+00:00"}
+        """#
+
+    private static let fixtureItemReport = #"""
+        {"id": "5d3f7b20-0000-4a6e-9c1d-7e5a2b6f0d77", "title": "Launch plan: three decisions",
+         "created_at": "2026-11-26T18:30:00+00:00"}
+        """#
+
+    /// `GET /api/open-items`: the report's decision (D3) and suggestion (S4), both owned by the
+    /// fixture session.
+    public static let openItems = #"""
+        {
+          "items": [
+            {"id": "7c1f0c3e-52b1-4b3a-9a60-0c2b6f1d8a01", "kind": "decision", "label": "D3", "number": 3,
+             "title": "Merge the release branch and tag it", "context": "Tagging ships it.",
+             "recommendation": "yes", "options": ["yes", "no"], "blocks": true, "state": "open",
+             "answer": null, "pick": null, "picked_at": null, "todo_id": null,
+             "owner": 
+        """# + fixtureOwner + #"""
+            , "report":
+        """# + fixtureItemReport + #"""
+            , "report_key": "rollout", "moved_to": null, "message_id": null, "message_position": null,
+             "created_at": "2026-11-26T18:30:00+00:00", "updated_at": "2026-11-26T18:45:00+00:00",
+             "resolved_at": null},
+            {"id": "7c1f0c3e-52b1-4b3a-9a60-0c2b6f1d8a02", "kind": "act", "label": "S4", "number": 4,
+             "title": "Warm the build cache before the rollout", "context": "A cold cache doubles the first build.",
+             "recommendation": "Do it", "options": ["Do it"], "blocks": false, "state": "open",
+             "answer": null, "pick": null, "picked_at": null, "todo_id": null,
+             "owner":
+        """# + fixtureOwner + #"""
+            , "report":
+        """# + fixtureItemReport + #"""
+            , "report_key": "warm-cache", "moved_to": null, "message_id": null, "message_position": null,
+             "created_at": "2026-11-26T18:30:00+00:00", "updated_at": "2026-11-26T18:45:00+00:00",
+             "resolved_at": null}
+          ],
+          "counts": {"decisions": 1, "acts": 1}
+        }
+        """#
 
     public static let reportItemWritten = #"{"item": "# + actItem + "}"
 
