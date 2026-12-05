@@ -40,13 +40,20 @@ final class PushRegistrar: NSObject, UIApplicationDelegate, UNUserNotificationCe
     /// `async` forms return on a concurrency-pool thread, and UIKit's handling of the completion
     /// (a snapshot update) asserts it is on the main thread — an abort on the first tapped
     /// notification.
+    ///
+    /// A ringing alarm's push gets no system banner: the app's own arrival banner shows the ring
+    /// and stays until it stops (`RingingAlarmsStore`), and a second one would cover it. The sound
+    /// and the list entry stay.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         nonisolated(unsafe) let completion = completionHandler
-        DispatchQueue.main.async { completion([.banner, .list, .sound, .badge]) }
+        let isAlarm = notification.request.content.userInfo[DeepLink.alarmIDKey] != nil
+        let options: UNNotificationPresentationOptions =
+            isAlarm ? [.list, .sound, .badge] : [.banner, .list, .sound, .badge]
+        DispatchQueue.main.async { completion(options) }
     }
 
     /// A tapped notification.

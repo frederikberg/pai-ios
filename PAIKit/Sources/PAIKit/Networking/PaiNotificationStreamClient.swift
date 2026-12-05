@@ -45,6 +45,9 @@ public final class PaiNotificationStreamClient {
         /// A report of the caller's list was published, read, deleted or had an item change.
         /// Carries nothing; the list and its facets are read again.
         public var onReportsChanged: @MainActor @Sendable () -> Void
+        /// One of the caller's alarms started or stopped ringing. Carries nothing; what rings is
+        /// read again, `GET /api/alarm`.
+        public var onAlarmChanged: @MainActor @Sendable () -> Void
         /// Fired for every successfully-parsed record, including a bare `ping` with no
         /// `onNotification`/`onRead` counterpart — see `PaiSseClient.Callbacks.onActivity`.
         public var onActivity: @MainActor @Sendable () -> Void
@@ -57,6 +60,7 @@ public final class PaiNotificationStreamClient {
             onSessionsChanged: @escaping @MainActor @Sendable () -> Void = {},
             onDecisionsChanged: @escaping @MainActor @Sendable () -> Void = {},
             onReportsChanged: @escaping @MainActor @Sendable () -> Void = {},
+            onAlarmChanged: @escaping @MainActor @Sendable () -> Void = {},
             onActivity: @escaping @MainActor @Sendable () -> Void,
             onConnected: @escaping @MainActor @Sendable () -> Void,
             onDisconnected: @escaping @MainActor @Sendable () -> Void
@@ -66,6 +70,7 @@ public final class PaiNotificationStreamClient {
             self.onSessionsChanged = onSessionsChanged
             self.onDecisionsChanged = onDecisionsChanged
             self.onReportsChanged = onReportsChanged
+            self.onAlarmChanged = onAlarmChanged
             self.onActivity = onActivity
             self.onConnected = onConnected
             self.onDisconnected = onDisconnected
@@ -204,6 +209,9 @@ public final class PaiNotificationStreamClient {
 
         case "reports":
             callbacks.onReportsChanged()
+
+        case "alarm":
+            callbacks.onAlarmChanged()
 
         case "ping":
             break  // No-op handler that exists only to advance `lastEventTime`, already done above.

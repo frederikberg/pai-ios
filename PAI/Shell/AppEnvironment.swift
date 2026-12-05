@@ -157,6 +157,8 @@ final class AppEnvironment {
         /// Every item, in any state, of each session a transcript shows, with the live state of
         /// ``openItems`` laid over it: what the cards inside replies draw.
         let sessionItems: SessionItemsStore
+        /// What rings now, for the arrival banner of the open app.
+        let ringingAlarms: RingingAlarmsStore
         /// Grants running after their sheet closed; app-wide because a request outlives the sheet
         /// and the session screen that started it.
         let secretGrants: SecretGrantRunStore
@@ -581,6 +583,7 @@ final class AppEnvironment {
             openItems: openItems,
             sessionItems: SessionItemsStore(
                 api: client, openItems: openItems, capabilities: { [weak me] in me?.capabilities ?? .unknown }),
+            ringingAlarms: RingingAlarmsStore(api: client),
             secretGrants: secretGrants,
             location: LocationReportStore(
                 api: client, settings: settingsStore.registry, cache: defaults,
