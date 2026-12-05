@@ -340,7 +340,7 @@
             sessionScoped("GET", suffix: "/decisions") { PaiFixtures.sessionDecisions },
             exact("GET", "/api/canteen/entries") { PaiFixtures.canteenEntries },
             exact("GET", "/api/dynamic-reports") { PaiFixtures.dynamicReports },
-            exact("GET", "/api/dynamic-reports/items") { PaiFixtures.openReportItems },
+            exact("GET", "/api/open-items") { PaiFixtures.openItems },
             exact("POST", "/api/dynamic-reports/read-all") { #"{"marked": 1}"# },
             // One report answers under any id, the way the notes' fixture routes do.
             FixtureRoute(

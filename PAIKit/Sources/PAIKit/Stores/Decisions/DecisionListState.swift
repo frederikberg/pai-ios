@@ -89,7 +89,7 @@ public enum DecisionAnswerState: Equatable, Sendable {
         case .open: return draftAnswer.map { .inMessage($0) } ?? .open
         case .answered: return .answered(decision.answer)
         case .moved: return .moved(decision.movedTo)
-        case .withdrawn, .unrecognized: return .withdrawn
+        case .withdrawn, .dismissed, .todo, .unrecognized: return .withdrawn
         }
     }
 
@@ -100,7 +100,9 @@ public enum DecisionAnswerState: Equatable, Sendable {
         case .inMessage(let answer): "in your message: \(answer)"
         case .answered(let answer): answer.map { "answered: \($0)" } ?? "answered"
         case .withdrawn: "withdrawn"
-        case .moved(let to): to.map { "moved to D\($0.number) in \($0.sessionTitle ?? "another session")" } ?? "moved"
+        case .moved(let to):
+            to.flatMap { target in target.number.map { "moved to D\($0) in \(target.sessionTitle ?? "another owner")" } }
+                ?? "moved"
         }
     }
 }
