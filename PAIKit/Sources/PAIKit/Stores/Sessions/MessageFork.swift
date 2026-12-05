@@ -59,7 +59,8 @@ public enum MessageFork {
     /// Reset's warning; a running session is told it is stopped first.
     public static func resetText(running: Bool) -> String {
         "This session continues from this message. Everything after it is removed from the conversation and "
-            + "from this session\u{2019}s history, and cannot be brought back. Files and other changes it made stay as they are."
+            + "from this session\u{2019}s history, and cannot be brought back. Files and other changes it made stay as they are. "
+            + "Open decisions asked after it are withdrawn."
             + (running ? " The session is running: it is stopped first, and a turn in progress is cut off." : "")
     }
 

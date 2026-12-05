@@ -31,7 +31,7 @@ final class AnswerLinesTests: XCTestCase {
         XCTAssertEqual(draft, "Intro\nOutro\nD2: shared\n")
         XCTAssertEqual(AnswerLines.settingDecision(9, answer: "  ", in: draft), draft, "a blank answer writes nothing")
         XCTAssertEqual(
-            AnswerLines.decisionAnswers(in: "D4:\n  D5 (x) : ok"), [5: "ok"], "an empty line answers nothing")
+            AnswerLines.decisionAnswers(in: "D4:\n  D5 (x): ok"), [5: "ok"], "an empty line answers nothing")
     }
 
     /// Two items starting with the same words are told apart, so a line never answers the wrong one.

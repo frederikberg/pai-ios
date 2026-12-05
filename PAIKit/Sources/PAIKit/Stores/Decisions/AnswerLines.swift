@@ -84,12 +84,12 @@ public enum AnswerLines {
     // MARK: Reading and writing lines
 
     private static let decisionPattern = try! NSRegularExpression(
-        pattern: #"^\s*D([0-9]+)(?:\s*\(.*?\))?\s*:[ \t]*(.*)$"#)
-    private static let actPattern = try! NSRegularExpression(pattern: #"^\s*Do\s*\((.+?)\):[ \t]*(.*)$"#)
+        pattern: #"^\s*D([0-9]+)(?:\s*\(.*?\))?:[ \t]*(.*)$"#)
+    private static let actPattern = try! NSRegularExpression(pattern: #"^\s*Do \((.+?)\):[ \t]*(.*)$"#)
 
     /// Whether a line's title start names this title, case aside.
     private static func startsTitle(_ title: String, _ start: String) -> Bool {
-        title.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix(start.lowercased())
+        title.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased().hasPrefix(start.lowercased())
     }
 
     static func parseDecision(_ line: String) -> (number: Int, answer: String)? {
@@ -108,7 +108,12 @@ public enum AnswerLines {
             let answerRange = Range(match.range(at: 2), in: line)
         else { return nil }
         var start = line[startRange].trimmingCharacters(in: .whitespaces)
-        if start.hasSuffix("…") { start = String(start.dropLast()).trimmingCharacters(in: .whitespaces) }
+        if start.hasSuffix("…") {
+            start = String(start.dropLast())
+        } else if start.hasSuffix("...") {
+            start = String(start.dropLast(3))
+        }
+        start = start.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard !start.isEmpty else { return nil }
         return (start, line[answerRange].trimmingCharacters(in: .whitespaces))
     }

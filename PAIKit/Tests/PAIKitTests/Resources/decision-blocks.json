@@ -1,0 +1,250 @@
+{
+ "about": "Shared by backend/tests/test_decision_fixture.py and web/src/utils/__tests__/decisionFixture.test.ts: what the server reads and what the web must read the same way.",
+ "decision_blocks": [
+  {
+   "name": "one block",
+   "text": "Intro\n\n> [!decision] Merge it? {#merge}\n> Recommended: yes\n> - yes\n> - no\n\nOutro",
+   "blocks": [
+    "> [!decision] Merge it? {#merge}\n> Recommended: yes\n> - yes\n> - no"
+   ]
+  },
+  {
+   "name": "two blocks, fold marks and case",
+   "text": "> [!decision]+ A\n> a\n\ntext\n\n> [!DECISION]- B\n> b",
+   "blocks": [
+    "> [!decision]+ A\n> a",
+    "> [!DECISION]- B\n> b"
+   ]
+  },
+  {
+   "name": "block in a backtick fence is code",
+   "text": "```md\n> [!decision] A\n> a\n```\n> [!decision] B\n> b",
+   "blocks": [
+    "> [!decision] B\n> b"
+   ]
+  },
+  {
+   "name": "a fence with an info string closes the fence it follows",
+   "text": "```\n```js\n> [!decision] A\n> a",
+   "blocks": [
+    "> [!decision] A\n> a"
+   ]
+  },
+  {
+   "name": "a tilde fence is not closed by backticks",
+   "text": "~~~\n```\n> [!decision] A\n~~~\n> [!decision] B",
+   "blocks": [
+    "> [!decision] B"
+   ]
+  },
+  {
+   "name": "a longer fence is not closed by a shorter run",
+   "text": "````\n```\n> [!decision] A\n````\n> [!decision] B",
+   "blocks": [
+    "> [!decision] B"
+   ]
+  },
+  {
+   "name": "an indented fence is a fence",
+   "text": "    ```\n> [!decision] A\n```\n> [!decision] B",
+   "blocks": [
+    "> [!decision] B"
+   ]
+  },
+  {
+   "name": "an unclosed fence runs to the end",
+   "text": "```\n> [!decision] A\n> a",
+   "blocks": []
+  },
+  {
+   "name": "a figure block is code",
+   "text": "```figure\n> [!decision] A\n```\n> [!decision] B",
+   "blocks": [
+    "> [!decision] B"
+   ]
+  },
+  {
+   "name": "an act callout takes a nested decision with it",
+   "text": "> [!act] Do it\n> [!decision] Nested\n> n\n\n> [!decision] After",
+   "blocks": [
+    "> [!decision] After"
+   ]
+  },
+  {
+   "name": "a more callout takes a nested decision with it",
+   "text": "> [!more] Detail\n> [!decision] Nested\n\n> [!decision] After",
+   "blocks": [
+    "> [!decision] After"
+   ]
+  },
+  {
+   "name": "a decision after an act callout and a blank line",
+   "text": "> [!act] Do it\n> detail\n\n> [!decision] A\n> a",
+   "blocks": [
+    "> [!decision] A\n> a"
+   ]
+  }
+ ],
+ "answer_lines": {
+  "open_decision_numbers": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "open_decision_title": "Merge it",
+  "cases": [
+   {
+    "text": "D3: yes",
+    "answers": {
+     "3": "yes"
+    }
+   },
+   {
+    "text": "D3 (Merge it): yes",
+    "answers": {
+     "3": "yes"
+    }
+   },
+   {
+    "text": "D3 (whatever it says): yes",
+    "answers": {
+     "3": "yes"
+    }
+   },
+   {
+    "text": "D3 : yes",
+    "answers": {}
+   },
+   {
+    "text": "  D3: yes  ",
+    "answers": {
+     "3": "yes"
+    }
+   },
+   {
+    "text": "d3: yes",
+    "answers": {}
+   },
+   {
+    "text": "D3:",
+    "answers": {}
+   },
+   {
+    "text": "D3:   ",
+    "answers": {}
+   },
+   {
+    "text": "D3:yes",
+    "answers": {
+     "3": "yes"
+    }
+   },
+   {
+    "text": "D3:\tyes",
+    "answers": {
+     "3": "yes"
+    }
+   },
+   {
+    "text": "D3 (x) : yes",
+    "answers": {}
+   },
+   {
+    "text": "xD3: yes",
+    "answers": {}
+   },
+   {
+    "text": "D3: a\nD3: b",
+    "answers": {
+     "3": "a"
+    }
+   },
+   {
+    "text": "D3: yes\nD4 (t): no",
+    "answers": {
+     "3": "yes",
+     "4": "no"
+    }
+   },
+   {
+    "text": "D3 (a): b: c",
+    "answers": {
+     "3": "b: c"
+    }
+   },
+   {
+    "text": "text\nD3: yes",
+    "answers": {
+     "3": "yes"
+    }
+   },
+   {
+    "text": "D 3: yes",
+    "answers": {}
+   },
+   {
+    "text": "D3 yes",
+    "answers": {}
+   }
+  ]
+ },
+ "act_lines": {
+  "title": "Rotate the SSH keys on node1",
+  "cases": [
+   {
+    "line": "Do (Rotate): yes",
+    "answer": "yes"
+   },
+   {
+    "line": "Do(Rotate): yes",
+    "answer": null
+   },
+   {
+    "line": "Do  (Rotate): yes",
+    "answer": null
+   },
+   {
+    "line": "  Do (Rotate…): yes  ",
+    "answer": "yes"
+   },
+   {
+    "line": "Do (Rotate...): yes",
+    "answer": "yes"
+   },
+   {
+    "line": "Do (Rotate): ",
+    "answer": null
+   },
+   {
+    "line": "Do (Rotate):",
+    "answer": null
+   },
+   {
+    "line": "do (Rotate): yes",
+    "answer": null
+   },
+   {
+    "line": "Do ( ): yes",
+    "answer": null
+   },
+   {
+    "line": "Do (rotate  the): yes",
+    "answer": "yes"
+   },
+   {
+    "line": "Do (Rotate): a): b",
+    "answer": "a): b"
+   },
+   {
+    "line": "Do (Rotate the SSH keys): all",
+    "answer": "all"
+   },
+   {
+    "line": "Do (Other): yes",
+    "answer": null
+   }
+  ]
+ }
+}
