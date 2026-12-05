@@ -99,6 +99,8 @@ final class OpenItemsTests: XCTestCase {
         var served: [OpenItem] = []
         /// What a pick write answers, in the order the writes were made; the first is held until released.
         var picks: [String?] = []
+        /// Errors the next pick writes fail with, one each, before one succeeds.
+        var pickErrors: [Error] = []
         var firstPick: CheckedContinuation<Void, Never>?
         var gate = false
         let started: AsyncStream<Void>
@@ -107,6 +109,7 @@ final class OpenItemsTests: XCTestCase {
 
         func getOpenItems() async throws -> OpenItemsResponse { OpenItemsResponse(items: served) }
         func pickOpenItem(id: String, pick: String?) async throws -> OpenItem {
+            if !pickErrors.isEmpty { throw pickErrors.removeFirst() }
             let hold = gate
             gate = false
             picks.append(pick)
@@ -136,10 +139,32 @@ final class OpenItemsTests: XCTestCase {
         let first = Task { await store.pick(api.served[0], "ye") }
         var iterator = api.started.makeAsyncIterator()
         await iterator.next()
-        await store.pick(api.served[0], "yes")
+        let second = Task { await store.pick(api.served[0], "yes") }
+        for _ in 0..<200 where store.pickSaver.pending(for: "id-D1")?.text != "yes" { await Task.yield() }
         api.firstPick?.resume()
         await first.value
+        await second.value
+        XCTAssertEqual(api.picks, ["ye", "yes"], "the newest text is the last one sent")
         XCTAssertEqual(store.items.first?.pick, "yes")
+    }
+
+    func testAPickTheServerCannotTakeStaysOnTheCardUntilItLands() async throws {
+        let api = FakeApi()
+        api.served = [item("D1")]
+        api.pickErrors = [PaiError.http(statusCode: 503, reason: "service unavailable")]
+        let store = OpenItemsStore(api: api, capabilities: { Capabilities(role: .guest) })
+        await store.refresh()
+        let writing = Task { await store.pick(api.served[0], "my own words") }
+        for _ in 0..<200 where store.errorMessage == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertNotNil(store.errorMessage, "the card says it is not saved yet")
+        XCTAssertEqual(store.items.first?.pick, "my own words")
+        await store.refresh()
+        XCTAssertEqual(store.items.first?.pick, "my own words", "a read keeps the pick still on its way")
+        store.retryPicks()
+        await writing.value
+        XCTAssertEqual(api.picks, ["my own words"])
+        XCTAssertNil(store.errorMessage)
+        XCTAssertEqual(store.items.first?.pick, "my own words")
     }
 
     func testAClosedItemStaysForItsUndoUntilTheViewLeaves() async {
