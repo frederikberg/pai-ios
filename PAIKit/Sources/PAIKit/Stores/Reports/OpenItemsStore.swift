@@ -29,6 +29,8 @@ public final class OpenItemsStore {
     /// The items whose write is in flight.
     public private(set) var busy: Set<String> = []
 
+    /// Holds every pick until the server has it; the report page's store shares it.
+    public let pickSaver: PickSaver
     private let api: OpenItemsApiClient
     private let capabilities: @MainActor () -> Capabilities
     /// Reads are numbered as they start; a response applies only when it is newer than the last one
@@ -42,6 +44,7 @@ public final class OpenItemsStore {
     public init(api: OpenItemsApiClient, capabilities: @escaping @MainActor () -> Capabilities) {
         self.api = api
         self.capabilities = capabilities
+        pickSaver = PickSaver(send: { id, pick in try await api.pickOpenItem(id: id, pick: pick) })
     }
 
     // MARK: Reading
@@ -86,7 +89,7 @@ public final class OpenItemsStore {
             appliedLoad = sequence
             let ids = Set(response.items.map(\.id))
             var merged: [OpenItem] = []
-            for item in response.items { merged.append(keptClosed[item.id] ?? item) }
+            for item in response.items { merged.append(withPendingPick(keptClosed[item.id] ?? item)) }
             for closed in keptClosed.values where !ids.contains(closed.id) { merged.append(closed) }
             items = merged
             errorMessage = nil
@@ -97,7 +100,8 @@ public final class OpenItemsStore {
 
     // MARK: Writing
 
-    /// Stores `pick` on the item at once on screen, then on the server; `nil` clears it.
+    /// Stores `pick` on the item at once on screen, then on the server; `nil` clears it. A save the
+    /// server or the network cannot take now is tried again until it lands.
     public func pick(_ item: OpenItem, _ pick: String?) async {
         let text = pick?.trimmingCharacters(in: .whitespacesAndNewlines)
         let stored = (text?.isEmpty ?? true) ? nil : text
@@ -105,7 +109,10 @@ public final class OpenItemsStore {
         pickSequences[item.id] = sequence
         replace(item.id) { $0.picking(stored) }
         do {
-            let saved = try await api.pickOpenItem(id: item.id, pick: stored)
+            let saved = try await pickSaver.save(item.id, pick: stored) { [weak self] in
+                guard self?.pickSequences[item.id] == sequence else { return }
+                self?.errorMessage = "Not saved yet: trying again."
+            }
             // Later keystrokes already replaced the pick; the answer to an older write must not undo them.
             guard pickSequences[item.id] == sequence else { return }
             replace(item.id) { _ in saved }
@@ -214,7 +221,16 @@ public final class OpenItemsStore {
         }
     }
 
+    /// Picks the connection came back for, or the app came to the front for, are sent again now.
+    public func retryPicks() { pickSaver.retryNow() }
+
     // MARK: Helpers
+
+    /// The item as the reader last left it: a pick still on its way to the server stays shown.
+    private func withPendingPick(_ item: OpenItem) -> OpenItem {
+        guard item.state == .open, let pending = pickSaver.pending(for: item.id) else { return item }
+        return item.picking(pending.text)
+    }
 
     private func replace(_ id: String, with change: (OpenItem) -> OpenItem) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }

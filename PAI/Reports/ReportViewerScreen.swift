@@ -127,8 +127,30 @@ struct ReportViewerScreen: View {
         .accessibilityIdentifier("report-notice")
     }
 
+    /// The title with the report's type small and muted above it; both truncate, so a long title
+    /// never pushes the type out or crowds the buttons.
+    private var titleView: some View {
+        let report = reader?.reader.current.report
+        return VStack(spacing: 0) {
+            if let report {
+                Text(report.typeChip)
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("report-type")
+            }
+            Text(report?.title ?? "Report")
+                .font(.headline)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            titleView
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             AppsButton()
             if let report = reader?.reader.current.report {
@@ -232,7 +254,7 @@ final class ReportViewerModel {
                         await sessions.ensureSessionLoaded(id: sessionId)
                         return sessions.session(withId: sessionId) != nil
                     },
-                    viewerIsGuest: connection.me.isGuest)
+                    viewerIsGuest: connection.me.isGuest, pickSaver: connection.openItems.pickSaver)
             },
             log: { ReportPagerLog.line($0) })
     }
