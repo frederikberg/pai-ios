@@ -119,10 +119,17 @@ public final class AppPlaces {
     }
 
     /// The screens worth coming back to: the path without the start screen under it, up to the
-    /// first screen that is a moment rather than a place.
+    /// first screen that is a moment rather than a place. In the Reports app an open report is not
+    /// a place to come back to: the app reopens on its list.
     static func kept(_ path: [Route]) -> [Route] {
         let screens = path.drop { $0 == .apps }
-        return Array(screens.prefix { !$0.isMomentary })
+        let inReports = screens.first?.appID == AppRegistry.reportsID
+        return Array(
+            screens.prefix { route in
+                if route.isMomentary { return false }
+                if inReports, case .report = route { return false }
+                return true
+            })
     }
 }
 
