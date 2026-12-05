@@ -49,10 +49,17 @@ public final class ReportReader {
         preparing.remove(id)
     }
 
-    /// Fetches the neighbours' reports and pages, so a swipe finds them ready. Their web views are
-    /// made only when a drag begins.
+    /// How many reports either side of the current one are fetched ahead.
+    static let prefetchDepth = 2
+
+    /// Fetches the reports and pages either side of the current one, the nearest first, so a swipe
+    /// finds them ready; the pager gives the two next to it their web views at once.
     public func prepareNeighbours() async {
-        for id in [paging.olderId, paging.newerId].compactMap({ $0 }) { await prepare(id) }
+        let rows = paging.rows
+        guard let at = rows.firstIndex(of: paging.currentId) else { return }
+        for step in 1...Self.prefetchDepth {
+            for index in [at + step, at - step] where rows.indices.contains(index) { await prepare(rows[index]) }
+        }
     }
 
     /// The pager settled on the neighbour in `direction`: the report left is left (its time on

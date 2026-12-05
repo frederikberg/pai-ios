@@ -70,6 +70,11 @@ final class ReportPagerController: UIViewController, UIScrollViewDelegate, Repor
     }
 
     private var turnInFlight: Turn?
+    /// Which turn a deadline belongs to, so a late one never ends the next.
+    private var turnToken = 0
+    /// Longer than any animated scroll takes; past it a turn the scroll view never reported ends
+    /// anyway.
+    private static let turnDeadline: Duration = .seconds(1)
     private var savedContentPopEnabled: Bool?
     private var requiresEdgePopToFail = false
 
@@ -114,7 +119,7 @@ final class ReportPagerController: UIViewController, UIScrollViewDelegate, Repor
             pager.addSubview(page)
             return page
         }
-        rebindSlots(neighboursLive: false)
+        rebindSlots()
         ReportPagerLog.line(
             "open id=\(paging.currentId) path=\(paging.rows.count) view=\(paging.view?.rawValue ?? "none") "
                 + "older=\(paging.olderId ?? "-") newer=\(paging.newerId ?? "-")")
@@ -158,9 +163,10 @@ final class ReportPagerController: UIViewController, UIScrollViewDelegate, Repor
     // MARK: Slots
 
     /// Lays the pages out for the path's current position, reusing the page already showing a
-    /// report wherever it has moved to, so settling never reloads the page landed on. Neighbours
-    /// get a web view only when `neighboursLive`; otherwise they hold a spinner.
-    private func rebindSlots(neighboursLive: Bool) {
+    /// report wherever it has moved to, so settling never reloads the page landed on. Every page,
+    /// the neighbours too, has its web view as soon as its report is fetched, so a swipe lands on a
+    /// page that is already drawn.
+    private func rebindSlots() {
         guard turnInFlight == nil else { return }
         var desired: [String] = []
         if let newer = paging.newerId { desired.append(newer) }
@@ -189,7 +195,7 @@ final class ReportPagerController: UIViewController, UIScrollViewDelegate, Repor
         for (index, (page, id)) in zip(slotPages, slots).enumerated() {
             page.isHidden = false
             if index != current { page.resetZoom() }
-            page.bind(reader.store(for: id), live: index == current || neighboursLive)
+            page.bind(reader.store(for: id), live: true)
         }
         layoutPages()
         updatePagingEnabled()
@@ -197,16 +203,6 @@ final class ReportPagerController: UIViewController, UIScrollViewDelegate, Repor
             await reader.prepare(reader.paging.currentId)
             await reader.prepareNeighbours()
         }
-    }
-
-    /// Gives the neighbours their web views: a drag towards them has begun.
-    private func wakeNeighbours(reason: String) {
-        var woke = 0
-        for (index, page) in slotPages.enumerated() where index != currentIndex && page.webView == nil {
-            page.setLive(true)
-            woke += 1
-        }
-        if woke > 0 { ReportPagerLog.line("neighbours-live count=\(woke) reason=\(reason)") }
     }
 
     private func layoutPages() {
@@ -234,7 +230,7 @@ final class ReportPagerController: UIViewController, UIScrollViewDelegate, Repor
     // MARK: Settling and turning
 
     private func settled() {
-        rebindSlots(neighboursLive: false)
+        rebindSlots()
     }
 
     private func neighbourIndex(_ direction: ReportPagingDirection) -> Int? {
@@ -248,7 +244,6 @@ final class ReportPagerController: UIViewController, UIScrollViewDelegate, Repor
             ReportPagerLog.line("turn refused dir=\(direction.rawValue) via=\(via) inFlight=\(turnInFlight != nil)")
             return
         }
-        wakeNeighbours(reason: via)
         animate(to: target, then: .settle(direction: direction, via: via, resettingZoomOf: currentPage))
     }
 
@@ -261,17 +256,50 @@ final class ReportPagerController: UIViewController, UIScrollViewDelegate, Repor
             settled()
             return
         }
-        wakeNeighbours(reason: "removal")
         animate(to: target, then: .slide)
     }
 
     private func animate(to index: Int, then turn: Turn) {
         turnInFlight = turn
+        turnToken += 1
+        let token = turnToken
         let x = CGFloat(index) * stride
         if abs(pager.contentOffset.x - x) < 0.5 {
             finishTurn()
-        } else {
-            pager.setContentOffset(CGPoint(x: x, y: 0), animated: true)
+            return
+        }
+        pager.setContentOffset(CGPoint(x: x, y: 0), animated: true)
+        // UIKit reports an animated scroll's end only when nothing interrupted it. A turn that
+        // never hears of its end would refuse every later swipe, so it ends at the deadline.
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.turnDeadline)
+            guard let self, self.turnToken == token, self.turnInFlight != nil else { return }
+            ReportPagerLog.line("turn-deadline the scroll view never reported the end; finishing it")
+            self.finishTurn()
+        }
+    }
+
+    /// A finger came down on a turn still animating: UIKit stops the animation where it is and
+    /// never reports its end. What the turn would have done is settled here, so the drag that
+    /// follows starts from a pager that is at rest.
+    private func interruptTurn() {
+        guard let turn = turnInFlight else { return }
+        turnInFlight = nil
+        switch turn {
+        case .settle(_, let via, let outgoing):
+            // The path has not moved yet; the drag decides from where the animation stopped.
+            outgoing?.resetZoom()
+            ReportPagerLog.line("turn-interrupted via=\(via) the drag decides")
+        case .slide:
+            // The reader already moved: the pages follow it, and the pager rests on the new one.
+            ReportPagerLog.line("turn-interrupted slide")
+            settled()
+            UIView.performWithoutAnimation {
+                pager.contentOffset = CGPoint(x: CGFloat(currentIndex) * stride, y: 0)
+            }
+        case .returnToRest:
+            ReportPagerLog.line("turn-interrupted return")
+            updatePagingEnabled()
         }
     }
 
@@ -293,6 +321,7 @@ final class ReportPagerController: UIViewController, UIScrollViewDelegate, Repor
     // MARK: UIScrollViewDelegate
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        interruptTurn()
         let point = scrollView.panGestureRecognizer.location(in: view)
         let hit = view.hitTest(point, with: nil)
         // Hypothesis: a sideways-scrolling block in the page (a wide table) keeps its own drags.
@@ -302,7 +331,6 @@ final class ReportPagerController: UIViewController, UIScrollViewDelegate, Repor
             "drag-begin zoom=\(String(format: "%.2f", currentPage?.zoomScale ?? 1)) "
                 + "pagerEnabled=\(pager.isScrollEnabled) overflowsSideways=\(currentPage?.overflowsSideways ?? false) "
                 + "under=\(hit.map { String(describing: type(of: $0)) } ?? "nil")")
-        wakeNeighbours(reason: "drag")
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
@@ -349,7 +377,6 @@ final class ReportPagerController: UIViewController, UIScrollViewDelegate, Repor
             return
         }
         let direction = ZoomEdgeHandoff.direction(for: edge)
-        wakeNeighbours(reason: "handoff")
         // Past the end of the path the pager only gives a little, like a bounce.
         let travel = neighbourIndex(direction) != nil ? min(distance, stride) : distance * 0.3
         pager.contentOffset.x = direction == .newer ? rest - travel : rest + travel

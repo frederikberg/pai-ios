@@ -65,6 +65,23 @@ final class ReportPagingTests: XCTestCase {
         }
     }
 
+    func testTheReaderFetchesTwoReportsEitherSideOfTheOneOnScreen() async {
+        let api = FakeReportsApi()
+        api.detail = DynamicReport(
+            id: "x", title: "X", sessionId: nil, sessionTitle: nil, url: "", createdAt: "", updatedAt: "")
+        let rows = ["a", "b", "c", "d", "e", "f", "g"]
+        let reader = ReportReader(
+            openedId: "d", path: ReportPath(rows: rows, view: .inbox),
+            makeStore: { id in ReportViewerStore(reportID: id, api: api, drafts: FakeComposerDrafts()) })
+        await reader.prepareNeighbours()
+        for id in ["b", "c", "e", "f"] {
+            XCTAssertNotNil(reader.store(for: id).report, "\(id) is within two of the report on screen")
+        }
+        for id in ["a", "g"] {
+            XCTAssertNil(reader.store(for: id).report, "\(id) is further away than the prefetch reaches")
+        }
+    }
+
     func testAZoomedPageHandsOverOnlyFromThePinnedEdgeAndPastTheSlop() {
         XCTAssertEqual(
             ZoomEdgeHandoff.pinnedEdges(zoomScale: 1, offsetX: 0, minOffsetX: 0, maxOffsetX: 0), [],
