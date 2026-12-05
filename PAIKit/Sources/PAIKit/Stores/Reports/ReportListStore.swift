@@ -225,6 +225,17 @@ public final class ReportListStore {
     }
 }
 
+extension DynamicReport {
+    /// The report's type in words: a PAI report's family (its type when it has none), or "Session".
+    /// The list row's chip and the reader's header both show it.
+    public var typeChip: String {
+        switch kind {
+        case .pai: family ?? slug ?? "PAI"
+        case .session, .unrecognized: "Session"
+        }
+    }
+}
+
 /// What one row of the Reports list says, besides its date.
 public struct ReportListRow: Equatable, Sendable {
     /// The type chip: a PAI report's family (its type when it has none), or "Session".
@@ -239,10 +250,7 @@ public struct ReportListRow: Equatable, Sendable {
     public let unread: Bool
 
     public init(_ report: DynamicReport) {
-        switch report.kind {
-        case .pai: chip = report.family ?? report.slug ?? "PAI"
-        case .session, .unrecognized: chip = "Session"
-        }
+        chip = report.typeChip
         source = report.kind == .pai ? nil : report.sessionTitle
         title = report.title
         lead = report.summary?.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init)
