@@ -3,8 +3,7 @@ import SwiftUI
 
 /// The Reports app, in two tabs. Reports: the caller's reports in one view (Inbox, Unread,
 /// Archive) under the type filter and search, newest first; view and filter are kept on this
-/// iPhone. Open
-/// items: everything that waits on the reader across reports and sessions. Swift port of
+/// iPhone. Open items: everything that waits on the reader across reports and sessions. Swift port of
 /// `ReportList.tsx`; a tap opens the report on top of this list.
 struct ReportListScreen: View {
     enum Tab: String, CaseIterable, Identifiable {
@@ -21,7 +20,7 @@ struct ReportListScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("Show", selection: $tab) {
-                ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(Tab.allCases) { Text(title(of: $0)).tag($0) }
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 12)
@@ -37,6 +36,17 @@ struct ReportListScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .accessibilityIdentifier("reports-list-screen")
+    }
+
+    /// "Reports · 7" (unread, not archived) and "Open items · 4 + 96"; a zero count is left out.
+    private func title(of tab: Tab) -> String {
+        switch tab {
+        case .reports:
+            let unread = environment.connection?.reports.facets?.unread ?? 0
+            return unread > 0 ? "Reports · \(unread)" : "Reports"
+        case .openItems:
+            return environment.connection?.openItems.tabTitle ?? "Open items"
+        }
     }
 
     @ViewBuilder

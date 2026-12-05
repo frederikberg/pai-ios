@@ -138,17 +138,6 @@ public final class ReportViewerStore {
     /// Whether the page is one published before the report kit: shown as stored, read-only.
     public var isReadOnlyPage: Bool { report?.format == .page }
 
-    /// The draft key of the composer the owner's lines go into: the owner session's, the New
-    /// Session screen's for the slot, none without an owner.
-    public var ownerDraftKey: String? {
-        guard let owner = report?.owner else { return nil }
-        switch owner.kind {
-        case .session: return owner.sessionId
-        case .new: return DraftKey.newSession
-        case .none, .unrecognized: return nil
-        }
-    }
-
     /// The owner as the bar draws it. `session` is the owner session as the session list holds
     /// it, which follows a resume live; without it the report's own word on the owner counts.
     public func ownerState(session: Session?) -> ReportOwnerState {
@@ -158,7 +147,7 @@ public final class ReportViewerStore {
             if let session { return SessionListDomain.replacesComposer(session, ownsTake: false) ? .closed : .live }
             return owner.isClosed ? .closed : .live
         case .new: return .slot
-        case .none, .unrecognized: return .nobody
+        case .nobody, .unrecognized: return .nobody
         }
     }
 
@@ -167,19 +156,8 @@ public final class ReportViewerStore {
         (report?.items ?? []).filter(\.present).compactMap(\.item).filter { $0.state == .open }
     }
 
-    private var ownerDraft: String { ownerDraftKey.map { drafts.draftText(for: $0) } ?? "" }
-
-    /// The bar's Add to message: its words, and whether it acts. `canWrite` is whether a composer
-    /// of the owner is live to write into.
-    public func addToMessage(canWrite: Bool) -> AddToMessage {
-        AddToMessage.of(openItems, draft: ownerDraft, canWrite: canWrite)
-    }
-
-    /// Writes every picked item's line into the owner's draft (``AddToMessage/apply(_:to:)``).
-    public func addPicksToMessage() {
-        guard let key = ownerDraftKey else { return }
-        drafts.setDraftText(key: key, text: AddToMessage.apply(openItems, to: drafts.draftText(for: key)))
-    }
+    /// The owner's message draft, where Add to message writes the picks' lines.
+    private var ownerDraft: String { report?.owner.draftKey.map { drafts.draftText(for: $0) } ?? "" }
 
     /// Every item's state as the page should draw it now. Reads the owner's draft, so a view that
     /// reads it re-renders when the draft changes.
