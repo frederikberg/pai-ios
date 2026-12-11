@@ -168,6 +168,12 @@
             arguments.contains("-PaiFixtureSessionActions")
         }
 
+        /// `-PaiFixtureArrivalBanner`: a notification arrives on launch and its banner stays up, so a
+        /// screenshot run can photograph where the banner stands.
+        public static func showsArrivalBanner(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains("-PaiFixtureArrivalBanner")
+        }
+
         public static func opensPdfAutomatically(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
             arguments.contains(openPdfFlag)
         }

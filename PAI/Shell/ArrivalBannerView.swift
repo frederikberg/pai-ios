@@ -7,12 +7,21 @@ import SwiftUI
 ///
 /// A ringing alarm takes the same place and stays while it rings; a tap opens the Alarm app, which
 /// stops it. Nothing shows on the Alarm screen itself, which stops the ring on its own.
+///
+/// It stands just under the navigation bar (and the search field attached to it), over the first
+/// content row for the moment it is up, never over a control of the bar, and moves nothing: it is
+/// an overlay, placed from the bar's measured bottom edge.
 struct ArrivalBannerView: View {
     let store: ArrivalBannerStore
     let alarms: RingingAlarmsStore
     let isOnAlarmScreen: Bool
     let onOpen: () -> Void
     let onOpenAlarm: () -> Void
+
+    /// Where the navigation bar ends, measured from the top of this view.
+    @State private var barBottom: CGFloat = 0
+    /// The gap between the bar and the pill.
+    private static let gapBelowBar: CGFloat = 6
 
     private var alarmTitle: String? { isOnAlarmScreen ? nil : alarms.bannerTitle }
 
@@ -31,8 +40,13 @@ struct ArrivalBannerView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.top, 6)
+        .padding(.top, barBottom + Self.gapBelowBar)
         .padding(.horizontal, 16)
+        .background(NavigationBarBottomReader { bottom in barBottom = bottom }.allowsHitTesting(false))
+        .fixtureFact(
+            "arrivalBannerTop",
+            alarmTitle != nil || store.current != nil ? String(Int(barBottom + Self.gapBelowBar)) : "idle"
+        )
         .animation(.easeOut(duration: 0.2), value: store.current)
         .allowsHitTesting(store.current != nil || alarmTitle != nil)
     }
@@ -57,7 +71,7 @@ struct ArrivalBannerView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(label): \(title)")
         .accessibilityIdentifier("arrival-banner")
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.offset(y: -Self.gapBelowBar).combined(with: .opacity))
         .id(id)
     }
 }
