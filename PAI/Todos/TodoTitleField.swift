@@ -24,6 +24,11 @@ struct TodoTitleField: UIViewRepresentable {
     var onFocusChange: (Bool) -> Void = { _ in }
     var onReturn: () -> Void = {}
     var onPasteImages: ([PastedImage]) -> Void = { _ in }
+    /// Told the text and the caret in it (a UTF-16 offset) after every edit and caret move; nil
+    /// for a selection or while the keyboard holds marked text.
+    var onCaret: ((TodoLineCaret) -> Void)?
+    /// An edit to make through the text view, applied once per id.
+    var edit: TodoLineEdit?
 
     /// A UTF-16 range of the text with the colours of the field it was read as.
     struct Mark: Equatable {
@@ -62,8 +67,21 @@ struct TodoTitleField: UIViewRepresentable {
     }
 
     func updateUIView(_ view: PasteAwareTextView, context: Context) {
-        context.coordinator.parent = self
-        if view.text != text { view.text = text }
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        coordinator.updating = true
+        defer { coordinator.updating = false }
+        if view.text != text {
+            view.text = text
+            coordinator.reportCaret(of: view)
+        }
+        if let edit, edit.id != coordinator.appliedEdit {
+            coordinator.appliedEdit = edit.id
+            // After this update pass: the edit reports the new text and caret, which changes state.
+            DispatchQueue.main.async { [weak view] in
+                if let view { coordinator.apply(edit, to: view) }
+            }
+        }
         view.isEditable = isEditable
         view.returnKeyType = returnKey
         context.coordinator.placeholder?.text = placeholder
@@ -106,6 +124,9 @@ struct TodoTitleField: UIViewRepresentable {
         var placeholder: UILabel?
         /// The `isFocused` the keyboard was last moved for.
         var appliedFocus: Bool?
+        var appliedEdit: UUID?
+        /// Inside `updateUIView`, where a report would change state during a view update.
+        var updating = false
 
         init(parent: TodoTitleField) {
             self.parent = parent
@@ -114,6 +135,43 @@ struct TodoTitleField: UIViewRepresentable {
         func textViewDidChange(_ textView: UITextView) {
             parent.text = textView.text
             placeholder?.isHidden = !textView.text.isEmpty
+            reportCaret(of: textView)
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            reportCaret(of: textView)
+        }
+
+        /// Hands on the text and the caret together, so whoever reads them never pairs a new
+        /// text with an old caret. From inside a view update it is told a turn later.
+        func reportCaret(of textView: UITextView) {
+            guard let onCaret = parent.onCaret else { return }
+            let caret = TodoLineCaret(
+                text: textView.text,
+                offset: TodoTagSuggest.caret(
+                    selection: textView.selectedRange, hasMarkedText: textView.markedTextRange != nil))
+            if updating {
+                DispatchQueue.main.async { onCaret(caret) }
+            } else {
+                onCaret(caret)
+            }
+        }
+
+        /// Makes the edit the way typing does (`replace`), so undo works and a pending
+        /// autocorrection is dropped instead of applied over it. Skipped when the text moved on
+        /// since the edit was planned.
+        func apply(_ edit: TodoLineEdit, to textView: UITextView) {
+            let insertion = edit.insertion
+            guard
+                textView.text == edit.text,
+                let start = textView.position(from: textView.beginningOfDocument, offset: insertion.range.location),
+                let end = textView.position(from: start, offset: insertion.range.length),
+                let range = textView.textRange(from: start, to: end)
+            else { return }
+            textView.replace(range, withText: insertion.replacement)
+            if parent.text != textView.text { parent.text = textView.text }
+            textView.selectedRange = NSRange(location: insertion.caret, length: 0)
+            reportCaret(of: textView)
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -165,6 +223,20 @@ struct TodoTitleField: UIViewRepresentable {
             view.typingAttributes[.foregroundColor] = bright
         }
     }
+}
+
+/// The add line's text with the caret in it, as the text view last reported them.
+struct TodoLineCaret: Equatable {
+    let text: String
+    /// Nil for a selection or while the keyboard holds marked text.
+    let offset: Int?
+}
+
+/// An edit to the line planned against `text`: a tag written out, or a tag marker typed.
+struct TodoLineEdit: Equatable {
+    let id = UUID()
+    let text: String
+    let insertion: SkillComposer.Insertion
 }
 
 extension UIFont {

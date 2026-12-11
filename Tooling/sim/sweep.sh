@@ -614,6 +614,11 @@ if want todos-screens; then
   todos_screen search "todosSearchHits=1" -PaiFixtureRoute todosSearch -PaiFixtureTodosSearch plumber
   todos_screen search-empty "todosSearchRecents=3" -PaiFixtureRoute todosSearch
   todos_screen desk-arrange "todosDeskMode=desk" -PaiFixtureRoute todos -PaiFixtureTodosDesk desk -PaiFixtureTodosArrange
+  # The tag row above the keyboard for a word at the line's end: narrowed with "New tag" last, a
+  # tag typed in full with no "New tag", and a finished new tag marked "new" on its chip.
+  todos_screen add-tag-row "todosAddTagRow=3 todosAddTagRowNew=1" -PaiFixtureRoute todos -PaiFixtureTodosAdd "Buy stamps #ho"
+  todos_screen add-tag-exact "todosAddTagRow=2 todosAddTagRowNew=0" -PaiFixtureRoute todos -PaiFixtureTodosAdd "Buy stamps #home"
+  todos_screen add-tag-new "todosAddTagRow=0 todosAddNewTags=1" -PaiFixtureRoute todos -PaiFixtureTodosAdd "Buy stamps #stamps "
   xcrun simctl ui "$udid" appearance dark
 fi
 

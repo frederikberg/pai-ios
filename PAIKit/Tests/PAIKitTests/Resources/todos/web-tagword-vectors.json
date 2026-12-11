@@ -1,0 +1,918 @@
+{
+ "cases": [
+  {
+   "text": "",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "#",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "#",
+   "caret": 1,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 0
+   }
+  },
+  {
+   "text": "@",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "@",
+   "caret": 1,
+   "out": {
+    "sigil": "@",
+    "prefix": "",
+    "start": 0
+   }
+  },
+  {
+   "text": "a #",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "a #",
+   "caret": 1,
+   "out": null
+  },
+  {
+   "text": "a #",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "a #",
+   "caret": 3,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 2
+   }
+  },
+  {
+   "text": "a #ku",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "a #ku",
+   "caret": 1,
+   "out": null
+  },
+  {
+   "text": "a #ku",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "a #ku",
+   "caret": 3,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 2
+   }
+  },
+  {
+   "text": "a #ku",
+   "caret": 4,
+   "out": {
+    "sigil": "#",
+    "prefix": "k",
+    "start": 2
+   }
+  },
+  {
+   "text": "a #ku",
+   "caret": 5,
+   "out": {
+    "sigil": "#",
+    "prefix": "ku",
+    "start": 2
+   }
+  },
+  {
+   "text": "#ku",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "#ku",
+   "caret": 1,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 0
+   }
+  },
+  {
+   "text": "#ku",
+   "caret": 2,
+   "out": {
+    "sigil": "#",
+    "prefix": "k",
+    "start": 0
+   }
+  },
+  {
+   "text": "#ku",
+   "caret": 3,
+   "out": {
+    "sigil": "#",
+    "prefix": "ku",
+    "start": 0
+   }
+  },
+  {
+   "text": "x #pai/io",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "x #pai/io",
+   "caret": 1,
+   "out": null
+  },
+  {
+   "text": "x #pai/io",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "x #pai/io",
+   "caret": 3,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 2
+   }
+  },
+  {
+   "text": "x #pai/io",
+   "caret": 4,
+   "out": {
+    "sigil": "#",
+    "prefix": "p",
+    "start": 2
+   }
+  },
+  {
+   "text": "x #pai/io",
+   "caret": 5,
+   "out": {
+    "sigil": "#",
+    "prefix": "pa",
+    "start": 2
+   }
+  },
+  {
+   "text": "x #pai/io",
+   "caret": 6,
+   "out": {
+    "sigil": "#",
+    "prefix": "pai",
+    "start": 2
+   }
+  },
+  {
+   "text": "x #pai/io",
+   "caret": 7,
+   "out": {
+    "sigil": "#",
+    "prefix": "pai/",
+    "start": 2
+   }
+  },
+  {
+   "text": "x #pai/io",
+   "caret": 8,
+   "out": {
+    "sigil": "#",
+    "prefix": "pai/i",
+    "start": 2
+   }
+  },
+  {
+   "text": "x #pai/io",
+   "caret": 9,
+   "out": {
+    "sigil": "#",
+    "prefix": "pai/io",
+    "start": 2
+   }
+  },
+  {
+   "text": "a#b",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "a#b",
+   "caret": 1,
+   "out": null
+  },
+  {
+   "text": "a#b",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "a#b",
+   "caret": 3,
+   "out": null
+  },
+  {
+   "text": "##",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "##",
+   "caret": 1,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 0
+   }
+  },
+  {
+   "text": "##",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "# x",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "# x",
+   "caret": 1,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 0
+   }
+  },
+  {
+   "text": "# x",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "# x",
+   "caret": 3,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 1,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 3,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 4,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 5,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 6,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 7,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 8,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 9,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 10,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 11,
+   "out": null
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 12,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 11
+   }
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 13,
+   "out": {
+    "sigil": "#",
+    "prefix": "h",
+    "start": 11
+   }
+  },
+  {
+   "text": "Buy stamps #ho",
+   "caret": 14,
+   "out": {
+    "sigil": "#",
+    "prefix": "ho",
+    "start": 11
+   }
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 1,
+   "out": null
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 3,
+   "out": null
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 4,
+   "out": null
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 5,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 4
+   }
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 6,
+   "out": {
+    "sigil": "#",
+    "prefix": "b",
+    "start": 4
+   }
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 7,
+   "out": {
+    "sigil": "#",
+    "prefix": "ba",
+    "start": 4
+   }
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 8,
+   "out": {
+    "sigil": "#",
+    "prefix": "bar",
+    "start": 4
+   }
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 9,
+   "out": null
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 10,
+   "out": null
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 11,
+   "out": null
+  },
+  {
+   "text": "foo #bar baz",
+   "caret": 12,
+   "out": null
+  },
+  {
+   "text": "#a#b",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "#a#b",
+   "caret": 1,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 0
+   }
+  },
+  {
+   "text": "#a#b",
+   "caret": 2,
+   "out": {
+    "sigil": "#",
+    "prefix": "a",
+    "start": 0
+   }
+  },
+  {
+   "text": "#a#b",
+   "caret": 3,
+   "out": null
+  },
+  {
+   "text": "#a#b",
+   "caret": 4,
+   "out": null
+  },
+  {
+   "text": "mail a@b.c",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "mail a@b.c",
+   "caret": 1,
+   "out": null
+  },
+  {
+   "text": "mail a@b.c",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "mail a@b.c",
+   "caret": 3,
+   "out": null
+  },
+  {
+   "text": "mail a@b.c",
+   "caret": 4,
+   "out": null
+  },
+  {
+   "text": "mail a@b.c",
+   "caret": 5,
+   "out": null
+  },
+  {
+   "text": "mail a@b.c",
+   "caret": 6,
+   "out": null
+  },
+  {
+   "text": "mail a@b.c",
+   "caret": 7,
+   "out": null
+  },
+  {
+   "text": "mail a@b.c",
+   "caret": 8,
+   "out": null
+  },
+  {
+   "text": "mail a@b.c",
+   "caret": 9,
+   "out": null
+  },
+  {
+   "text": "mail a@b.c",
+   "caret": 10,
+   "out": null
+  },
+  {
+   "text": "🎉 #ho",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "🎉 #ho",
+   "caret": 1,
+   "out": null
+  },
+  {
+   "text": "🎉 #ho",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "🎉 #ho",
+   "caret": 3,
+   "out": null
+  },
+  {
+   "text": "🎉 #ho",
+   "caret": 4,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 3
+   }
+  },
+  {
+   "text": "🎉 #ho",
+   "caret": 5,
+   "out": {
+    "sigil": "#",
+    "prefix": "h",
+    "start": 3
+   }
+  },
+  {
+   "text": "🎉 #ho",
+   "caret": 6,
+   "out": {
+    "sigil": "#",
+    "prefix": "ho",
+    "start": 3
+   }
+  },
+  {
+   "text": "Grün #gä",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "Grün #gä",
+   "caret": 1,
+   "out": null
+  },
+  {
+   "text": "Grün #gä",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "Grün #gä",
+   "caret": 3,
+   "out": null
+  },
+  {
+   "text": "Grün #gä",
+   "caret": 4,
+   "out": null
+  },
+  {
+   "text": "Grün #gä",
+   "caret": 5,
+   "out": null
+  },
+  {
+   "text": "Grün #gä",
+   "caret": 6,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 5
+   }
+  },
+  {
+   "text": "Grün #gä",
+   "caret": 7,
+   "out": {
+    "sigil": "#",
+    "prefix": "g",
+    "start": 5
+   }
+  },
+  {
+   "text": "Grün #gä",
+   "caret": 8,
+   "out": {
+    "sigil": "#",
+    "prefix": "gä",
+    "start": 5
+   }
+  },
+  {
+   "text": "tab\t#x",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "tab\t#x",
+   "caret": 1,
+   "out": null
+  },
+  {
+   "text": "tab\t#x",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "tab\t#x",
+   "caret": 3,
+   "out": null
+  },
+  {
+   "text": "tab\t#x",
+   "caret": 4,
+   "out": null
+  },
+  {
+   "text": "tab\t#x",
+   "caret": 5,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 4
+   }
+  },
+  {
+   "text": "tab\t#x",
+   "caret": 6,
+   "out": {
+    "sigil": "#",
+    "prefix": "x",
+    "start": 4
+   }
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 1,
+   "out": null
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 3,
+   "out": null
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 4,
+   "out": null
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 5,
+   "out": null
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 6,
+   "out": {
+    "sigil": "@",
+    "prefix": "",
+    "start": 5
+   }
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 7,
+   "out": {
+    "sigil": "@",
+    "prefix": "h",
+    "start": 5
+   }
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 8,
+   "out": {
+    "sigil": "@",
+    "prefix": "ho",
+    "start": 5
+   }
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 9,
+   "out": {
+    "sigil": "@",
+    "prefix": "hom",
+    "start": 5
+   }
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 10,
+   "out": {
+    "sigil": "@",
+    "prefix": "home",
+    "start": 5
+   }
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 11,
+   "out": null
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 12,
+   "out": null
+  },
+  {
+   "text": "two  @home  #",
+   "caret": 13,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 12
+   }
+  },
+  {
+   "text": "#pai. now",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "#pai. now",
+   "caret": 1,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 0
+   }
+  },
+  {
+   "text": "#pai. now",
+   "caret": 2,
+   "out": {
+    "sigil": "#",
+    "prefix": "p",
+    "start": 0
+   }
+  },
+  {
+   "text": "#pai. now",
+   "caret": 3,
+   "out": {
+    "sigil": "#",
+    "prefix": "pa",
+    "start": 0
+   }
+  },
+  {
+   "text": "#pai. now",
+   "caret": 4,
+   "out": {
+    "sigil": "#",
+    "prefix": "pai",
+    "start": 0
+   }
+  },
+  {
+   "text": "#pai. now",
+   "caret": 5,
+   "out": {
+    "sigil": "#",
+    "prefix": "pai.",
+    "start": 0
+   }
+  },
+  {
+   "text": "#pai. now",
+   "caret": 6,
+   "out": null
+  },
+  {
+   "text": "#pai. now",
+   "caret": 7,
+   "out": null
+  },
+  {
+   "text": "#pai. now",
+   "caret": 8,
+   "out": null
+  },
+  {
+   "text": "#pai. now",
+   "caret": 9,
+   "out": null
+  },
+  {
+   "text": "line\n#next",
+   "caret": 0,
+   "out": null
+  },
+  {
+   "text": "line\n#next",
+   "caret": 1,
+   "out": null
+  },
+  {
+   "text": "line\n#next",
+   "caret": 2,
+   "out": null
+  },
+  {
+   "text": "line\n#next",
+   "caret": 3,
+   "out": null
+  },
+  {
+   "text": "line\n#next",
+   "caret": 4,
+   "out": null
+  },
+  {
+   "text": "line\n#next",
+   "caret": 5,
+   "out": null
+  },
+  {
+   "text": "line\n#next",
+   "caret": 6,
+   "out": {
+    "sigil": "#",
+    "prefix": "",
+    "start": 5
+   }
+  },
+  {
+   "text": "line\n#next",
+   "caret": 7,
+   "out": {
+    "sigil": "#",
+    "prefix": "n",
+    "start": 5
+   }
+  },
+  {
+   "text": "line\n#next",
+   "caret": 8,
+   "out": {
+    "sigil": "#",
+    "prefix": "ne",
+    "start": 5
+   }
+  },
+  {
+   "text": "line\n#next",
+   "caret": 9,
+   "out": {
+    "sigil": "#",
+    "prefix": "nex",
+    "start": 5
+   }
+  },
+  {
+   "text": "line\n#next",
+   "caret": 10,
+   "out": {
+    "sigil": "#",
+    "prefix": "next",
+    "start": 5
+   }
+  }
+ ]
+}

@@ -84,6 +84,8 @@ struct TodoFieldEditing {
 struct TodoFieldChip: View {
     let chip: TodoAddChip
     let tagColor: (String) -> TodoColor
+    /// A tag the person does not have yet: sending the todo makes it.
+    var isNewTag = false
     let onTap: () -> Void
 
     private var label: String { chip.kind == "tag" ? "#" + TodoIdentity.tagLeaf(chip.label) : chip.label }
@@ -125,6 +127,7 @@ struct TodoFieldChip: View {
                     Image(systemName: icon).imageScale(.small)
                 }
                 Text(label).lineLimit(1)
+                if isNewTag { newMark }
                 if isDefault { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
             }
             .font(.footnote.weight(.medium))
@@ -140,7 +143,20 @@ struct TodoFieldChip: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isDefault ? "\(chip.label), from the view; tap to leave it off" : chip.label)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        if isDefault { return "\(chip.label), from the view; tap to leave it off" }
+        return isNewTag ? "\(chip.label), new tag" : chip.label
+    }
+
+    private var newMark: some View {
+        Text("new")
+            .font(.caption2.weight(.bold))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(foreground.opacity(0.18)))
     }
 }
 
@@ -148,13 +164,18 @@ struct TodoFieldChip: View {
 struct TodoFieldChips: View {
     let chips: [TodoAddChip]
     let tagColor: (String) -> TodoColor
+    /// Whether a tag chip names a tag the person does not have yet.
+    var isNewTag: (String) -> Bool = { _ in false }
     let onTap: (TodoAddChip) -> Void
 
     var body: some View {
         if !chips.isEmpty {
             TodoFlowLayout(spacing: 6) {
                 ForEach(chips) { chip in
-                    TodoFieldChip(chip: chip, tagColor: tagColor) { onTap(chip) }
+                    TodoFieldChip(chip: chip, tagColor: tagColor, isNewTag: chip.kind == "tag" && isNewTag(chip.label))
+                    {
+                        onTap(chip)
+                    }
                 }
             }
         }
@@ -227,7 +248,7 @@ struct TodoFieldRail<Trailing: View>: View {
                     Button("Photo", systemImage: "photo", action: onPhoto)
                     Button("File", systemImage: "doc", action: onFile)
                 } label: {
-                    face("paperclip", active: false, set: false)
+                    TodoRailFaceView(systemImage: "paperclip", active: false, set: false)
                 }
                 .accessibilityLabel("Add a photo or file")
             }
@@ -241,7 +262,7 @@ struct TodoFieldRail<Trailing: View>: View {
         Button {
             onPick(picker)
         } label: {
-            face(picker.systemImage, active: open == picker, set: editing.isSet(picker))
+            TodoRailFaceView(systemImage: picker.systemImage, active: open == picker, set: editing.isSet(picker))
         }
         .buttonStyle(.plain)
         .disabled(!editing.canEdit && picker != .more)
@@ -253,8 +274,16 @@ struct TodoFieldRail<Trailing: View>: View {
             }
         }
     }
+}
 
-    private func face(_ systemImage: String, active: Bool, set: Bool) -> some View {
+/// A field icon of the rail: filled while its picker (or the tag row) is open, tinted while its
+/// field holds a value.
+struct TodoRailFaceView: View {
+    let systemImage: String
+    let active: Bool
+    let set: Bool
+
+    var body: some View {
         Image(systemName: systemImage)
             .font(.system(size: 18, weight: .medium))
             .foregroundStyle(active ? Color.white : (set ? PaiPalette.primary500 : PaiPalette.Semantic.textMuted))
