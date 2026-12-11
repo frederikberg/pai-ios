@@ -82,7 +82,9 @@ struct TodoDayRows: View {
                 Text(label).font(.headline).foregroundStyle(PaiPalette.Semantic.textStrong)
                 if let sub { Text(sub).font(.subheadline).foregroundStyle(PaiPalette.Semantic.textMuted) }
                 Spacer()
-                if count > 0 {
+                // The Logbook counts what was closed that day; Upcoming draws no count, since a bare
+                // number beside a coming day says nothing its rows below do not.
+                if layout == "log", count > 0 {
                     Text("\(count)").font(.caption).monospacedDigit().foregroundStyle(PaiPalette.Semantic.textFaint)
                 }
             }
