@@ -734,6 +734,34 @@ final class ComputerCallSessionTests: XCTestCase {
         _ = await startTask.value
     }
 
+    /// What Computer says while no socket is attached never reaches this phone, so a drop in the
+    /// middle of an answer marks the list where words may be missing; a drop while Computer only
+    /// listens loses nothing and says nothing.
+    func testADropWhileComputerSpeaksMarksTheList() async {
+        for (phase, noted) in [("speaking", true), ("listening", false)] {
+            let transport = FakeComputerCallTransport()
+            let session = makeSession(transport: transport)
+            let startTask = Task { await session.start() }
+            await transport.enqueue(
+                .control(
+                    .ready(
+                        resumeToken: "r1", busOwner: .computer, resumed: false, sessionId: nil, silenceAllowed: false)))
+            await transport.enqueue(.control(.said(text: "S1")))
+            await transport.enqueue(
+                .control(
+                    .state(busOwner: .computer, phase: phase, sessionId: nil, checkpoint: nil, silenceAllowed: false))
+            )
+            await waitUntil { session.phase == phase && !session.turns.rows.isEmpty }
+
+            await transport.failReceives(detail: nil)
+            await waitUntil { session.connectionState == .reconnecting }
+
+            XCTAssertEqual(session.turns.rows.last?.text == ComputerTurnLog.dropNote, noted, phase)
+            await session.end()
+            _ = await startTask.value
+        }
+    }
+
     func testTheTurnFramesDecode() async {
         XCTAssertEqual(
             VoiceDownFrame.decode(#"{"type":"turn","id":"t1","state":"rejected","error":"too_long"}"#),

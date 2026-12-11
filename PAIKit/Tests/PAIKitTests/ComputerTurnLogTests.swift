@@ -98,6 +98,46 @@ final class ComputerTurnLogTests: XCTestCase {
             "two fresh buses with nothing between them are one new conversation")
     }
 
+    /// After a drop longer than the server keeps a bus, his unconfirmed turn is sent again and
+    /// heard on the fresh bus, past the note that says so: one row of his, not two.
+    func testHisResentTurnIsMarkedOnceAfterALongDrop() {
+        var log = ComputerTurnLog()
+        log.sent(id: "a", text: "A")
+        log.ready(resumed: false)
+        log.answered(id: "a", state: .taken)
+        log.heard("A")
+        log.said("S")
+        XCTAssertEqual(
+            summary(log), ["you A sent", "note \(ComputerTurnLog.newConversationNote) note", "computer S speaking"])
+    }
+
+    /// A drop while Computer speaks ends that answer where it was cut and says words may be
+    /// missing; what it says after the drop is an answer of its own.
+    func testADropSplitsTheAnswerItCutWithANote() {
+        var log = ComputerTurnLog()
+        log.said("S1")
+        log.dropped()
+        log.dropped()
+        log.ready(resumed: true)
+        log.said("S5")
+        log.listening()
+        log.ready(resumed: false)
+        XCTAssertEqual(
+            summary(log),
+            [
+                "computer S1 done", "note \(ComputerTurnLog.dropNote) note", "computer S5 done",
+                "note \(ComputerTurnLog.newConversationNote) note",
+            ])
+
+        var long = ComputerTurnLog()
+        long.said("S1")
+        long.dropped()
+        long.ready(resumed: false)
+        XCTAssertEqual(
+            summary(long).last, "note \(ComputerTurnLog.newConversationNote) note",
+            "a drop that outlived the bus also says the conversation is new")
+    }
+
     func testTheCallEndingTakesBackEveryUnconfirmedTurnOldestFirst() {
         var log = ComputerTurnLog()
         log.sent(id: "a", text: "A")
