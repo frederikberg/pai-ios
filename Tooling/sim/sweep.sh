@@ -17,7 +17,7 @@ set -o pipefail
 # shellcheck source=lib.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
-SECTIONS="none routes measure note-bench auth-rejected fullscreen-image fullscreen-pdf secret-prompt compact-chip mailverdict person-settings playback playback-voice
+SECTIONS="none routes measure note-bench auth-rejected fullscreen-image fullscreen-pdf secret-prompt compact-chip person-settings playback playback-voice
 new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
@@ -297,8 +297,8 @@ if want quick-actions; then
   # The standard grid (five rows of three), the More list behind its tile, the grid pushed past
   # fifteen tiles by three example shortcuts (top, then scrolled to its end), the Actions Library
   # opened by the fixture flag (top, then scrolled to Hidden), and the add-shortcut sheet over it.
-  grid="selfReport,me,more,computer,home,ultrafast,mailverdict,homeCall,ultrafastCamera,findNote,newNote,ultrafastCall,notes,alarm,weather"
-  more="fastSession,fastCall,canteen,scheduler,decisions,usage,cameraImport,todos,newTodo,searchTodos,todosSwitcher,todosDesk,pauseNotifications"
+  grid="selfReport,me,more,computer,home,ultrafast,homeCall,ultrafastCamera,findNote,newNote,ultrafastCall,notes,alarm,weather,todos"
+  more="fastSession,fastCall,canteen,scheduler,decisions,usage,cameraImport,newTodo,searchTodos,todosSwitcher,todosDesk,pauseNotifications"
   screenshot quick-actions-grid -PaiFixtureRoute quickActions
   fact_assert quick-actions-grid quickActionsGrid "$grid"
   xcrun simctl terminate "$udid" "$bundle" || true
@@ -323,14 +323,6 @@ if want new-session-usage; then
   # The new-session screen shows the plan usage an open session shows, before anything is sent.
   screenshot new-session-usage -PaiFixtureRoute createSession
   fact_assert new-session-usage planUsageBadge shown
-  xcrun simctl terminate "$udid" "$bundle" || true
-fi
-
-if want mailverdict; then
-  # The assistant: the new-session screen with it chosen.
-  screenshot mailverdict-new-session -PaiFixtureRoute createSession -PaiFixtureNewSessionType mailverdict
-  fact_assert mailverdict-new-session newSessionType mailverdict
-  fact_assert mailverdict-new-session environmentRow "MailVerdict assistant"
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
@@ -1061,8 +1053,8 @@ if want sleep-mode; then
   fact_assert sleep-screen-guest sleepTiles "todos,quick-actions,alarm,weather,camera-import"
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot sleep-quick-actions -PaiFixtureSleep on -PaiFixtureRoute quickActions
-  fact_assert sleep-quick-actions quickActionsGrid "selfReport,me,more,computer,home,ultrafast,mailverdict,homeCall,ultrafastCamera,findNote,newNote,ultrafastCall,notes,alarm,weather"
-  fact_assert sleep-quick-actions quickActionsPutAway "computer,home,ultrafast,mailverdict,homeCall,ultrafastCamera,ultrafastCall,fastSession,fastCall,scheduler,decisions,usage"
+  fact_assert sleep-quick-actions quickActionsGrid "selfReport,me,more,computer,home,ultrafast,homeCall,ultrafastCamera,findNote,newNote,ultrafastCall,notes,alarm,weather,todos"
+  fact_assert sleep-quick-actions quickActionsPutAway "computer,home,ultrafast,homeCall,ultrafastCamera,ultrafastCall,fastSession,fastCall,scheduler,decisions,usage"
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot sleep-apps -PaiFixtureSleep on -PaiFixtureRoute apps
   xcrun simctl terminate "$udid" "$bundle" || true

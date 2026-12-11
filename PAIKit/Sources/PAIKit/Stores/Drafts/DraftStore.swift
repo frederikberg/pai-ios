@@ -186,12 +186,9 @@ public final class DraftStore {
     public func selectSessionType(_ id: String?) {
         let before = draft(for: DraftKey.newSession)
         var entry = before
-        // The API sessions name their models by wire id (each kind from its own catalogue) and the
-        // others by alias.
-        let apiTypes: Set<String?> = [
-            CreateSessionStore.ultrafastSessionTypeId, CreateSessionStore.mailverdictSessionTypeId,
-        ]
-        if id != entry.sessionType, apiTypes.contains(id) || apiTypes.contains(entry.sessionType) {
+        // Ultra-fast names its models by wire id and the others by alias.
+        let ultrafast = CreateSessionStore.ultrafastSessionTypeId
+        if (id == ultrafast) != (entry.sessionType == ultrafast) {
             entry.model = nil
             entry.thinking = nil
         }

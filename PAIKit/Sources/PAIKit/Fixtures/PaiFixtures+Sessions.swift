@@ -37,8 +37,7 @@ extension PaiFixtures {
             },
             "session_types": [
               { "id": "default", "name": "Default", "icon": "💬" },
-              { "id": "fast", "name": "Fast", "icon": "⚡", "working_dir": "/home/frederik/Programming" },
-              { "id": "mailverdict", "name": "MailVerdict assistant", "icon": "📬" }
+              { "id": "fast", "name": "Fast", "icon": "⚡", "working_dir": "/home/frederik/Programming" }
             ]
           },
           {
@@ -64,13 +63,11 @@ extension PaiFixtures {
         [
           { "id": "default", "name": "Default", "icon": "💬" },
           { "id": "fast", "name": "Fast (sandboxed)", "icon": "⚡" },
-          { "id": "research", "name": "Research", "icon": "🔎", "working_dir": "/home/frederik/Programming" },
-          { "id": "mailverdict", "name": "MailVerdict assistant", "icon": "📬" }
+          { "id": "research", "name": "Research", "icon": "🔎", "working_dir": "/home/frederik/Programming" }
         ]
         """#
 
-    /// `GET /api/session-models` — the launch aliases and the model catalogues of the two API
-    /// session kinds.
+    /// `GET /api/session-models` — the launch aliases and the ultra-fast model catalogue.
     public static let sessionModels: String = #"""
         {
           "models": [
@@ -85,13 +82,6 @@ extension PaiFixtures {
             "models": [
               { "id": "claude-haiku-5-5", "provider": "anthropic", "effort_levels": ["none", "low"] },
               { "id": "google/gemma-4-31B-it", "provider": "infomaniak", "effort_levels": [] }
-            ]
-          },
-          "mailverdict": {
-            "default_model": "claude-opus-5-5", "default_thinking": "low",
-            "models": [
-              { "id": "claude-opus-5-5", "provider": "anthropic", "effort_levels": ["none", "low", "medium"] },
-              { "id": "claude-sonnet-5-5", "provider": "anthropic", "effort_levels": ["none", "low", "medium"] }
             ]
           }
         }

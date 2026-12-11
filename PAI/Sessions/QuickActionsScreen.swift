@@ -211,7 +211,7 @@ struct QuickActionsScreen: View {
     private func tint(_ action: QuickAction) -> Color {
         switch action {
         case .selfReport, .fastSession, .fastCall: PaiPalette.amber500
-        case .me, .computer, .home, .homeCall, .mailverdict: PaiPalette.primary500
+        case .me, .computer, .home, .homeCall: PaiPalette.primary500
         case .ultrafast, .ultrafastCall, .ultrafastCamera: PaiPalette.green500
         case .pauseNotifications:
             pushPausedUntil == nil ? PaiPalette.Semantic.textSecondary : PaiPalette.amber500
@@ -228,7 +228,6 @@ struct QuickActionsScreen: View {
         case .computer: "quick-computer"
         case .home: "quick-home"
         case .ultrafast: "quick-ultrafast"
-        case .mailverdict: "quick-mailverdict-assistant"
         case .homeCall: "quick-home-call"
         case .ultrafastCamera: "quick-camera"
         case .ultrafastCall: "quick-ultrafast-call"
@@ -271,8 +270,6 @@ struct QuickActionsScreen: View {
             environment.open(entry)
         case .computer:
             ComputerCallEntry.open(environment)
-        case .mailverdict:
-            MailVerdictAssistantEntry.open(environment: environment, drafts: drafts)
         case .findNote:
             NotesFilterFocus.shared.arm()
             environment.router.enter([.notes])

@@ -1,7 +1,7 @@
 import PAIKit
 
 /// The one way a shortcut opens the new-session screen with a type already chosen: the quick-actions
-/// tiles and the MailVerdict assistant entry both go through here.
+/// tiles go through here.
 @MainActor
 enum NewSessionLaunch {
     /// Records the launch choice where `CreateSessionView` already looks for one, arms hands-free

@@ -44,10 +44,6 @@ public final class CreateSessionStore {
     /// through `get_selectable_session_types`'s own built-ins, once the backend registers it.
     public static let ultrafastSessionTypeId = "ultrafast"
 
-    /// The MailVerdict assistant's id: built into the pod like `ultrafast`, and answered by the
-    /// same kind of worker (``isApiSessionSelected``).
-    public static let mailverdictSessionTypeId = "mailverdict"
-
     /// The session types a Hermes model entry may start (the server refuses it elsewhere), so
     /// the picker offers those entries on these types only.
     private static let hermesCapableSessionTypeIds: Set<String> = ["home", "custom"]
@@ -59,7 +55,7 @@ public final class CreateSessionStore {
     /// below Favourites listing these instead. A deny list rather than an allow list, mirroring
     /// the web's own `sessionTypes.ts` exactly: every ConfigMap-defined type (not just `home`)
     /// stays at the top level automatically, so adding a second one there needs no change here.
-    public static let sunkSessionTypeIds: Set<String> = ["websearch", "web", "confined", "mailverdict"]
+    public static let sunkSessionTypeIds: Set<String> = ["websearch", "web", "confined"]
 
     /// Never offered as something to start, top-level or sunk — mirrors the web's
     /// `EXCLUDED_SESSION_TYPE_IDS`. `supervisor` is an internal conversation kind attached from a
@@ -114,8 +110,6 @@ public final class CreateSessionStore {
     public private(set) var fastDefaultThinking = "low"
     /// What an ultra-fast session may pick, from the same response; `nil` before it lands.
     public private(set) var ultrafastCatalog: UltraFastCatalog?
-    /// What the MailVerdict assistant may pick, from the same response.
-    public private(set) var mailverdictCatalog: ApiSessionCatalog?
 
     /// Whether `selectedSessionTypeId` is the fast sandbox — the one type whose launch defaults
     /// to a model and thinking level of its own rather than the plan's.
@@ -125,9 +119,6 @@ public final class CreateSessionStore {
     /// model catalogue of its own, and photos as the only attachments.
     public var isUltrafastSelected: Bool { selectedSessionTypeId == Self.ultrafastSessionTypeId }
 
-    /// Whether `selectedSessionTypeId` is the MailVerdict assistant.
-    public var isMailVerdictSelected: Bool { selectedSessionTypeId == Self.mailverdictSessionTypeId }
-
     /// Whether the chosen model entry is answered by Hermes, which keeps the ordinary composer,
     /// files and model picker but needs no Claude credential.
     public var isHermesModelSelected: Bool {
@@ -136,24 +127,10 @@ public final class CreateSessionStore {
         return (entry?.engine ?? SessionModelInfo.engine(forId: selectedModel)) == SessionModelInfo.hermesEngine
     }
 
-    /// Whether a signed-out Claude stops the selected type and model from starting. The API
-    /// session types and a Hermes model need no Claude credential.
+    /// Whether a signed-out Claude stops the selected type and model from starting. Ultra-fast
+    /// and a Hermes model need no Claude credential.
     public func signInBlocksStart(_ auth: ClaudeAuth) -> Bool {
-        ClaudeAuthPredicates.needsSignIn(auth) && !isApiSessionSelected && !isHermesModelSelected
-    }
-
-    /// Whether the selected type is answered by a pod-resident API worker (ultra-fast or the
-    /// MailVerdict assistant): no directory, no Claude credential, no pregrant, photos as the only
-    /// attachments, and a model catalogue of its own.
-    public var isApiSessionSelected: Bool { isUltrafastSelected || isMailVerdictSelected }
-
-    /// The model catalogue of the selected API session type.
-    public var apiCatalog: ApiSessionCatalog? {
-        isMailVerdictSelected ? mailverdictCatalog : (isUltrafastSelected ? ultrafastCatalog : nil)
-    }
-
-    private static func usesApiModels(_ id: String?) -> Bool {
-        id == ultrafastSessionTypeId || id == mailverdictSessionTypeId
+        ClaudeAuthPredicates.needsSignIn(auth) && !isUltrafastSelected && !isHermesModelSelected
     }
 
     /// What will actually launch if nothing more is chosen — an explicit selection always wins;
@@ -165,26 +142,26 @@ public final class CreateSessionStore {
         selectedThinking ?? (resolvedModel == defaultModel ? defaultThinking : nil)
     }
     private var defaultModel: String? {
-        isApiSessionSelected ? apiCatalog?.defaultModel : (isFastSelected ? fastDefaultModel : nil)
+        isUltrafastSelected ? ultrafastCatalog?.defaultModel : (isFastSelected ? fastDefaultModel : nil)
     }
     private var defaultThinking: String? {
-        isApiSessionSelected ? apiCatalog?.defaultThinking : (isFastSelected ? fastDefaultThinking : nil)
+        isUltrafastSelected ? ultrafastCatalog?.defaultThinking : (isFastSelected ? fastDefaultThinking : nil)
     }
     /// The picker's models: ultra-fast's wire ids, or the launch aliases plus, on a type that can
     /// start them, the Hermes entries.
     public var pickerModels: [SessionModelInfo] {
-        guard isApiSessionSelected else {
+        guard isUltrafastSelected else {
             let hermesCapable = selectedSessionTypeId.map(Self.hermesCapableSessionTypeIds.contains) ?? false
             return sessionModels.filter { hermesCapable || !$0.isHermes }
         }
-        return (apiCatalog?.models ?? []).map { SessionModelInfo(id: $0.id, effortLevels: $0.effortLevels) }
+        return (ultrafastCatalog?.models ?? []).map { SessionModelInfo(id: $0.id, effortLevels: $0.effortLevels) }
     }
     /// A Hermes entry stays listed while no memory is on but cannot be chosen: its history lives in
     /// Hermes, out of reach of the delete.
     public func isModelDisabled(_ model: SessionModelInfo) -> Bool { noMemory && model.isHermes }
 
     public func modelLabel(_ id: String) -> String {
-        if isApiSessionSelected { return UltraFastModelInfo.label(for: id) }
+        if isUltrafastSelected { return UltraFastModelInfo.label(for: id) }
         let served = sessionModels.first { $0.id == id }?.label
         return served ?? Self.modelDisplayLabels[id] ?? id
     }
@@ -253,7 +230,6 @@ public final class CreateSessionStore {
             fastDefaultModel = response.fastDefaultModel
             fastDefaultThinking = response.fastDefaultThinking
             ultrafastCatalog = response.ultrafast
-            mailverdictCatalog = response.mailverdict
         }
         applyPreselectionIfNeeded()
     }
@@ -284,9 +260,9 @@ public final class CreateSessionStore {
     /// Any type but Custom drops a previously browsed directory: the directory is what makes a
     /// session custom, and a create carrying one launches there whatever type it names.
     public func selectSessionType(_ id: String) {
-        // The API sessions name their models by wire id and the others by alias, and each API
-        // kind has its own catalogue, so a choice never crosses between them.
-        if id != selectedSessionTypeId, Self.usesApiModels(id) || isApiSessionSelected {
+        // Ultra-fast names its models by wire id and the others by alias, so a choice never
+        // crosses between them.
+        if (id == Self.ultrafastSessionTypeId) != isUltrafastSelected {
             selectedModel = nil
             selectedThinking = nil
         }
@@ -363,16 +339,16 @@ public final class CreateSessionStore {
         }
         let inlineFileData = Dictionary(
             uniqueKeysWithValues: zip(inlineFiles.map(\.localId), files.map(\.data)))
-        // An API session takes no directory and only its own models — the backend refuses
+        // An ultra-fast session takes no directory and only its own models — the backend refuses
         // anything else, so a previous visit's choice must never reach the request.
         let keepsChoice =
-            !isApiSessionSelected || apiCatalog?.models.contains { $0.id == selectedModel } == true
+            !isUltrafastSelected || ultrafastCatalog?.models.contains { $0.id == selectedModel } == true
         outbox.enqueue(
             OutboxEntry(
                 clientMessageId: clientMessageId,
                 target: .newSession(
                     agent: selectedMachine, sessionType: selectedSessionTypeId,
-                    workingDir: isApiSessionSelected ? nil : workingDir,
+                    workingDir: isUltrafastSelected ? nil : workingDir,
                     model: keepsChoice ? selectedModel : nil,
                     thinking: keepsChoice ? selectedThinking : nil),
                 text: message, draftAttachmentIds: draftAttachmentIds, inlineFiles: inlineFiles,

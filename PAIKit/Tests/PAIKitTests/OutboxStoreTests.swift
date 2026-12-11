@@ -74,7 +74,7 @@ private final class FakeOutboxApi: OutboxSending, @unchecked Sendable {
         draftAttachmentIds: [String], supersededUploadIds: [String], sessionType: String?, workingDir: String?,
         agent: String?, model: String?,
         thinking: String?, clientMode: String?, heldTake: HeldTake?, noMemory: Bool?,
-        mailVerdictToken: String?, draftVersion: Int?, seenMessageId: Int?, fromReport: String?
+        draftVersion: Int?, seenMessageId: Int?, fromReport: String?
     ) async throws -> PostMessageResponse {
         lock.withLock { _seenIds.append(seenMessageId) }
         recordHeldTake(heldTake)

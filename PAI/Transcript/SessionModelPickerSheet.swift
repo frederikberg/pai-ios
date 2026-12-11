@@ -75,7 +75,7 @@ struct SessionModelPickerSheet: View {
     }
 }
 
-/// The header's picker for an ultra-fast or MailVerdict assistant session: model and thinking, both for this session only,
+/// The header's picker for an ultra-fast session: model and thinking, both for this session only,
 /// from its next reply. It stays open after a pick, since the thinking levels depend on the model
 /// just chosen. Mirrors the web's `UltraFastSessionModelPicker`.
 struct UltraFastSessionModelPickerSheet: View {
@@ -86,7 +86,7 @@ struct UltraFastSessionModelPickerSheet: View {
     @State private var pickedModel: String?
     @State private var pickedThinking: String?
 
-    private var catalog: ApiSessionCatalog? { store.apiCatalog(for: session.kind) }
+    private var catalog: UltraFastCatalog? { store.ultrafastCatalog }
     private var model: String? { pickedModel ?? session.ultrafastModel ?? catalog?.defaultModel }
     private var thinking: String? {
         if pickedThinking != nil || pickedModel != nil { return pickedThinking }

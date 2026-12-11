@@ -8,7 +8,6 @@ public enum QuickAction: String, CaseIterable, Sendable {
     case computer
     case home
     case ultrafast
-    case mailverdict
     case homeCall
     case ultrafastCamera
     case ultrafastCall
@@ -65,7 +64,6 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .computer: "Computer"
         case .home, .homeCall: "Home"
         case .ultrafast, .ultrafastCall: "Ultra-fast"
-        case .mailverdict: "Assistant"
         case .ultrafastCamera: "Camera"
         case .fastSession, .fastCall: "Fast"
         case .findNote: "Find note"
@@ -88,7 +86,6 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .computer: "Talk"
         case .home, .ultrafast, .fastSession: "Type"
         case .homeCall, .ultrafastCall, .fastCall: "Call"
-        case .mailverdict: "MailVerdict"
         case .ultrafastCamera: "Ultra-fast"
         case .findNote: "Filter"
         case .newNote: "Write"
@@ -109,7 +106,6 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .computer: "waveform.circle.fill"
         case .home: "house.fill"
         case .ultrafast, .ultrafastCall: "hare.fill"
-        case .mailverdict: "envelope.fill"
         case .homeCall: "phone.fill"
         case .ultrafastCamera: "camera.fill"
         case .fastSession: "bolt.fill"
@@ -131,8 +127,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
     /// group, for example while sessions are not wanted.
     public var isSessionAction: Bool {
         switch self {
-        case .home, .ultrafast, .homeCall, .ultrafastCall, .ultrafastCamera, .fastSession, .fastCall,
-            .mailverdict:
+        case .home, .ultrafast, .homeCall, .ultrafastCall, .ultrafastCamera, .fastSession, .fastCall:
             true
         case .selfReport, .me, .computer, .findNote, .newNote, .notes, .alarm, .weather, .canteen, .scheduler,
             .openItems, .usage, .cameraImport, .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk,
@@ -147,8 +142,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
     /// An exhaustive switch with no default, so an action cannot be added without deciding.
     public var isNightBlocked: Bool {
         switch self {
-        case .computer, .home, .ultrafast, .homeCall, .ultrafastCamera, .ultrafastCall, .fastSession, .fastCall,
-            .mailverdict:
+        case .computer, .home, .ultrafast, .homeCall, .ultrafastCamera, .ultrafastCall, .fastSession, .fastCall:
             true
         case .selfReport, .me, .findNote, .newNote, .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk,
             .pauseNotifications:
@@ -169,8 +163,8 @@ public enum QuickAction: String, CaseIterable, Sendable {
         }
     }
 
-    /// The session type a session action starts, in the backend's naming. `nil` for the
-    /// MailVerdict assistant, which has its own entry, and for everything that starts no session.
+    /// The session type a session action starts, in the backend's naming. `nil` for everything
+    /// that starts no session.
     public var sessionType: String? {
         switch self {
         case .home, .homeCall: "home"
@@ -304,19 +298,19 @@ public struct QuickActionArrangement: Equatable, Sendable, Codable {
         normalize()
     }
 
-    /// What a fresh install shows: the agents and the diary up top, notes and a few apps on the
-    /// fifth row, the rest in More. Nothing hidden, no shortcuts.
+    /// What a fresh install shows: the agents and the diary up top, notes and a few apps below
+    /// them, the rest in More. Nothing hidden, no shortcuts.
     public static let standard = QuickActionArrangement(
         grid: [
             .action(.selfReport), .action(.me), .more,
             .action(.computer), .action(.home), .action(.ultrafast),
-            .action(.mailverdict), .action(.homeCall), .action(.ultrafastCamera),
-            .action(.findNote), .action(.newNote), .action(.ultrafastCall),
-            .action(.notes), .action(.alarm), .action(.weather),
+            .action(.homeCall), .action(.ultrafastCamera), .action(.findNote),
+            .action(.newNote), .action(.ultrafastCall), .action(.notes),
+            .action(.alarm), .action(.weather), .action(.todos),
         ],
         more: [
             .action(.fastSession), .action(.fastCall), .action(.canteen), .action(.scheduler),
-            .action(.openItems), .action(.usage), .action(.cameraImport), .action(.todos), .action(.newTodo),
+            .action(.openItems), .action(.usage), .action(.cameraImport), .action(.newTodo),
             .action(.searchTodos), .action(.todosSwitcher), .action(.todosDesk), .action(.pauseNotifications),
         ]
     )
