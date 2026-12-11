@@ -784,10 +784,19 @@ extension ComputerCallSessionTests {
         _ = await startTask.value
     }
 
-    /// 1000 and 1013 are the server ending the call with nothing kept; 1011 (a missed ping) is a
-    /// drop the call comes back from.
-    func testTheServerEndsTheCallWith1013AndDropsItWith1011() async {
-        for (detail, ends) in [("close 1013: computer unavailable", true), ("close 1011: ping timeout", false)] {
+    /// The server ends the bus on 1000, 1013, 1012 and every 4xxx; 1011 (a missed ping) and 1006
+    /// (a dead socket) are drops the call comes back from.
+    func testTheServerEndsTheCallOnItsOwnCloseCodesAndDropsItOnTheOthers() async {
+        let cases: [(detail: String, ends: Bool)] = [
+            ("close 1000: goodbye", true),
+            ("close 1012: service restart", true),
+            ("close 1013: computer unavailable", true),
+            ("close 4001: sign-in revoked", true),
+            ("close 4403", true),
+            ("close 1011: ping timeout", false),
+            ("close 1006", false),
+        ]
+        for (detail, ends) in cases {
             let transport = FakeComputerCallTransport()
             let session = makeSession(transport: transport)
             let startTask = Task { await session.start() }

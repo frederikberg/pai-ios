@@ -67,9 +67,10 @@ public enum ComputerCallEndReason: Sendable, Equatable {
     case user
     case authExpired
     case connectionLost(reason: String?)
-    /// The backend ended the call itself (close code 1000 or 1013): Computer's goodbye, the idle
-    /// end, the call's ceiling, or Computer or its ear unavailable. The server keeps nothing of
-    /// such a call to come back to.
+    /// The backend ended the call itself (see `ComputerCallSession.endsCall(closeDetail:)`):
+    /// Computer's goodbye, the idle end, the call's ceiling, Computer or its ear unavailable, a
+    /// server going down, a refusal or a revoked sign-in. The server keeps nothing of such a call
+    /// to come back to.
     case serverClosed
 }
 
@@ -411,11 +412,11 @@ public final class ComputerCallSession {
             self.transport = nil
             await transport.close(code: 1001, reason: "reconnect")
         }
-        // Close codes 1000 and 1013 are the backend ending the call itself, with nothing kept to
-        // come back to — never something to reconnect past. `URLSessionVoiceSocketTransport`'s own
+        // A close the backend makes on purpose ends the call, with nothing kept to come back to —
+        // never something to reconnect past. `URLSessionVoiceSocketTransport`'s own
         // `closeDescription` is the only place the code survives once `receive()` has thrown; an
         // ordinary network drop carries none, and a missed ping (1011) is a drop like any other.
-        if let detail, Self.serverEndedCodes.contains(where: { detail.hasPrefix("close \($0)") }) {
+        if let detail, Self.endsCall(closeDetail: detail) {
             dependencies.log("call ended by the server detail=\(detail)")
             // Ending a call from this side never reaches here — `stopInternal` sets `isStopping`
             // first and this method returns on it — so a clean close arriving here is always one
@@ -460,7 +461,16 @@ public final class ComputerCallSession {
 
     /// Forces a reconnect right now — the watchdog's own remedy for a socket that stopped
     /// carrying anything without ever throwing.
-    private static let serverEndedCodes = [1000, 1013]
+    /// Whether a close description (`close <code>[: reason]`) is one the server makes to end the
+    /// bus: 1000, 1013, 1012 (a server going down) and every 4xxx (refusals, a revoked sign-in).
+    /// Every other close, 1011 (a missed ping) and 1006 (a dead socket) included, is a drop.
+    static func endsCall(closeDetail detail: String) -> Bool {
+        let prefix = "close "
+        guard detail.hasPrefix(prefix) else { return false }
+        let digits = detail.dropFirst(prefix.count).prefix { $0.isNumber }
+        guard let code = Int(digits) else { return false }
+        return [1000, 1012, 1013].contains(code) || (4000...4999).contains(code)
+    }
 
     private func startWatchdog() {
         watchdogTask?.cancel()
