@@ -152,13 +152,14 @@ public enum QuickAction: String, CaseIterable, Sendable {
         }
     }
 
-    /// Whether this person may use the action. Guests have no diary, no Me app and none of the
-    /// owner-only apps.
+    /// Whether this person may use the action. Guests have no diary, no Me app, no calls and none
+    /// of the owner-only apps.
     public func isAvailable(to capabilities: Capabilities) -> Bool {
         switch self {
         case .selfReport, .me: capabilities.canOpenMe
         case .findNote, .newNote: capabilities.canOpenNotes
         case .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk: capabilities.canOpenTodos
+        case .computer, .homeCall, .ultrafastCall, .fastCall: capabilities.canCall
         default: appEntry.map { $0.isAvailable(capabilities) } ?? true
         }
     }

@@ -92,7 +92,10 @@ final class ComputerTurnLogTests: XCTestCase {
         log.heard("X")
         log.ready(resumed: true)
         log.ready(resumed: false)
-        XCTAssertEqual(summary(log), ["you X sent", "note \(ComputerTurnLog.newConversationNote) note"])
+        log.ready(resumed: false)
+        XCTAssertEqual(
+            summary(log), ["you X sent", "note \(ComputerTurnLog.newConversationNote) note"],
+            "two fresh buses with nothing between them are one new conversation")
     }
 
     func testTheCallEndingTakesBackEveryUnconfirmedTurnOldestFirst() {
@@ -113,9 +116,6 @@ final class ComputerTurnLogTests: XCTestCase {
         XCTAssertTrue(ComputerTurnRules.textTurns(mode: .turn, busOwner: .computer))
         XCTAssertFalse(ComputerTurnRules.textTurns(mode: .turn, busOwner: .call))
         XCTAssertFalse(ComputerTurnRules.textTurns(mode: .auto, busOwner: .computer))
-        XCTAssertEqual(ComputerTurnRules.mode(preset: "explicit"), .turn)
-        XCTAssertEqual(ComputerTurnRules.mode(preset: "patient"), .auto)
-        XCTAssertEqual(ComputerTurnRules.mode(preset: nil), .auto)
     }
 
     func testSendTakesTheBareWordsAndRefusesWhatTheServerWould() {
@@ -167,6 +167,33 @@ final class ComputerTurnLogTests: XCTestCase {
         XCTAssertFalse(clock.observe(text: "stt-rec: hi", at: t0.addingTimeInterval(999)))
     }
 
+    /// The recorder reports a take idle before its own stop returns. A take this phone is
+    /// stopping (Type, the switch to Auto) must not read as one that died, which would close his
+    /// turn and keep the microphone shut; a take that really stopped by itself still does.
+    func testATakeBeingStoppedIsNotOneThatEndedOnItsOwn() {
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        var watch = ComputerTurnTakeWatch()
+        watch.opened(text: "", at: t0)
+        watch.stopping()
+        XCTAssertEqual(
+            watch.observe(recording: false, sendQueued: false, text: "", at: t0.addingTimeInterval(1)), .keep)
+        watch.stopped()
+        XCTAssertEqual(
+            watch.observe(recording: false, sendQueued: false, text: "", at: t0.addingTimeInterval(2)), .keep)
+
+        watch.opened(text: "", at: t0)
+        XCTAssertEqual(
+            watch.observe(recording: false, sendQueued: false, text: "", at: t0.addingTimeInterval(1)), .endedOnItsOwn)
+        XCTAssertEqual(
+            watch.observe(recording: false, sendQueued: false, text: "", at: t0.addingTimeInterval(2)), .keep,
+            "a take that ended is reported once")
+
+        watch.opened(text: "stt-rec: hi", at: t0)
+        XCTAssertEqual(
+            watch.observe(recording: true, sendQueued: false, text: "stt-rec: hi", at: t0.addingTimeInterval(181)),
+            .pause)
+    }
+
     func testTheMicrophoneWaitsForComputerToStayQuiet() {
         let t0 = Date(timeIntervalSince1970: 1_000)
         var debounce = ComputerListenDebounce()
@@ -181,7 +208,7 @@ final class ComputerTurnLogTests: XCTestCase {
 
     private func screen(
         connection: ComputerCallConnectionState = .active, phase: String = "listening", audible: Bool = false,
-        take: ComputerTurnScreen.Take = .none, queued: Bool = false, paused: Bool = false,
+        take: ComputerTurnScreen.Take = .none, queued: Bool = false, paused: ComputerTurnPause? = nil,
         input: ComputerTurnInput = .voice, field: String = ""
     ) -> ComputerTurnScreen {
         .make(
@@ -201,7 +228,10 @@ final class ComputerTurnLogTests: XCTestCase {
         XCTAssertEqual(typingEmpty.left, .speak)
         XCTAssertFalse(typingEmpty.primaryEnabled)
         XCTAssertTrue(screen(input: .type, field: "hello").primaryEnabled)
-        XCTAssertEqual(screen(paused: true, field: "x").left, .speak)
+        XCTAssertEqual(screen(paused: .stopped, field: "x").left, .speak)
+        XCTAssertNotEqual(
+            screen(paused: .stopped).status, screen(paused: .afterSilence).status,
+            "only the three-minute rule says three minutes")
 
         let finishing = screen(take: .finishing, queued: true, field: "stt-rec: hi")
         XCTAssertEqual(finishing.primary, .sendingWhenWordsArrive)

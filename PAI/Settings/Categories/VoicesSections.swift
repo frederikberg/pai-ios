@@ -53,9 +53,13 @@ struct VoicesSections: View {
             ScopedSection(
                 title: "Computer", scope: .synced,
                 footer:
-                    "The turn taking applies from Computer's next turn. A tunable name the server does not know is refused when you save."
+                    "Computer mode applies from the next call; the switch on the call screen changes the call you are in. The Auto mode pause applies from Computer's next turn. A tunable name the server does not know is refused when you save."
             ) {
-                RegistryRows(store: registry, keys: ["computer_voice_id", "computer_speed", "computer_turn_preset"])
+                RegistryRows(
+                    store: registry,
+                    keys: [
+                        "computer_voice_id", "computer_speed", ComputerTurnRules.modeKey, "computer_turn_preset",
+                    ])
                 DisclosureGroup("Advanced") {
                     RegistryRows(store: registry, keys: ["computer_turn_tunables"])
                 }

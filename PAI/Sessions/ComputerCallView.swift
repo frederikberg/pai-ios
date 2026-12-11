@@ -465,6 +465,9 @@ private struct ComputerTurnComposer: View {
     let onEnd: () -> Void
 
     @FocusState private var focused: Bool
+    /// Type was tapped while the live take still owned the field; the keyboard comes up once the
+    /// field turns editable.
+    @State private var focusWhenEditable = false
 
     private var screen: ComputerTurnScreen { controller.turnScreen }
 
@@ -483,6 +486,11 @@ private struct ComputerTurnComposer: View {
             controls
         }
         .padding(.horizontal, 16)
+        .onChange(of: screen.fieldEditable) { (_: Bool, editable: Bool) in
+            guard editable, focusWhenEditable else { return }
+            focusWhenEditable = false
+            focused = true
+        }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -562,9 +570,14 @@ private struct ComputerTurnComposer: View {
         let isType = screen.left == .type
         return Button {
             if isType {
-                focused = true
+                if screen.fieldEditable {
+                    focused = true
+                } else {
+                    focusWhenEditable = true
+                }
                 Task { await controller.switchToTyping() }
             } else {
+                focusWhenEditable = false
                 focused = false
                 controller.switchToSpeaking()
             }
@@ -581,7 +594,7 @@ private struct ComputerTurnComposer: View {
     private var primaryTitle: String {
         switch screen.primary {
         case .send: "Send"
-        case .sendingWhenWordsArrive: "Sending when the words arrive…"
+        case .sendingWhenWordsArrive: "Cancel send"
         case .stop: "Stop"
         }
     }
@@ -589,7 +602,7 @@ private struct ComputerTurnComposer: View {
     private var primaryImage: String {
         switch screen.primary {
         case .send: "arrow.up"
-        case .sendingWhenWordsArrive: "hourglass"
+        case .sendingWhenWordsArrive: "xmark"
         case .stop: "stop.fill"
         }
     }
@@ -606,7 +619,7 @@ private struct ComputerTurnComposer: View {
         }
         .buttonStyle(.borderedProminent)
         .disabled(!screen.primaryEnabled)
-        .accessibilityHint(screen.primary == .sendingWhenWordsArrive ? "Tap to cancel the send" : "")
+        .accessibilityHint(screen.primary == .sendingWhenWordsArrive ? "Your words stay in the field" : "")
         .accessibilityIdentifier("computer-turn-primary")
     }
 

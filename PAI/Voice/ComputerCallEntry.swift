@@ -19,7 +19,8 @@ enum ComputerCallEntry {
     /// hanging the first up to honour the new destination would take a live conversation away
     /// without being asked.
     static func open(_ environment: AppEnvironment, connectSession: String? = nil) {
-        guard let connection = environment.connection else { return }
+        // Every door is hidden from a guest; this one place holds the line for any that is not.
+        guard let connection = environment.connection, connection.me.capabilities.canCall else { return }
         // While the sessions are put away the router refuses the screen; the call must not start
         // behind it. The path is emptied, which is the sleep screen.
         guard !environment.router.isAsleep else {

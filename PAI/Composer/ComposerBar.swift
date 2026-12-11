@@ -337,7 +337,7 @@ struct ComposerBar: View {
                     hasSession: !isFeedback,
                     canGrantSecretAccess: currentSecretGrantable ?? false,
                     canRestorePreviousText: canRestorePreviousText(draftStore: draftStore),
-                    offersComputer: !isFeedback,
+                    offersComputer: !isFeedback && (environment.connection?.me.capabilities.canCall ?? false),
                     isOnTheCall: callIsInThisSession,
                     isCallLive: environment.connection?.computerCall.isLive ?? false,
                     onComputer: { ComputerCallEntry.open(environment) },
