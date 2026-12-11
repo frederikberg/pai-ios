@@ -17,6 +17,17 @@ enum TodoPicker: String, Identifiable, CaseIterable {
         }
     }
 
+    /// The word under the picker's icon on the rail.
+    var railWord: String {
+        switch self {
+        case .when: "When"
+        case .horizon: "Horizon"
+        case .tags: "Tags"
+        case .deadline: "Deadline"
+        case .more: "More"
+        }
+    }
+
     var systemImage: String {
         switch self {
         case .when: "calendar"
@@ -224,8 +235,9 @@ struct TodoFlowLayout: Layout {
 }
 
 /// The row of field icons under a block, each in its fixed place: when, horizon, tags, deadline,
-/// files, and the rest. The open picker's icon is filled; a field that holds a value is tinted.
-/// `trailing` is what the screen adds on the right (describe, keyboard down, send).
+/// files, and the rest, each with its word under it. The open picker's icon is filled; a field
+/// that holds a value is tinted. `trailing` is what the screen adds on the right (describe,
+/// keyboard down, send), level with the icons.
 struct TodoFieldRail<Trailing: View>: View {
     let editing: TodoFieldEditing
     let open: TodoPicker?
@@ -239,7 +251,7 @@ struct TodoFieldRail<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(alignment: .top, spacing: 2) {
             ForEach([TodoPicker.when, .horizon, .tags, .deadline], id: \.self) { picker in
                 icon(picker)
             }
@@ -248,7 +260,7 @@ struct TodoFieldRail<Trailing: View>: View {
                     Button("Photo", systemImage: "photo", action: onPhoto)
                     Button("File", systemImage: "doc", action: onFile)
                 } label: {
-                    TodoRailFaceView(systemImage: "paperclip", active: false, set: false)
+                    TodoRailFaceView(systemImage: "paperclip", word: "Files", active: false, set: false)
                 }
                 .accessibilityLabel("Add a photo or file")
             }
@@ -256,13 +268,16 @@ struct TodoFieldRail<Trailing: View>: View {
             Spacer(minLength: 4)
             trailing()
         }
+        .frame(height: TodoRailFace.height, alignment: .top)
     }
 
     private func icon(_ picker: TodoPicker) -> some View {
         Button {
             onPick(picker)
         } label: {
-            TodoRailFaceView(systemImage: picker.systemImage, active: open == picker, set: editing.isSet(picker))
+            TodoRailFaceView(
+                systemImage: picker.systemImage, word: picker.railWord, active: open == picker,
+                set: editing.isSet(picker))
         }
         .buttonStyle(.plain)
         .disabled(!editing.canEdit && picker != .more)
@@ -276,23 +291,38 @@ struct TodoFieldRail<Trailing: View>: View {
     }
 }
 
-/// A field icon of the rail: filled while its picker (or the tag row) is open, tinted while its
-/// field holds a value.
+/// A field icon of the rail with its word under it: the icon is filled while its picker (or the
+/// tag row) is open, tinted while its field holds a value.
 struct TodoRailFaceView: View {
     let systemImage: String
+    let word: String
     let active: Bool
     let set: Bool
 
+    private var ink: Color { active ? Color.white : (set ? PaiPalette.primary500 : PaiPalette.Semantic.textMuted) }
+
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 18, weight: .medium))
-            .foregroundStyle(active ? Color.white : (set ? PaiPalette.primary500 : PaiPalette.Semantic.textMuted))
-            .frame(minWidth: TodoRailFace.minWidth, maxWidth: TodoRailFace.width, minHeight: 40, maxHeight: 40)
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(active ? PaiPalette.primary500 : (set ? PaiPalette.primary500.opacity(0.14) : Color.clear))
-            )
-            .contentShape(Rectangle())
+        VStack(spacing: TodoRailFace.wordGap) {
+            Image(systemName: systemImage)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(ink)
+                .frame(
+                    minWidth: TodoRailFace.minWidth, maxWidth: TodoRailFace.width, minHeight: TodoRailFace.iconHeight,
+                    maxHeight: TodoRailFace.iconHeight
+                )
+                .background(
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(
+                            active ? PaiPalette.primary500 : (set ? PaiPalette.primary500.opacity(0.14) : Color.clear))
+                )
+            Text(word)
+                .font(.system(size: TodoRailFace.wordSize, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(active || set ? PaiPalette.primary500 : PaiPalette.Semantic.textMuted)
+                .frame(height: TodoRailFace.wordHeight)
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -311,6 +341,15 @@ extension TodoFieldRail where Trailing == EmptyView {
 enum TodoRailFace {
     static let width: CGFloat = 40
     static let minWidth: CGFloat = 30
+    /// The icon's tap target, which the round controls on the right share.
+    static let iconHeight: CGFloat = 40
+    /// The word under an icon is a fixed size, so the rail's height never depends on Dynamic Type.
+    static let wordSize: CGFloat = 10
+    static let wordHeight: CGFloat = 12
+    static let wordGap: CGFloat = 2
+    /// The height of the rail, and of the tag row that takes its place: one value, so swapping them
+    /// moves nothing.
+    static let height: CGFloat = iconHeight + wordGap + wordHeight
 }
 
 /// A round control of the rail's right side.
@@ -326,7 +365,10 @@ struct TodoRailButton: View {
             Image(systemName: systemImage)
                 .font(.system(size: prominent ? 17 : 18, weight: prominent ? .bold : .medium))
                 .foregroundStyle(prominent ? Color.white : PaiPalette.Semantic.textMuted)
-                .frame(minWidth: TodoRailFace.minWidth, maxWidth: TodoRailFace.width, minHeight: 40, maxHeight: 40)
+                .frame(
+                    minWidth: TodoRailFace.minWidth, maxWidth: TodoRailFace.width, minHeight: TodoRailFace.iconHeight,
+                    maxHeight: TodoRailFace.iconHeight
+                )
                 .background(
                     Circle().fill(
                         prominent

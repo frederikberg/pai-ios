@@ -2,9 +2,9 @@ import PAIKit
 import SwiftUI
 
 /// The row above the keyboard while a tag is typed on the add line: it takes the field icons'
-/// place at their height, so nothing above or below it moves. The filled # on the left gives the
-/// icons back; the tags scroll sideways and a tap writes one into the line. `trailing` is what the
-/// screen keeps on the right (keyboard down, send).
+/// place at their height (`TodoRailFace.height`), so nothing above or below it moves. The filled
+/// # on the left gives the icons back; the tags scroll sideways and a tap writes one into the
+/// line. `trailing` is what the screen keeps on the right (keyboard down, send).
 struct TodoTagRail<Trailing: View>: View {
     let word: TodoTagSuggest.Word
     let items: [TodoTagSuggest.Item]
@@ -17,17 +17,17 @@ struct TodoTagRail<Trailing: View>: View {
     private static var start: String { "start" }
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(alignment: .top, spacing: 2) {
             close
             chips
             trailing()
         }
-        .frame(height: 40)
+        .frame(height: TodoRailFace.height, alignment: .top)
     }
 
     private var close: some View {
         Button(action: onClose) {
-            TodoRailFaceView(systemImage: "number", active: true, set: false)
+            TodoRailFaceView(systemImage: "number", word: TodoPicker.tags.railWord, active: true, set: false)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Back to the field icons")
@@ -49,6 +49,7 @@ struct TodoTagRail<Trailing: View>: View {
                 .id(Self.start)
             }
             .mask(fade)
+            .frame(height: TodoRailFace.iconHeight)
             .onChange(of: word.prefix) { (_: String, _: String) in
                 proxy.scrollTo(Self.start, anchor: .leading)
             }
@@ -139,7 +140,7 @@ struct TodoTagSuggestChip: View {
         .frame(height: 34)
         .background(Capsule().fill(fill))
         .overlay(Capsule().strokeBorder(ring, lineWidth: item.kind == .exact ? 1.5 : 1))
-        .frame(height: 40)
+        .frame(height: TodoRailFace.iconHeight)
         .contentShape(Rectangle())
     }
 }
