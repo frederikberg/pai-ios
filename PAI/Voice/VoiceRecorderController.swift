@@ -1236,7 +1236,11 @@ final class VoiceRecorderController {
     /// chunk still queued when the uplink turned to finishing used to be dropped, and with it the
     /// last syllable. Only then does the uplink close the gate with the seal and wait for the
     /// take's receipt.
-    func stop() async {
+    ///
+    /// `keepingAudioSessionActive` leaves the audio session active for the engine that takes the
+    /// microphone next (Computer's turn mode with "Turn mode audio" on Hold); every other caller
+    /// releases it, so whatever the take paused plays again.
+    func stop(keepingAudioSessionActive: Bool = false) async {
         guard isCapturing || voiceSession.state != .idle, !isStopRequested else { return }
         isStopRequested = true
         stopWaitingRequestedDuringTail = false
@@ -1258,7 +1262,9 @@ final class VoiceRecorderController {
         let ended = voiceSession.lastTakeDone?.ended ?? voiceSession.lastTakeState?.wireValue ?? "none"
         let waitMs = Int(Date().timeIntervalSince(finishStarted) * 1000)
         AppVoiceDiagnosticsLog.shared.log(.info, .gate, "take finished ended=\(ended) wait_ms=\(waitMs)")
-        try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+        if !keepingAudioSessionActive {
+            try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+        }
 
         await persistRecording()
         AppVoiceDiagnosticsLog.shared.log(.info, .mode, "take stopped")

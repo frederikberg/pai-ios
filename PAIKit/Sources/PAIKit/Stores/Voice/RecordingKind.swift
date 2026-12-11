@@ -2,7 +2,7 @@ import Foundation
 
 /// Where a take dictates into, read from its draft key. The web's `recordingKindOf` twin.
 public enum RecordingKind: Hashable, Sendable {
-    case session, todos, feedback, diary, standalone
+    case session, todos, feedback, diary, computer, standalone
 
     /// Every Todos composer's draft key begins with this.
     public static let todosDraftPrefix = DraftKey.local("todos-")
@@ -13,6 +13,7 @@ public enum RecordingKind: Hashable, Sendable {
         if draftKey.hasPrefix(todosDraftPrefix) { return .todos }
         if draftKey.hasPrefix(feedbackDraftPrefix) { return .feedback }
         if draftKey == SelfReportStore.dictationKey { return .diary }
+        if draftKey == ComputerTurnRules.draftKey { return .computer }
         return .session
     }
 
@@ -21,7 +22,7 @@ public enum RecordingKind: Hashable, Sendable {
     public var recordsOnScreen: Bool {
         switch self {
         case .todos, .feedback, .diary: true
-        case .session, .standalone: false
+        case .session, .computer, .standalone: false
         }
     }
 
@@ -32,6 +33,7 @@ public enum RecordingKind: Hashable, Sendable {
         case .feedback: "your feedback"
         case .diary: "your diary entry"
         case .session: "the session"
+        case .computer: "Computer"
         case .standalone: "a recording"
         }
     }

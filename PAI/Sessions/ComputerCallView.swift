@@ -41,8 +41,8 @@ struct ComputerCallView: View {
     @ViewBuilder
     private func content(controller: ComputerCallController) -> some View {
         let presentation = presentation(controller: controller)
-        VStack(spacing: 20) {
-            header(presentation: presentation)
+        VStack(spacing: 14) {
+            header(presentation: presentation, controller: controller)
 
             if let failure = controller.setupFailure {
                 Text(failure)
@@ -54,7 +54,12 @@ struct ComputerCallView: View {
 
             switch presentation.face {
             case .computer:
-                Spacer()
+                ComputerTurnListView(rows: controller.session.turns.rows)
+                if controller.isTurnMode {
+                    ComputerTurnComposer(controller: controller, onEnd: { endCall(controller) })
+                } else {
+                    endButton(controller: controller)
+                }
             case .call(let sessionId, _):
                 DictatedDraftView(text: drafts.draft(for: sessionId).text)
                     // The words a call dictates arrive only through the draft — the backend
@@ -71,36 +76,66 @@ struct ComputerCallView: View {
                         }
                     }
                 callControls(presentation: presentation, controller: controller)
+                endButton(controller: controller)
             }
-
-            endButton(controller: controller)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.top, 24)
-        .padding(.bottom, 32)
+        .padding(.top, 16)
+        .padding(.bottom, 24)
     }
 
     // MARK: - Header
 
     @ViewBuilder
-    private func header(presentation: ComputerCallPresentation) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: icon(for: presentation.face))
-                .font(.system(size: 52, weight: .semibold))
-                .foregroundStyle(PaiPalette.primary500)
-                .accessibilityHidden(true)
-            Text(title(for: presentation.face))
-                .font(PaiTypography.screenTitle.font)
-                .foregroundStyle(PaiPalette.Semantic.textPrimary)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .padding(.horizontal, 24)
-            Text(presentation.status)
+    private func header(presentation: ComputerCallPresentation, controller: ComputerCallController) -> some View {
+        let isSessionFace = presentation.face != .computer
+        VStack(spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: icon(for: presentation.face))
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(PaiPalette.primary500)
+                    .accessibilityHidden(true)
+                Text(title(for: presentation.face))
+                    .font(PaiTypography.screenTitle.font)
+                    .foregroundStyle(PaiPalette.Semantic.textPrimary)
+                    .lineLimit(2)
+                Spacer(minLength: 8)
+                ComputerModeSwitch(controller: controller, isSessionFace: isSessionFace)
+            }
+            .padding(.horizontal, 20)
+            if isSessionFace {
+                Text(ComputerTurnRules.sessionFaceCaption)
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.textFaint)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 20)
+            }
+            Text(statusLine(presentation: presentation, controller: controller))
                 .font(PaiTypography.body.font)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
                 .accessibilityIdentifier("computer-call-status")
+            if let notice = controller.turnNotice {
+                Text(notice)
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                    .accessibilityIdentifier("computer-turn-notice")
+            }
+        }
+    }
+
+    private func statusLine(presentation: ComputerCallPresentation, controller: ComputerCallController) -> String {
+        guard presentation.face == .computer, controller.isTurnMode else { return presentation.status }
+        return controller.turnScreen.status
+    }
+
+    private func endCall(_ controller: ComputerCallController) {
+        Task {
+            await controller.end()
+            environment.router.pop()
         }
     }
 
@@ -184,10 +219,7 @@ struct ComputerCallView: View {
     private func endButton(controller: ComputerCallController) -> some View {
         if controller.isLive {
             Button {
-                Task {
-                    await controller.end()
-                    environment.router.pop()
-                }
+                endCall(controller)
             } label: {
                 Image(systemName: "phone.down.fill")
                     .font(.system(size: 26, weight: .semibold))
@@ -269,5 +301,331 @@ private struct DictatedDraftView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("computer-call-draft")
+    }
+}
+
+// MARK: - Turn mode
+
+/// `Auto | Turn`: how Computer takes his turns. Writes the person's setting, and a running call
+/// follows at once once the server took it. Disabled on a session's face, whose call stays
+/// hands-free.
+private struct ComputerModeSwitch: View {
+    let controller: ComputerCallController
+    let isSessionFace: Bool
+
+    private var selection: Binding<ComputerCallMode> {
+        Binding(
+            get: { controller.mode },
+            set: { target in Task { await controller.setMode(target) } })
+    }
+
+    var body: some View {
+        Picker("Turn taking", selection: selection) {
+            Text("Auto").tag(ComputerCallMode.auto)
+            Text("Turn").tag(ComputerCallMode.turn)
+        }
+        .pickerStyle(.segmented)
+        .fixedSize()
+        .disabled(isSessionFace || controller.isSwitchingMode)
+        .accessibilityIdentifier("computer-mode-switch")
+    }
+}
+
+/// His and Computer's turns, newest at the bottom. Follows the newest row until the reader
+/// scrolls away by hand, and again once his own scroll brings it back to the end; a scroll this
+/// view makes never re-arms it.
+private struct ComputerTurnListView: View {
+    let rows: [ComputerTurnRow]
+
+    @State private var following = true
+    @State private var readerScrolling = false
+    @State private var expanded: Set<String> = []
+
+    private static let tailId = "computer-turn-tail"
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if rows.isEmpty {
+                        Text("Your turns and Computer's answers show here.")
+                            .font(PaiTypography.caption.font)
+                            .foregroundStyle(PaiPalette.Semantic.textFaint)
+                            .frame(maxWidth: .infinity)
+                    }
+                    ForEach(rows) { row in
+                        ComputerTurnRowView(
+                            row: row, isExpanded: expanded.contains(row.id), onToggle: { toggle(row.id) }
+                        )
+                        .id(row.id)
+                    }
+                    Color.clear.frame(height: 1).id(Self.tailId)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+            .onScrollPhaseChange { _, phase in
+                readerScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
+            }
+            .onScrollGeometryChange(
+                for: Bool.self, of: { (geometry: ScrollGeometry) -> Bool in Self.isAtEnd(geometry) }
+            ) {
+                (_: Bool, atEnd: Bool) in
+                if readerScrolling { following = atEnd }
+            }
+            .onChange(of: rows) { _, _ in
+                guard following else { return }
+                proxy.scrollTo(Self.tailId, anchor: .bottom)
+            }
+            .onAppear { proxy.scrollTo(Self.tailId, anchor: .bottom) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("computer-turn-list")
+    }
+
+    private static func isAtEnd(_ geometry: ScrollGeometry) -> Bool {
+        geometry.visibleRect.maxY >= geometry.contentSize.height - 24
+    }
+
+    private func toggle(_ id: String) {
+        if expanded.contains(id) {
+            expanded.remove(id)
+        } else {
+            expanded.insert(id)
+        }
+    }
+}
+
+/// One row: his turn cut to three lines until tapped, Computer's answer in full, a note centred.
+private struct ComputerTurnRowView: View {
+    let row: ComputerTurnRow
+    let isExpanded: Bool
+    let onToggle: () -> Void
+
+    var body: some View {
+        switch row.who {
+        case .note:
+            Text(row.text)
+                .font(PaiTypography.caption.font)
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+                .frame(maxWidth: .infinity)
+        case .you:
+            yours
+        case .computer:
+            computers
+        }
+    }
+
+    private var yours: some View {
+        VStack(alignment: .trailing, spacing: 3) {
+            Text(row.text)
+                .font(PaiTypography.body.font)
+                .foregroundStyle(PaiPalette.Semantic.textPrimary)
+                .lineLimit(isExpanded ? nil : 3)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(PaiPalette.Semantic.raisedSurface, in: RoundedRectangle(cornerRadius: 14))
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onToggle)
+            if row.state == .sending {
+                Text("Sending…")
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.textFaint)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, 40)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(row.state == .sending ? "You, sending: \(row.text)" : "You: \(row.text)")
+    }
+
+    private var computers: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(row.text)
+                .font(PaiTypography.body.font)
+                .foregroundStyle(PaiPalette.Semantic.textPrimary)
+                .textSelection(.enabled)
+            if row.state == .stopped {
+                Text("Stopped")
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.textFaint)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 24)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Computer: \(row.text)")
+    }
+}
+
+/// The field his turn is dictated or typed into, and the controls under it. Positions never move:
+/// a control with nothing to do is disabled.
+private struct ComputerTurnComposer: View {
+    let controller: ComputerCallController
+    let onEnd: () -> Void
+
+    @FocusState private var focused: Bool
+
+    private var screen: ComputerTurnScreen { controller.turnScreen }
+
+    private var fieldBinding: Binding<String> {
+        Binding(get: { controller.fieldText }, set: { text in controller.editField(text) })
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            fieldRow
+            if let warning = screen.fieldWarning {
+                Text(warning)
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.errorText)
+            }
+            controls
+        }
+        .padding(.horizontal, 16)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button {
+                    focused = false
+                } label: {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                }
+                .accessibilityLabel("Hide keyboard")
+            }
+        }
+    }
+
+    private var fieldRow: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            field
+            Button {
+                Task { await controller.sendTurn() }
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(PaiPalette.primary500)
+            }
+            .opacity(screen.sendBesideStop ? 1 : 0)
+            .disabled(!screen.sendBesideStop)
+            .accessibilityHidden(!screen.sendBesideStop)
+            .accessibilityLabel("Send this turn")
+            .accessibilityIdentifier("computer-turn-send-beside-stop")
+        }
+    }
+
+    @ViewBuilder
+    private var field: some View {
+        if screen.fieldEditable {
+            TextField("Type your turn", text: fieldBinding, axis: .vertical)
+                .font(PaiTypography.body.font)
+                .lineLimit(1...6)
+                .focused($focused)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(PaiPalette.Semantic.raisedSurface, in: RoundedRectangle(cornerRadius: 16))
+                .accessibilityIdentifier("computer-turn-field")
+        } else {
+            // A live take rewrites the words as they arrive, so the field is read-only meanwhile.
+            ScrollView {
+                Text(liveText)
+                    .font(PaiTypography.body.font)
+                    .foregroundStyle(
+                        liveText.isEmpty ? PaiPalette.Semantic.textFaint : PaiPalette.Semantic.textPrimary
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+            }
+            .defaultScrollAnchor(.bottom)
+            .frame(minHeight: 44, maxHeight: 140)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(PaiPalette.Semantic.raisedSurface, in: RoundedRectangle(cornerRadius: 16))
+            .accessibilityIdentifier("computer-turn-live-text")
+        }
+    }
+
+    private var liveText: String {
+        let text = VoiceRecordingResult.withoutSttMarkers(controller.fieldText)
+        return text.isEmpty ? "Listening…" : text
+    }
+
+    private var controls: some View {
+        HStack(spacing: 12) {
+            leftButton
+            primaryButton
+            endButton
+        }
+    }
+
+    private var leftButton: some View {
+        let isType = screen.left == .type
+        return Button {
+            if isType {
+                focused = true
+                Task { await controller.switchToTyping() }
+            } else {
+                focused = false
+                controller.switchToSpeaking()
+            }
+        } label: {
+            Label(isType ? "Type" : "Speak", systemImage: isType ? "keyboard" : "mic.fill")
+                .font(PaiTypography.bodyEmphasized.font)
+                .frame(maxWidth: .infinity, minHeight: 48)
+        }
+        .buttonStyle(.bordered)
+        .disabled(!screen.leftEnabled)
+        .accessibilityIdentifier("computer-turn-left")
+    }
+
+    private var primaryTitle: String {
+        switch screen.primary {
+        case .send: "Send"
+        case .sendingWhenWordsArrive: "Sending when the words arrive…"
+        case .stop: "Stop"
+        }
+    }
+
+    private var primaryImage: String {
+        switch screen.primary {
+        case .send: "arrow.up"
+        case .sendingWhenWordsArrive: "hourglass"
+        case .stop: "stop.fill"
+        }
+    }
+
+    private var primaryButton: some View {
+        Button {
+            Task { await primaryAction() }
+        } label: {
+            Label(primaryTitle, systemImage: primaryImage)
+                .font(PaiTypography.bodyEmphasized.font)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 48)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(!screen.primaryEnabled)
+        .accessibilityHint(screen.primary == .sendingWhenWordsArrive ? "Tap to cancel the send" : "")
+        .accessibilityIdentifier("computer-turn-primary")
+    }
+
+    private func primaryAction() async {
+        switch screen.primary {
+        case .send, .sendingWhenWordsArrive: await controller.sendTurn()
+        case .stop: await controller.stopComputer()
+        }
+    }
+
+    private var endButton: some View {
+        Button(action: onEnd) {
+            Image(systemName: "phone.down.fill")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 52, height: 52)
+                .background(PaiPalette.red500, in: Circle())
+        }
+        .accessibilityLabel("End call with Computer")
+        .accessibilityIdentifier("computer-call-end")
     }
 }

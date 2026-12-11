@@ -29,17 +29,25 @@ public struct VoiceSocketCapabilities: Sendable, Equatable {
     /// resolves the take and answers the take routes. Sent only by a client built for that; the
     /// server keeps the older semantics for one that does not say so.
     public var takeStore: Bool
+    /// This client composes his turn itself and sends it as `turn_text`; no audio of his turn
+    /// reaches this socket. Computer's turn mode only — the backend treats it as push-to-talk too.
+    public var textTurns: Bool
 
-    public init(audioDownlink: Bool = true, dtmf: Bool = false, silenceGate: Bool = false, takeStore: Bool = false) {
+    public init(
+        audioDownlink: Bool = true, dtmf: Bool = false, silenceGate: Bool = false, takeStore: Bool = false,
+        textTurns: Bool = false
+    ) {
         self.audioDownlink = audioDownlink
         self.dtmf = dtmf
         self.silenceGate = silenceGate
         self.takeStore = takeStore
+        self.textTurns = textTurns
     }
 
     var jsonObject: [String: Any] {
         var object: [String: Any] = ["audio_downlink": audioDownlink, "dtmf": dtmf, "silence_gate": silenceGate]
         if takeStore { object["take_store"] = true }
+        if textTurns { object["text_turns"] = true }
         return object
     }
 }
@@ -62,8 +70,8 @@ public struct VoiceDeviceInfo: Sendable, Equatable {
 }
 
 /// A control a screen offers as a button, naming the same thing the call's spoken grammar names
-/// — `docs/VOICE_PROTOCOL.md`'s `command` up frame. Only a bus a PAI session's call mode owns
-/// acts on these.
+/// — `docs/VOICE_PROTOCOL.md`'s `command` up frame. A bus a PAI session's call mode owns acts on
+/// the call's kinds; Computer acts only on those `appliesUnderComputer` names.
 public enum VoiceCallCommand: String, Sendable, Equatable, CaseIterable {
     /// Begin dictating — the button equivalent of saying the wake word.
     case wake
@@ -74,6 +82,19 @@ public enum VoiceCallCommand: String, Sendable, Equatable, CaseIterable {
     /// Stop the reply playing right now, count it as heard and go on with the next one. No spoken
     /// form; with nothing playing the backend does nothing.
     case skip
+    /// Turn mode under Computer: his voice turn is open, so Computer starts no speech of its own.
+    case turnOpen = "turn_open"
+    /// Turn mode under Computer: his voice turn closed without a send.
+    case turnClosed = "turn_closed"
+
+    /// Whether Computer's own engine acts on this kind; every kind applies inside a session's call.
+    /// `stop` halts Computer's reply.
+    public var appliesUnderComputer: Bool {
+        switch self {
+        case .stop, .turnOpen, .turnClosed: true
+        case .wake, .start, .skip: false
+        }
+    }
 }
 
 // The spoken grammar's "end" has no case here on purpose: hanging up is something this client
@@ -114,6 +135,11 @@ public enum VoiceUpFrame: Sendable, Equatable {
     case device(VoiceDeviceInfo)
     case dtmf(digit: String)
     case command(VoiceCallCommand)
+    /// Changes this connection's `text_turns` capability from now on.
+    case caps(textTurns: Bool)
+    /// His whole turn as text, under an id the client made for it. `agoS` is how long ago he
+    /// pressed Send, on this phone's clock.
+    case turnText(id: String, text: String, agoS: Double)
     case bye(reason: String)
     case pong
 
@@ -148,6 +174,12 @@ public enum VoiceUpFrame: Sendable, Equatable {
             object["digit"] = digit
         case let .command(command):
             object["kind"] = command.rawValue
+        case let .caps(textTurns):
+            object["text_turns"] = textTurns
+        case let .turnText(id, text, agoS):
+            object["id"] = id
+            object["text"] = text
+            object["ago_s"] = (max(0, agoS) * 10).rounded() / 10
         case let .bye(reason):
             object["reason"] = reason
         case .pong:
@@ -166,6 +198,8 @@ public enum VoiceUpFrame: Sendable, Equatable {
         case .device: return "device"
         case .dtmf: return "dtmf"
         case .command: return "command"
+        case .caps: return "caps"
+        case .turnText: return "turn_text"
         case .bye: return "bye"
         case .pong: return "pong"
         }
@@ -209,6 +243,12 @@ public enum VoiceDownFrame: Sendable, Equatable {
     /// and pushed again on every later state change while the bus is attached. Everything in it
     /// is also `GET /api/voice/takes/{take_id}`.
     case takeState(takeId: String, state: VoiceTakeState, capturedSamples: Int?, missing: [SampleRange])
+    /// The answer to one `turn_text`, tied to it by `id`.
+    case turn(id: String, state: VoiceTurnState, error: String?, duplicate: Bool)
+    /// His turn as Computer took it, once per taken turn.
+    case heard(text: String)
+    /// One sentence Computer is about to speak, ahead of its audio.
+    case said(text: String)
     /// A `type` this build does not recognize — logged and otherwise ignored, matching the
     /// protocol doc: "a client that does not recognise a code falls back to showing `text`
     /// plainly", generalized here to the whole frame so a backend release ahead of this app never
@@ -268,6 +308,18 @@ public enum VoiceDownFrame: Sendable, Equatable {
             return .takeState(
                 takeId: takeId, state: VoiceTakeState.knownValues[state] ?? .unrecognized(state),
                 capturedSamples: raw["captured_samples"] as? Int, missing: missing)
+        case "turn":
+            guard let id = raw["id"] as? String, let state = raw["state"] as? String else { return nil }
+            return .turn(
+                id: id, state: VoiceTurnState.knownValues[state] ?? .unrecognized(state),
+                error: raw["error"] as? String,
+                duplicate: raw["duplicate"] as? Bool ?? false)
+        case "heard":
+            guard let text = raw["text"] as? String else { return nil }
+            return .heard(text: text)
+        case "said":
+            guard let text = raw["text"] as? String else { return nil }
+            return .said(text: text)
         default:
             return .unrecognized(type: type)
         }
@@ -290,6 +342,23 @@ public enum VoiceTakeEndedReason {
     public static let empty = "empty"
     public static let abandoned = "abandoned"
     public static let unavailable = "unavailable"
+}
+
+/// `turn.state`: what became of one `turn_text`.
+public enum VoiceTurnState: Sendable, Equatable {
+    /// Stored, and handed to Computer once — now, or by an earlier send of the same id.
+    case taken
+    /// Sent more than two minutes after the press; nothing was stored or handed on.
+    case late
+    /// Refused for what it is (`error` names why); sending it again changes nothing.
+    case rejected
+    /// The server could not store it; the client sends it again.
+    case failed
+    case unrecognized(String)
+
+    static let knownValues: [String: VoiceTurnState] = [
+        "taken": .taken, "late": .late, "rejected": .rejected, "failed": .failed,
+    ]
 }
 
 /// `notice.code` values this backend currently emits — see `docs/VOICE_PROTOCOL.md`. A client

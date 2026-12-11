@@ -139,6 +139,22 @@ public final class ComputerCallSession {
     /// finish (`docs/VOICE_PROTOCOL.md`'s `clear`).
     public var onClearRequested: (@Sendable () -> Void)?
 
+    // MARK: Turn mode
+
+    /// How this call takes his turns; the screen's switch changes it mid-call (`setMode`).
+    public private(set) var mode: ComputerCallMode = .auto
+    /// What this socket last declared as `text_turns`: turn mode while Computer holds the bus.
+    /// While it is set no audio and no gate go to this socket.
+    public private(set) var textTurns = false
+    /// His and Computer's turns, as the screen lists them. Emptied when a new call starts; kept
+    /// on screen after a call ends.
+    public private(set) var turns = ComputerTurnLog()
+    /// His sent turns the server has not answered for yet.
+    public private(set) var outbox = ComputerTurnOutbox()
+    /// Turns that will not be taken, oldest first, and the line saying why — for the field. Called
+    /// for a `late` or `rejected` answer and, with every unconfirmed turn, when the call ends.
+    public var onTurnsReturned: (@MainActor ([String], String) -> Void)?
+
     private let dependencies: ComputerCallDependencies
     private var transport: (any VoiceSocketTransportProtocol)?
     private var receiveTask: Task<Void, Never>?
@@ -161,6 +177,11 @@ public final class ComputerCallSession {
     private var hasOpenedGate = false
     private var lastReceiveAt: Date?
     private var isStopping = false
+    private var resendTask: Task<Void, Never>?
+    private var timings: [String: ComputerTurnTiming] = [:]
+    /// Microphone audio dropped while the socket was down in a streaming call, reported with the
+    /// `ready` that ends the drop.
+    private var droppedSamples = 0
     /// Whether the `ready` about to arrive is closing a drop rather than opening a fresh call —
     /// read once and cleared, so a reconnect that itself drops again announces each recovery
     /// exactly once. `connectionState` cannot answer this: `ready` sets it to `.active` before
@@ -183,9 +204,17 @@ public final class ComputerCallSession {
 
     // MARK: - Start
 
-    public func start(connectSession: String? = nil) async {
+    /// `mode` is the person's turn setting as this phone last read or wrote it. A call that names
+    /// a session starts on that session's call, which streams whatever the mode.
+    public func start(connectSession: String? = nil, mode: ComputerCallMode = .auto) async {
         guard connectionState == .idle else { return }
         directSessionId = connectSession
+        self.mode = mode
+        textTurns = ComputerTurnRules.textTurns(mode: mode, busOwner: connectSession == nil ? .computer : .call)
+        turns = ComputerTurnLog()
+        outbox = ComputerTurnOutbox()
+        timings = [:]
+        droppedSamples = 0
         lastStartFailure = nil
         lastEndReason = nil
         lastDisconnectDetail = nil
@@ -229,7 +258,8 @@ public final class ComputerCallSession {
                 .hello(
                     transport: VoiceSocketProtocol.transportName,
                     caps: VoiceSocketCapabilities(
-                        audioDownlink: true, dtmf: false, silenceGate: gate?.settings.enabled == true),
+                        audioDownlink: true, dtmf: false, silenceGate: gate?.settings.enabled == true,
+                        textTurns: textTurns),
                     auth: token,
                     resumeToken: resumeToken,
                     draftKey: nil,
@@ -244,6 +274,7 @@ public final class ComputerCallSession {
 
         lastReceiveAt = dependencies.now()
         startWatchdog()
+        startResendLoop()
         receiveTask = Task { [weak self] in await self?.receiveLoop() }
     }
 
@@ -264,6 +295,7 @@ public final class ComputerCallSession {
             lastReceiveAt = dependencies.now()
             switch message {
             case let .audio(ref, pcm):
+                noteFirstAudio()
                 onAudioDown?(ref, pcm)
             case let .control(frame):
                 await handle(frame)
@@ -288,30 +320,47 @@ public final class ComputerCallSession {
                 sampleOffset = 0
                 hasOpenedGate = false
             }
-            if !hasOpenedGate {
-                hasOpenedGate = true
-                try? await transport?.send(.gate(open: true, reason: "button"))
+            if droppedSamples > 0 {
+                dependencies.log(
+                    "auto drop audio_ms=\(droppedSamples * 1000 / VoiceSocketProtocol.audioUplinkHz) resumed=\(resumed)"
+                )
+                droppedSamples = 0
             }
+            turns.ready(resumed: resumed)
+            await syncCaps()
+            await openGateIfStreaming()
             if wasReconnecting {
                 wasReconnecting = false
                 dependencies.feedback(.reconnected)
+            }
+            // Every turn still unconfirmed goes again, oldest first, under its own id.
+            for entry in outbox.entries {
+                await sendTurnText(entry)
             }
         case .ack:
             // Computer's own delivery has no draft region to gate on — nothing here reads an
             // ack watermark, unlike `VoiceUplinkSession`.
             break
         case .clear:
+            turns.stopped()
             onClearRequested?()
         case let .state(owner, ph, sessId, _, silenceAllowed):
             busOwner = owner
             phase = ph
             sessionId = sessId
+            if ph == "listening" {
+                turns.listening()
+                logTimingsWithoutAudio()
+            }
+            await syncCaps()
+            await openGateIfStreaming()
             let wasWithholding = isWithholding
             if let output = gate?.setAllowed(silenceAllowed) {
                 await sendGated(output, resumed: wasWithholding && !isWithholding)
             }
         case let .notice(severity, code, text):
             lastNotice = (severity, code, text)
+            dependencies.log("call notice code=\(code) severity=\(severity) text_turns=\(textTurns)")
             if code == VoiceNoticeCode.authExpired {
                 lastDisconnectDetail = text
                 dependencies.feedback(.callEndedUnexpectedly(hadUnsentText: false))
@@ -324,6 +373,12 @@ public final class ComputerCallSession {
         case .transcript, .takeDone, .takeState:
             // A call's gate carries no take id, so none of these is ever sent for it.
             break
+        case let .turn(id, state, error, duplicate):
+            handleTurnAnswer(id: id, state: state, error: error, duplicate: duplicate)
+        case let .heard(text):
+            turns.heard(text)
+        case let .said(text):
+            turns.said(text)
         case .unrecognized:
             break
         }
@@ -413,7 +468,11 @@ public final class ComputerCallSession {
     /// Withheld frames still advance the offset: `sample_offset` is the true position in the
     /// stream, so it jumps forward across a withheld stretch.
     public func sendMicChunk(pcm16le samples: [Int16]) async {
-        guard connectionState == .active, !samples.isEmpty else { return }
+        guard !samples.isEmpty, !textTurns else { return }
+        guard connectionState == .active else {
+            if connectionState == .reconnecting { droppedSamples += samples.count }
+            return
+        }
         let offset = sampleOffset
         sampleOffset += samples.count
         guard var gate else {
@@ -462,8 +521,153 @@ public final class ComputerCallSession {
     /// engine has nothing to do with any of them, so a frame sent there would be a button that
     /// silently did nothing rather than one the screen never offered.
     public func send(command: VoiceCallCommand) async {
-        guard connectionState == .active, busOwner == .call, let transport else { return }
+        guard connectionState == .active, let transport else { return }
+        let applies =
+            switch busOwner {
+            case .call: command != .turnOpen && command != .turnClosed
+            case .computer: command.appliesUnderComputer
+            case .transcription, .unrecognized: false
+            }
+        guard applies else { return }
         try? await transport.send(.command(command))
+    }
+
+    /// His Stop while Computer thinks or speaks: halts the reply, which ends in the list where it
+    /// was cut.
+    public func stopComputer() async {
+        turns.stopped()
+        await send(command: .stop)
+    }
+
+    // MARK: - Turn mode
+
+    /// The screen's switch, after the server took the setting: declares the new capability now
+    /// when Computer holds the bus.
+    public func setMode(_ mode: ComputerCallMode) async {
+        self.mode = mode
+        await syncCaps()
+        await openGateIfStreaming()
+    }
+
+    /// His turn, as text, from the field. Listed at once, sent now when the socket is up and
+    /// again under the same id until the server answers. Returns the turn's id.
+    @discardableResult
+    public func submitTurn(text: String, pressedAt: Date) async -> String {
+        let id = ComputerTurnRules.makeTurnId()
+        turns.sent(id: id, text: text)
+        outbox.add(id: id, text: text, pressedAt: pressedAt)
+        timings[id] = ComputerTurnTiming(id: id, pressedAt: pressedAt)
+        if let entry = outbox.entries.last, entry.id == id {
+            await sendTurnText(entry)
+        }
+        return id
+    }
+
+    /// Whether a turn of his is still waiting for the server's answer.
+    public var hasUnconfirmedTurns: Bool { !outbox.isEmpty }
+
+    /// Declares `text_turns` again whenever the mode or the bus owner changed what it should be.
+    private func syncCaps() async {
+        let wanted = ComputerTurnRules.textTurns(mode: mode, busOwner: busOwner)
+        guard wanted != textTurns else { return }
+        textTurns = wanted
+        dependencies.log("caps text_turns=\(wanted) owner=\(busOwner.rawValue)")
+        guard connectionState == .active, let transport else { return }
+        try? await transport.send(.caps(textTurns: wanted))
+    }
+
+    /// A streaming call opens the gate once; a socket declaring `text_turns` never does.
+    private func openGateIfStreaming() async {
+        guard !textTurns, !hasOpenedGate, connectionState == .active, let transport else { return }
+        hasOpenedGate = true
+        try? await transport.send(.gate(open: true, reason: "button"))
+    }
+
+    private func sendTurnText(_ entry: ComputerTurnOutbox.Entry) async {
+        guard connectionState == .active, let transport else { return }
+        let now = dependencies.now()
+        let ago = now.timeIntervalSince(entry.pressedAt)
+        outbox.noteSent(id: entry.id, at: now)
+        if timings[entry.id]?.sentAt == nil { timings[entry.id]?.sentAt = now }
+        dependencies.log(
+            "turn send \(ComputerTurnRules.shortId(entry.id)) chars=\(entry.text.unicodeScalars.count)"
+                + " ago_s=\(String(format: "%.1f", ago)) failures=\(entry.failures)")
+        try? await transport.send(.turnText(id: entry.id, text: entry.text, agoS: ago))
+    }
+
+    private func handleTurnAnswer(id: String, state: VoiceTurnState, error: String?, duplicate: Bool) {
+        let now = dependencies.now()
+        let stateName: String =
+            switch state {
+            case .taken: "taken"
+            case .late: "late"
+            case .rejected: "rejected"
+            case .failed: "failed"
+            case .unrecognized(let raw): raw
+            }
+        dependencies.log(
+            "turn answer \(ComputerTurnRules.shortId(id)) state=\(stateName) error=\(error ?? "-") duplicate=\(duplicate)"
+        )
+        let wasPending = outbox.entries.contains { $0.id == id }
+        outbox.answered(id: id, state: state, at: now)
+        if state == .taken, wasPending { timings[id]?.takenAt = now }
+        guard let returned = turns.answered(id: id, state: state) else { return }
+        timings[id] = nil
+        let line: String =
+            switch state {
+            case .late: ComputerTurnRules.lateMessage
+            default: "Not sent: \(Self.rejectionReason(error))."
+            }
+        onTurnsReturned?([returned], line)
+    }
+
+    private static func rejectionReason(_ error: String?) -> String {
+        switch error {
+        case "not_a_call": "the call was not with Computer"
+        case "empty": "it was empty"
+        case "too_long": ComputerTurnRules.tooLongMessage.lowercased()
+        case "bad_id": "the phone gave it an id the server refused"
+        default: "the server refused it (\(error ?? "no reason given"))"
+        }
+    }
+
+    /// The first audio after a taken turn ends that turn's timing line.
+    private func noteFirstAudio() {
+        guard let waiting = timings.first(where: { $0.value.takenAt != nil && $0.value.firstAudioAt == nil })
+        else { return }
+        var finished = waiting.value
+        finished.firstAudioAt = dependencies.now()
+        dependencies.log(finished.logLine)
+        timings[waiting.key] = nil
+    }
+
+    /// An answer that ended without audio (silent work) still logs its turn's timing.
+    private func logTimingsWithoutAudio() {
+        for (id, timing) in timings where timing.takenAt != nil {
+            dependencies.log(timing.logLine)
+            timings[id] = nil
+        }
+    }
+
+    /// Sends what is due again: a `failed` answer's backoff, or no answer within
+    /// `ComputerTurnRules.unansweredResendSeconds` while connected.
+    private func startResendLoop() {
+        resendTask?.cancel()
+        resendTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.dependencies.sleep(.seconds(1))
+                guard !Task.isCancelled else { return }
+                await self.resendDue()
+            }
+        }
+    }
+
+    private func resendDue() async {
+        guard connectionState == .active else { return }
+        for entry in outbox.due(at: dependencies.now()) where entry.dueAt != nil {
+            await sendTurnText(entry)
+        }
     }
 
     // MARK: - Downlink playback receipt
@@ -492,10 +696,24 @@ public final class ComputerCallSession {
         stopWatchdog()
         reconnectTask?.cancel()
         receiveTask?.cancel()
+        resendTask?.cancel()
+        if droppedSamples > 0 {
+            dependencies.log(
+                "auto drop audio_ms=\(droppedSamples * 1000 / VoiceSocketProtocol.audioUplinkHz) resumed=false")
+            droppedSamples = 0
+        }
         if let transport {
-            try? await transport.send(.gate(open: false, reason: "button"))
+            if hasOpenedGate { try? await transport.send(.gate(open: false, reason: "button")) }
             try? await transport.send(.bye(reason: "stop"))
             await transport.close(code: 1000, reason: "stop")
+        }
+        // Nothing is sent later behind his back: every turn not confirmed goes back to the field.
+        _ = outbox.drain()
+        timings = [:]
+        let returned = turns.removeUnconfirmed()
+        if !returned.isEmpty {
+            dependencies.log("turn returned count=\(returned.count) reason=call_ended")
+            onTurnsReturned?(returned, "Not sent before the call ended.")
         }
         transport = nil
         lastEndReason = reason

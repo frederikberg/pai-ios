@@ -2,13 +2,14 @@ import AVFoundation
 import Foundation
 import Observation
 import PAIKit
+import UIKit
 
 /// Ties `PAIKit`'s `ComputerCallSession` (the tested decision core: connect/reconnect, the
-/// switchboard's own state) to what only a real device can supply — `ComputerAudioIO`'s
-/// microphone capture and speaker playback, permission handling, and `AVAudioSession`
-/// interruption observation. Same split as `VoiceRecorderController`/`VoiceUplinkSession`, for
-/// the same reason: the session has no idea a microphone exists, and this type has no idea a
-/// backend does.
+/// switchboard's own state, the list of turns) to what only a real device can supply —
+/// `ComputerAudioIO`'s microphone capture and speaker playback, the dictation take of turn mode,
+/// permission handling, and `AVAudioSession` interruption observation. Same split as
+/// `VoiceRecorderController`/`VoiceUplinkSession`, for the same reason: the session has no idea a
+/// microphone exists, and this type has no idea a backend does.
 ///
 /// One instance for the app's life, exactly like `VoiceRecorderController` and for the same
 /// reason: the microphone is a single exclusive resource, and a call is a thing the user starts
@@ -16,22 +17,73 @@ import PAIKit
 /// backing out of that screen to read a session or a note leaves the call running, which is the
 /// whole point of it. What ends a call is the End control, a sign-out, or the backend closing
 /// the socket; nothing about navigation does.
+///
+/// **Turn mode** (`computer_turn_preset` at `explicit`, Computer holding the bus): his turn is an
+/// ordinary live dictation take into ``ComputerTurnRules/draftKey``, and Send hands the field's
+/// text to Computer. The phone runs one audio engine at a time, so ``audioOwner`` alternates
+/// between the take and the call's engine; how the audio session passes between them is the
+/// device's "Turn mode audio" setting (``ComputerTurnAudioHandover``). Every assumption this rests
+/// on logs the line that would refute it to the voice diagnostics log.
 @MainActor
 @Observable
 final class ComputerCallController {
+    /// Which engine holds the microphone and the speaker.
+    enum AudioOwner: String {
+        /// Nothing runs: he is typing or paused, and no answer is pending.
+        case none
+        /// His voice turn: `VoiceRecorderController`'s take, on its own engine.
+        case dictation
+        /// `ComputerAudioIO` plays Computer's answer; the microphone is not forwarded.
+        case callReply
+        /// `ComputerAudioIO` plays and streams the microphone: Auto mode and a session's call.
+        case callDuplex
+    }
+
     private(set) var session: ComputerCallSession
     private(set) var setupFailure: String?
-    /// Derived client-side from downlink audio actually rendering, not from any backend
-    /// `state.phase` push — `ComputerEngine` only ever sends `phase: "listening"`, once, on
-    /// attach (`pai_cloud.computer.engine.ComputerEngine.attach`), so a client that wants to say
-    /// "Computer is speaking" has to notice for itself, from the same completion receipts
-    /// `notePlayed(ref:)` already needs.
+    /// Derived client-side from downlink audio actually rendering — what the screen says
+    /// "speaking" for, from the same completion receipts `notePlayed(ref:)` already needs.
     private(set) var isSpeaking = false
     private var pendingPlaybackChunks = 0
+    private(set) var audioOwner: AudioOwner = .none
+
+    // MARK: Turn mode state
+
+    /// Whether the microphone opens by itself after an answer; per device.
+    private(set) var input: ComputerTurnInput
+    /// His voice turn was paused after three minutes without a new word; Speak resumes.
+    private(set) var isPaused = false
+    /// Send was pressed while the take finishes; the turn goes once its words are in.
+    private(set) var sendQueued = false
+    /// One line under the field saying what became of his words, until the next action.
+    private(set) var turnNotice: String?
+    /// Whole seconds of the open voice turn, for the status line.
+    private(set) var turnSeconds = 0
+    private(set) var isSwitchingMode = false
+    /// Computer's audio that arrived while it could not play: the call's engine starting, or his
+    /// voice turn holding the microphone. Played in order once the call's engine runs.
+    private var queuedDownlink: [(ref: Int, pcm: Data)] = []
+    private var droppedDownlink = 0
+    private var takeStartedAt: Date?
+    private var lastAudioEndedAt: Date?
+    private var listenDebounce = ComputerListenDebounce()
+    private var pauseClock = ComputerTurnPauseClock()
+    private var audioWhileListening = 0
+    private var isOpeningTurn = false
+    private var isStartingCallEngine = false
+    /// A sent turn whose answer has not run its course: the microphone stays closed until the
+    /// phase has left `listening` and come back, so it never opens under Computer thinking.
+    private var awaitingAnswer = false
+    private var answerStarted = false
+    private var awaitingAnswerSince: Date?
+    private var turnLoopTask: Task<Void, Never>?
 
     private let audioIO = ComputerAudioIO()
     private let feedbackNotifier: VoiceFeedbackNotifier
     private let toasts: ToastCenter
+    private let voice: VoiceRecorderController
+    private let drafts: DraftStore
+    private let settingsStore: SettingsStore
     private let audioSession = AVAudioSession.sharedInstance()
     /// `nonisolated(unsafe)` so `deinit` — which is nonisolated — can unregister it, same
     /// discipline as `VoiceRecorderController.interruptionObserver`: written once on the main
@@ -49,11 +101,25 @@ final class ComputerCallController {
     /// `cancel()` on whatever this held, never anything that touches this actor's isolated state.
     private nonisolated(unsafe) var micChunkConsumerTask: Task<Void, Never>?
 
+    private static let heartbeatSeconds: TimeInterval = 15
+    /// How long a taken turn waits for the phase to leave `listening` before the microphone may
+    /// open anyway — a server that never announces its thinking must not keep him mute.
+    private static let answerPhaseGraceSeconds: TimeInterval = 10
+    private static let loopTick: Duration = .milliseconds(100)
+
+    private var draftKey: String { ComputerTurnRules.draftKey }
+
     init(
         requestFactory: PaiRequestFactory, authToken: @escaping @Sendable () -> String?, settingsStore: SettingsStore,
-        toasts: ToastCenter
+        voice: VoiceRecorderController, drafts: DraftStore, toasts: ToastCenter
     ) {
         self.toasts = toasts
+        self.voice = voice
+        self.drafts = drafts
+        self.settingsStore = settingsStore
+        input =
+            UserDefaults.standard.string(forKey: ComputerTurnRules.inputDefaultsKey)
+            .flatMap(ComputerTurnInput.init(rawValue:)) ?? .voice
         // Its own notifier over its own audio engine, not `VoiceRecorderController`'s: only one
         // of the two engines is ever running, and a cue rendered through the idle one is a cue
         // nobody hears. The `FeedbackPolicy` inside is what keeps a bad patch of signal to a
@@ -75,7 +141,10 @@ final class ComputerCallController {
         micChunkContinuation = continuation
         micChunkConsumerTask = Task { [weak self] in
             for await samples in chunkStream {
-                await self?.session.sendMicChunk(pcm16le: samples)
+                // Only a streaming call forwards the microphone; while the call's engine only
+                // plays an answer, what it captures goes nowhere.
+                guard let self, self.audioOwner == .callDuplex else { continue }
+                await self.session.sendMicChunk(pcm16le: samples)
             }
         }
         audioIO.onMicChunk = { samples in
@@ -85,10 +154,13 @@ final class ComputerCallController {
             Task { @MainActor [weak self] in self?.handleConfigurationChange() }
         }
         session.onAudioDown = { [weak self] ref, pcm in
-            Task { @MainActor [weak self] in self?.play(ref: ref, pcm: pcm) }
+            Task { @MainActor [weak self] in self?.receiveAudio(ref: ref, pcm: pcm) }
         }
         session.onClearRequested = { [weak self] in
             Task { @MainActor [weak self] in self?.handleClearRequested() }
+        }
+        session.onTurnsReturned = { [weak self] texts, line in
+            self?.returnToField(texts, line: line)
         }
 
         observeInterruptions()
@@ -101,11 +173,97 @@ final class ComputerCallController {
         micChunkConsumerTask?.cancel()
     }
 
+    // MARK: - Mode
+
+    private var registry: SettingsRegistryStore { settingsStore.registry }
+
+    /// The mode the screen's switch shows: the running call's, otherwise the person's setting as
+    /// this phone last read or wrote it.
+    var mode: ComputerCallMode {
+        isLive ? session.mode : storedMode
+    }
+
+    private var storedMode: ComputerCallMode {
+        ComputerTurnRules.mode(preset: registry.person[ComputerTurnRules.presetKey]?.stringValue)
+    }
+
+    /// Whether this call takes his turns as text right now: turn mode with Computer holding the bus.
+    var isTurnMode: Bool { isLive && session.textTurns }
+
+    private var handover: ComputerTurnAudioHandover {
+        UserDefaults.standard.string(forKey: ComputerTurnRules.handoverDefaultsKey)
+            .flatMap(ComputerTurnAudioHandover.init(rawValue:)) ?? .hold
+    }
+
+    /// The last Auto preset this phone read or wrote, so switching back to Auto restores it.
+    private func rememberAutoPreset(_ preset: String?) {
+        guard let preset, preset != ComputerTurnRules.turnPreset else { return }
+        UserDefaults.standard.set(preset, forKey: ComputerTurnRules.autoPresetDefaultsKey)
+    }
+
+    /// The Auto preset to write: the remembered one, or the schema's default from the server.
+    private func autoPresetToRestore() async -> String? {
+        if let remembered = UserDefaults.standard.string(forKey: ComputerTurnRules.autoPresetDefaultsKey) {
+            return remembered
+        }
+        if registry.schema[ComputerTurnRules.presetKey] == nil { await registry.load() }
+        return registry.schema[ComputerTurnRules.presetKey]?.defaultValue.stringValue
+    }
+
+    /// The screen's `Auto | Turn` switch. Writes the person's setting first; only once the server
+    /// took it does a running call change, and a refusal leaves everything as it was.
+    func setMode(_ target: ComputerCallMode) async {
+        guard !isSwitchingMode, target != mode else { return }
+        isSwitchingMode = true
+        defer { isSwitchingMode = false }
+        let value: String?
+        switch target {
+        case .turn: value = ComputerTurnRules.turnPreset
+        case .auto: value = await autoPresetToRestore()
+        }
+        guard let value else {
+            turnNotice = "Couldn't switch to Auto: the settings could not be read."
+            return
+        }
+        let saved = await registry.update(ComputerTurnRules.presetKey, to: .string(value))
+        log("turn mode switch to=\(target.rawValue) preset=\(value) saved=\(saved) live=\(isLive)")
+        guard saved else {
+            turnNotice = "Couldn't switch: \(registry.errorMessage ?? "the server refused the setting")."
+            return
+        }
+        rememberAutoPreset(value)
+        guard isLive else { return }
+        switch target {
+        case .auto:
+            sendQueued = false
+            if voice.isRecording(draftKey: draftKey) {
+                await stopTake(reason: "auto", keepSessionActive: true)
+                await session.send(command: .turnClosed)
+            }
+            await session.setMode(.auto)
+            if !VoiceRecordingResult.withoutSttMarkers(fieldText).isEmpty {
+                turnNotice = ComputerTurnRules.keptForTurnModeMessage
+            }
+            await startCallEngine(forwardingMic: true, reason: "auto")
+        case .turn:
+            if audioOwner == .callDuplex { audioOwner = .callReply }
+            await session.setMode(.turn)
+            turnNotice = nil
+        }
+    }
+
+    // MARK: - Start and end
+
     /// `connectSession` connects straight into that PAI session's call mode rather than
     /// reaching Computer first — what the launcher's call tiles and a composer's own
     /// "Call this session" ask for.
     func start(connectSession: String? = nil) async {
         setupFailure = nil
+        turnNotice = nil
+        isPaused = false
+        sendQueued = false
+        awaitingAnswer = false
+        queuedDownlink = []
         // One episode per call, so a drop announced during the last one cannot be updated in
         // place by this one — and so the per-cause dedup starts clean.
         feedbackNotifier.beginTake(id: "call-\(Int(Date().timeIntervalSince1970 * 1000))", subject: .call)
@@ -113,17 +271,29 @@ final class ComputerCallController {
             setupFailure = "Microphone access is off — enable it in Settings to talk to Computer."
             return
         }
-        do {
-            try await audioIO.start()
-        } catch {
-            setupFailure = "Couldn't start the microphone. Try again."
-            return
+        let preset = registry.person[ComputerTurnRules.presetKey]?.stringValue
+        rememberAutoPreset(preset)
+        let mode = ComputerTurnRules.mode(preset: preset)
+        let textTurns = ComputerTurnRules.textTurns(mode: mode, busOwner: connectSession == nil ? .computer : .call)
+        log("turn call start mode=\(mode.rawValue) text_turns=\(textTurns) handover=\(handover.rawValue)")
+        if !textTurns {
+            do {
+                try await audioIO.start()
+                audioOwner = .callDuplex
+            } catch {
+                setupFailure = "Couldn't start the microphone. Try again."
+                return
+            }
         }
-        await session.start(connectSession: connectSession)
+        await session.start(connectSession: connectSession, mode: mode)
         if let failure = session.lastStartFailure {
             setupFailure = failure.userMessage
             audioIO.stop()
+            audioOwner = .none
+            return
         }
+        turnLoopTask?.cancel()
+        turnLoopTask = Task { [weak self] in await self?.runCallLoop() }
     }
 
     /// Whether a call is running right now — what the app-wide call bar and every door onto the
@@ -131,36 +301,355 @@ final class ComputerCallController {
     var isLive: Bool { session.connectionState != .idle }
 
     func end() async {
+        turnLoopTask?.cancel()
+        turnLoopTask = nil
+        sendQueued = false
+        // The session first, so End ends the call at once; turns it never confirmed go back to
+        // the field from inside it.
+        await session.end()
+        releaseAudio(reason: "end")
+    }
+
+    /// Everything a call held, once it is over by anyone's hand: a running take finishes the
+    /// ordinary way (its words stay in the field for the next call), the call's engine stops.
+    ///
+    /// The chunk stream is deliberately NOT finished here: this controller outlives any one
+    /// call, and a finished `AsyncStream` cannot be reopened — the next call would capture
+    /// audio into a consumer that had already returned, with nothing anywhere saying so.
+    private func releaseAudio(reason: String) {
         audioIO.stop()
-        // The chunk stream is deliberately NOT finished here: this controller outlives any one
-        // call, and a finished `AsyncStream` cannot be reopened — the next call would capture
-        // audio into a consumer that had already returned, with nothing anywhere saying so.
-        // `sendMicChunk` drops whatever arrives while the session is idle, and `audioIO.stop()`
-        // means nothing arrives at all.
+        audioOwner = .none
         pendingPlaybackChunks = 0
         isSpeaking = false
-        await session.end()
+        queuedDownlink = []
+        // Not waited for: the take's own stop waits for its receipt, and ending a call must not.
+        if voice.isRecording(draftKey: draftKey) {
+            Task { await self.stopTake(reason: reason, keepSessionActive: false) }
+        }
     }
 
     /// Sends one of the controls the call's own spoken grammar also offers
-    /// (`docs/VOICE_PROTOCOL.md`'s `command` frame). Only a bus a PAI session's call mode owns
-    /// acts on these; Computer's own engine ignores them, so the caller gates on the face it is
-    /// showing rather than this type second-guessing which engine is attached.
+    /// (`docs/VOICE_PROTOCOL.md`'s `command` frame). The session drops a kind the engine holding
+    /// the bus does not act on.
     func send(command: VoiceCallCommand) async {
         await session.send(command: command)
     }
 
-    private func play(ref: Int, pcm: Data) {
+    // MARK: - Turn mode: his actions
+
+    var fieldText: String { drafts.draft(for: draftKey).text }
+
+    /// Send: the field's words go to Computer as his turn. A take still recording is stopped the
+    /// ordinary way first and the turn goes once its words are in; a second press meanwhile
+    /// cancels the queued send.
+    func sendTurn() async {
+        let pressedAt = Date()
+        if sendQueued {
+            sendQueued = false
+            log("turn send cancelled while words arrive")
+            return
+        }
+        turnNotice = nil
+        if voice.isRecording(draftKey: draftKey) {
+            sendQueued = true
+            await stopTake(reason: "send", keepSessionActive: handover == .hold)
+            guard sendQueued else {
+                await session.send(command: .turnClosed)
+                input = .type
+                turnNotice = "Send cancelled — your words are in the field, nothing was sent."
+                return
+            }
+            sendQueued = false
+        }
+        switch ComputerTurnRules.sendCheck(field: fieldText) {
+        case .empty:
+            await session.send(command: .turnClosed)
+            turnNotice = ComputerTurnRules.nothingToSendMessage
+        case .tooLong:
+            await session.send(command: .turnClosed)
+            isPaused = true
+            turnNotice = ComputerTurnRules.tooLongMessage
+        case .send(let text):
+            drafts.clearAfterSend(key: draftKey)
+            awaitingAnswer = true
+            answerStarted = false
+            awaitingAnswerSince = nil
+            let stopMs = Int(Date().timeIntervalSince(pressedAt) * 1000)
+            log("turn press words_ready_ms=\(stopMs) chars=\(text.unicodeScalars.count)")
+            await session.submitTurn(text: text, pressedAt: pressedAt)
+            // Started at the press, so the audio session stays active while Computer thinks and
+            // iOS does not suspend the app in a pocket.
+            await startCallEngine(forwardingMic: false, reason: "send")
+        }
+    }
+
+    /// Type: the keyboard takes the turn; the take stops the ordinary way and its words stay.
+    func switchToTyping() async {
+        setInput(.type)
+        turnNotice = nil
+        guard voice.isRecording(draftKey: draftKey), !sendQueued else { return }
+        await stopTake(reason: "type", keepSessionActive: false)
+        await session.send(command: .turnClosed)
+    }
+
+    /// Speak: the microphone opens at the end of the field once Computer is quiet.
+    func switchToSpeaking() {
+        setInput(.voice)
+        isPaused = false
+        turnNotice = nil
+        listenDebounce.reset()
+    }
+
+    /// Stop while Computer thinks or speaks: the reply halts here at once and on the server.
+    func stopComputer() async {
+        dropLocalPlayback()
+        await session.stopComputer()
+        log("turn stop pressed phase=\(session.phase)")
+    }
+
+    func editField(_ text: String) {
+        drafts.setDraftText(key: draftKey, text: text)
+    }
+
+    private func setInput(_ value: ComputerTurnInput) {
+        input = value
+        UserDefaults.standard.set(value.rawValue, forKey: ComputerTurnRules.inputDefaultsKey)
+    }
+
+    private func returnToField(_ texts: [String], line: String) {
+        drafts.setDraftText(key: draftKey, text: ComputerTurnRules.field(returning: texts, to: fieldText))
+        turnNotice = line
+        awaitingAnswer = false
+        if isLive { isPaused = true }
+    }
+
+    // MARK: - Turn mode: the loop
+
+    /// Runs while a call is live: hands the audio between the engines as the mode, the phase and
+    /// his input ask, pauses a silent turn, and logs the heartbeat that shows the call alive in a
+    /// pocket. On its way out (the call ended by anyone) it releases what the call held.
+    private func runCallLoop() async {
+        var lastHeartbeat = Date.distantPast
+        while !Task.isCancelled, session.connectionState != .idle {
+            let now = Date()
+            if now.timeIntervalSince(lastHeartbeat) >= Self.heartbeatSeconds {
+                lastHeartbeat = now
+                log(
+                    "turn alive phase=\(session.phase) owner=\(audioOwner.rawValue)"
+                        + " background=\(UIApplication.shared.applicationState != .active)"
+                        + " text_turns=\(session.textTurns) state=\(session.connectionState)")
+            }
+            if session.textTurns {
+                await stepTurnMode(now: now)
+            } else {
+                await stepStreaming()
+            }
+            try? await Task.sleep(for: Self.loopTick)
+        }
+        guard !Task.isCancelled else { return }
+        releaseAudio(reason: "call_ended")
+    }
+
+    /// Auto mode, or a session's call: the call's engine streams the microphone, as always.
+    private func stepStreaming() async {
+        switch audioOwner {
+        case .callDuplex: return
+        case .callReply: audioOwner = .callDuplex
+        case .dictation:
+            await stopTake(reason: "streaming", keepSessionActive: true)
+            await session.send(command: .turnClosed)
+            await startCallEngine(forwardingMic: true, reason: "streaming")
+        case .none:
+            await startCallEngine(forwardingMic: true, reason: "streaming")
+        }
+    }
+
+    private func stepTurnMode(now: Date) async {
+        if audioOwner == .callDuplex { audioOwner = .callReply }
+
+        if audioOwner == .dictation, voice.isRecording(draftKey: draftKey), !sendQueued {
+            if let takeStartedAt { turnSeconds = Int(now.timeIntervalSince(takeStartedAt)) }
+            if pauseClock.observe(text: fieldText, at: now) {
+                await pauseTurn()
+                return
+            }
+        }
+        if audioOwner == .dictation, !voice.isRecording(draftKey: draftKey), !sendQueued {
+            // The take ended without us (an interruption, a dead microphone): his turn is closed.
+            log("turn take ended on its own")
+            audioOwner = .none
+            pauseClock.end()
+            await session.send(command: .turnClosed)
+            isPaused = true
+        }
+
+        if awaitingAnswer {
+            if session.phase != "listening" { answerStarted = true }
+            if answerStarted, session.phase == "listening" {
+                awaitingAnswer = false
+            } else if !answerStarted, !session.hasUnconfirmedTurns {
+                let since = awaitingAnswerSince ?? now
+                awaitingAnswerSince = since
+                if now.timeIntervalSince(since) >= Self.answerPhaseGraceSeconds {
+                    log("turn answer wait released reason=no_phase_change")
+                    awaitingAnswer = false
+                }
+            }
+        }
+
+        let quiet =
+            session.connectionState == .active && session.phase == "listening" && pendingPlaybackChunks == 0
+            && queuedDownlink.isEmpty && !session.hasUnconfirmedTurns && !awaitingAnswer
+        let wantsVoice =
+            input == .voice && !isPaused && !sendQueued && audioOwner != .dictation && !isOpeningTurn
+            && voice.state == .idle
+        if listenDebounce.update(quiet: quiet && wantsVoice, at: now) {
+            listenDebounce.reset()
+            await openVoiceTurn()
+        }
+    }
+
+    /// Step 1 of a turn: the call's engine gives the microphone up and a live take starts into
+    /// the field, after whatever it already holds.
+    private func openVoiceTurn() async {
+        isOpeningTurn = true
+        defer { isOpeningTurn = false }
+        let begun = Date()
+        let sinceAnswerMs = lastAudioEndedAt.map { Int(begun.timeIntervalSince($0) * 1000) }
+        if audioOwner == .callReply || audioOwner == .callDuplex {
+            audioIO.stop(deactivatingSession: handover == .release)
+            audioOwner = .none
+        }
+        await voice.start(draftKey: draftKey, preText: fieldText, sttMode: .live)
+        let ok = voice.isRecording(draftKey: draftKey) && voice.isCapturing
+        let ms = Int(Date().timeIntervalSince(begun) * 1000)
+        log(
+            "turn take start ok=\(ok) ms=\(ms) handover=\(handover.rawValue)"
+                + " failure=\(voice.setupFailure.map { "\($0)" } ?? "-")")
+        guard ok else {
+            isPaused = true
+            turnNotice =
+                voice.setupFailure?.userMessage ?? "Couldn't start the microphone — type your turn or tap Speak."
+            return
+        }
+        log("turn swap to=listen ms=\(ms) since_answer_ms=\(sinceAnswerMs.map(String.init) ?? "-")")
+        audioOwner = .dictation
+        takeStartedAt = Date()
+        turnSeconds = 0
+        audioWhileListening = 0
+        pauseClock.begin(text: fieldText, at: Date())
+        await session.send(command: .turnOpen)
+    }
+
+    /// Three minutes without a new word: the take stops the ordinary way, the words stay, and
+    /// the call stays up costing nothing until he speaks or types.
+    private func pauseTurn() async {
+        log("turn paused after_s=\(Int(ComputerTurnRules.pauseSeconds))")
+        await stopTake(reason: "pause", keepSessionActive: false)
+        await session.send(command: .turnClosed)
+        isPaused = true
+    }
+
+    /// Stops his take the ordinary way and waits until its words are in the field.
+    private func stopTake(reason: String, keepSessionActive: Bool) async {
+        let begun = Date()
+        await voice.stop(keepingAudioSessionActive: keepSessionActive)
+        // A stop already under way (another caller's) returns at once; the words are only in
+        // once the take is no longer this field's.
+        var waited = 0
+        while voice.isRecording(draftKey: draftKey), waited < 700 {
+            try? await Task.sleep(for: .milliseconds(50))
+            waited += 1
+        }
+        pauseClock.end()
+        takeStartedAt = nil
+        if audioWhileListening > 0 { log("audio while listening n=\(audioWhileListening)") }
+        audioWhileListening = 0
+        if audioOwner == .dictation { audioOwner = .none }
+        log(
+            "turn take stop reason=\(reason) ms=\(Int(Date().timeIntervalSince(begun) * 1000))"
+                + " keep_session=\(keepSessionActive)")
+    }
+
+    // MARK: - Audio
+
+    /// Brings the call's engine up for an answer (`forwardingMic: false`) or a streaming call.
+    /// Audio that waited for it plays first, in order.
+    private func startCallEngine(forwardingMic: Bool, reason: String) async {
+        let owner: AudioOwner = forwardingMic ? .callDuplex : .callReply
+        if audioIO.isRunning {
+            audioOwner = owner
+            flushQueuedDownlink()
+            return
+        }
+        guard !isStartingCallEngine else { return }
+        isStartingCallEngine = true
+        defer { isStartingCallEngine = false }
+        if voice.isRecording(draftKey: draftKey) {
+            await stopTake(reason: reason, keepSessionActive: handover == .hold)
+        }
+        let begun = Date()
+        droppedDownlink = 0
+        do {
+            try await audioIO.start()
+        } catch {
+            droppedDownlink += queuedDownlink.count
+            queuedDownlink = []
+            log("turn swap to=reply failed error=\(error) dropped=\(droppedDownlink) handover=\(handover.rawValue)")
+            toasts.show("Couldn't start the speaker for Computer's answer.")
+            return
+        }
+        audioOwner = owner
+        let queued = queuedDownlink.count
+        flushQueuedDownlink()
+        log(
+            "turn swap to=\(forwardingMic ? "stream" : "reply") ms=\(Int(Date().timeIntervalSince(begun) * 1000))"
+                + " queued=\(queued) dropped=\(droppedDownlink) handover=\(handover.rawValue) reason=\(reason)")
+    }
+
+    /// A chunk of Computer's speech. Plays now when the call's engine runs; otherwise waits for
+    /// it — started at once when nothing holds the microphone, after his turn when it does.
+    private func receiveAudio(ref: Int, pcm: Data) {
+        if audioOwner == .dictation {
+            audioWhileListening += 1
+            if audioWhileListening == 1 { log("audio while listening n=1 phase=\(session.phase)") }
+        }
+        guard (audioOwner == .callReply || audioOwner == .callDuplex), audioIO.isRunning, !isStartingCallEngine else {
+            queuedDownlink.append((ref, pcm))
+            if audioOwner == .none, session.textTurns {
+                Task { await startCallEngine(forwardingMic: false, reason: "audio") }
+            }
+            return
+        }
+        schedule(ref: ref, pcm: pcm)
+    }
+
+    private func flushQueuedDownlink() {
+        let waiting = queuedDownlink
+        queuedDownlink = []
+        for chunk in waiting { schedule(ref: chunk.ref, pcm: chunk.pcm) }
+    }
+
+    private func schedule(ref: Int, pcm: Data) {
         pendingPlaybackChunks += 1
         isSpeaking = true
-        audioIO.play(pcm16le: pcm) { [weak self] in
+        let scheduled = audioIO.play(pcm16le: pcm) { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 pendingPlaybackChunks = max(0, pendingPlaybackChunks - 1)
-                if pendingPlaybackChunks == 0 { isSpeaking = false }
+                if pendingPlaybackChunks == 0 {
+                    isSpeaking = false
+                    lastAudioEndedAt = Date()
+                }
                 await session.notePlayed(ref: ref)
             }
         }
+        guard !scheduled else { return }
+        // Never played, so never reported as played.
+        droppedDownlink += 1
+        pendingPlaybackChunks = max(0, pendingPlaybackChunks - 1)
+        if pendingPlaybackChunks == 0 { isSpeaking = false }
+        log("turn audio not scheduled ref=\(ref) owner=\(audioOwner.rawValue)")
     }
 
     /// A barge-in: whatever was queued for playback is gone the instant this arrives
@@ -168,9 +657,15 @@ final class ComputerCallController {
     /// `isSpeaking` for either — the completion handlers those cleared buffers would have fired
     /// never will, since `AVAudioPlayerNode.stop()` drops them outright.
     private func handleClearRequested() {
-        audioIO.clearPlayback()
+        dropLocalPlayback()
+    }
+
+    private func dropLocalPlayback() {
+        if audioIO.isRunning { audioIO.clearPlayback() }
+        queuedDownlink = []
         pendingPlaybackChunks = 0
         isSpeaking = false
+        lastAudioEndedAt = Date()
     }
 
     /// The engine invalidated every tap and connection on itself — a route change (a Bluetooth
@@ -180,8 +675,14 @@ final class ComputerCallController {
     /// went with the old graph and its completion handlers never fire, so the playback
     /// bookkeeping is reset the way a barge-in resets it; the next downlink chunk plays on the
     /// rebuilt node. Ends the call rather than leaving it half-broken if the rebuild fails.
+    ///
+    /// Only while the call's own engine holds the audio: restarting it under his running take
+    /// would start a second engine.
     private func handleConfigurationChange() {
-        guard session.connectionState != .idle else { return }
+        guard session.connectionState != .idle, audioOwner == .callReply || audioOwner == .callDuplex else {
+            log("call engine configuration change ignored owner=\(audioOwner.rawValue)")
+            return
+        }
         do {
             try audioIO.restart()
             pendingPlaybackChunks = 0
@@ -220,9 +721,34 @@ final class ComputerCallController {
                 AVAudioSession.InterruptionType(rawValue: typeValue) == .began
             else { return }
             Task { @MainActor [weak self] in
-                self?.toasts.show("Computer ended — something else needed the microphone.")
-                await self?.end()
+                guard let self, self.isLive else { return }
+                self.log("call interrupted owner=\(self.audioOwner.rawValue)")
+                self.toasts.show("Computer ended — something else needed the microphone.")
+                await self.end()
             }
         }
+    }
+
+    private func log(_ line: String) {
+        AppVoiceDiagnosticsLog.shared.log(.info, .mode, line)
+    }
+}
+
+// MARK: - The screen
+
+extension ComputerCallController {
+    /// The turn-mode status line and controls, derived once from what the call and the take report.
+    var turnScreen: ComputerTurnScreen {
+        let take: ComputerTurnScreen.Take
+        if voice.isRecording(draftKey: draftKey) {
+            take = voice.state == .stopping ? .finishing : .recording(seconds: turnSeconds)
+        } else {
+            take = .none
+        }
+        return ComputerTurnScreen.make(
+            ComputerTurnScreen.Inputs(
+                connection: session.connectionState, phase: session.phase,
+                computerAudible: isSpeaking || !queuedDownlink.isEmpty, take: take, sendQueued: sendQueued,
+                paused: isPaused, input: input, fieldText: fieldText))
     }
 }
