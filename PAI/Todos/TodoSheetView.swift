@@ -516,9 +516,7 @@ struct TodoScreen: View {
         let adds = canAddSubtask(todo)
         if !rows.isEmpty || adds {
             VStack(alignment: .leading, spacing: 6) {
-                sectionHeading(
-                    "Subtasks", count: "\(rows.filter { $0.status != .open }.count)/\(rows.count)",
-                    add: adds ? { startSubtask() } : nil)
+                sectionHeading("Subtasks", count: "\(rows.filter { $0.status != .open }.count)/\(rows.count)")
                 VStack(spacing: 0) {
                     ForEach(rows) { child in
                         subtaskRow(child)
@@ -593,16 +591,11 @@ struct TodoScreen: View {
         .opacity(store.pendingIds.contains(child.id) ? 0.75 : 1)
     }
 
-    private func sectionHeading(_ title: String, count: String?, add: (() -> Void)?) -> some View {
+    private func sectionHeading(_ title: String, count: String?) -> some View {
         HStack(spacing: 6) {
             Text(title.uppercased()).font(.caption.weight(.semibold))
             if let count { Text(count).font(.caption).monospacedDigit() }
             Spacer()
-            if let add {
-                Button(action: add) { Label("Add", systemImage: "plus").font(.caption.weight(.semibold)) }
-                    .foregroundStyle(PaiPalette.primary500)
-                    .accessibilityLabel("Add to \(title.lowercased())")
-            }
         }
         .foregroundStyle(PaiPalette.Semantic.textMuted)
         .padding(.horizontal, 12)
@@ -630,7 +623,7 @@ struct TodoScreen: View {
         let adds = blocked == nil && todo.status != .deleted
         if !attached.isEmpty || !queued.isEmpty || adds {
             VStack(alignment: .leading, spacing: 6) {
-                sectionHeading("Files", count: String(attached.count + queued.count), add: nil)
+                sectionHeading("Files", count: String(attached.count + queued.count))
                 VStack(spacing: 0) {
                     ForEach(attached, id: \.id) { file in
                         Button {
@@ -729,7 +722,7 @@ struct TodoScreen: View {
     @ViewBuilder private func links(_ todo: Todo) -> some View {
         if !todo.links.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                sectionHeading("Links", count: nil, add: nil)
+                sectionHeading("Links", count: nil)
                 VStack(spacing: 0) {
                     ForEach(todo.links, id: \.id) { link in
                         Group {
