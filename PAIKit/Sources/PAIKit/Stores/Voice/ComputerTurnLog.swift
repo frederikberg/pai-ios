@@ -44,6 +44,7 @@ public enum ComputerTurnRules {
     public static let pausedMessage = "Paused after 3 minutes without a word"
     public static let stoppedMessage = "Paused"
     public static let microphoneStoppedMessage = "The microphone stopped. Tap Speak to go on."
+    public static let interruptedMessage = "Something else needed the microphone. Tap Speak to go on."
     public static let keptForTurnModeMessage = "Your unsent words are kept for turn mode"
     public static let sessionFaceCaption = "Inside a session the call is hands-free"
 
@@ -149,6 +150,7 @@ public struct ComputerTurnRow: Identifiable, Equatable, Sendable {
 /// events, the twin of the web's: the same events in the same order give the same rows.
 public struct ComputerTurnLog: Equatable, Sendable {
     public static let newConversationNote = "New conversation"
+    public static let dropNote = "Connection dropped here — part of Computer’s answer may be missing"
 
     public private(set) var rows: [ComputerTurnRow] = []
     private var nextLocalId = 0
@@ -181,11 +183,12 @@ public struct ComputerTurnLog: Equatable, Sendable {
         }
     }
 
-    /// Computer took a turn of his. Marks the newest row when it is his and not yet heard;
+    /// Computer took a turn of his. Marks his newest row, looking past notes (a drop's or a new
+    /// conversation's note lands after a row still being sent again), when it is not yet heard;
     /// otherwise the turn was not sent from here (Auto mode) and is added.
     public mutating func heard(_ text: String) {
-        if let last = rows.indices.last, rows[last].who == .you, !rows[last].heard {
-            rows[last].heard = true
+        if let index = rows.lastIndex(where: { $0.who != .note }), rows[index].who == .you, !rows[index].heard {
+            rows[index].heard = true
             return
         }
         rows.append(ComputerTurnRow(id: makeLocalId(), who: .you, text: text, state: .sent, heard: true))
@@ -221,8 +224,25 @@ public struct ComputerTurnLog: Equatable, Sendable {
     /// A fresh bus after the call had turns: Computer does not remember what came before. Two
     /// fresh buses with nothing between them are one new conversation.
     public mutating func ready(resumed: Bool) {
-        guard !resumed, hasTurns, rows.last?.who != .note else { return }
-        rows.append(ComputerTurnRow(id: makeLocalId(), who: .note, text: Self.newConversationNote, state: .note))
+        guard !resumed, hasTurns, !lastIsNote(Self.newConversationNote) else { return }
+        appendNote(Self.newConversationNote)
+    }
+
+    /// The socket dropped while Computer was thinking or speaking: what it said meanwhile never
+    /// reaches this phone. The answer ends where the drop cut it, a note says words may be
+    /// missing, and what comes after the drop is a row of its own.
+    public mutating func dropped() {
+        guard !rows.isEmpty, !lastIsNote(Self.dropNote) else { return }
+        finishSpeaking(as: .done)
+        appendNote(Self.dropNote)
+    }
+
+    private func lastIsNote(_ text: String) -> Bool {
+        rows.last.map { $0.who == .note && $0.text == text } ?? false
+    }
+
+    private mutating func appendNote(_ text: String) {
+        rows.append(ComputerTurnRow(id: makeLocalId(), who: .note, text: text, state: .note))
     }
 
     /// Removes his rows that were never confirmed, returning their texts oldest first.

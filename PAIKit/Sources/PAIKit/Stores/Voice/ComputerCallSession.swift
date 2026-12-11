@@ -427,6 +427,11 @@ public final class ComputerCallSession {
             await stopInternal(reason: .serverClosed)
             return
         }
+        // What Computer says while no socket is attached is lost on the server's side.
+        if phase == "generating" || phase == "speaking" {
+            turns.dropped()
+            dependencies.log("call drop cut the answer phase=\(phase)")
+        }
         connectionState = .reconnecting
         wasReconnecting = true
         dependencies.feedback(.connectionDropped(reason: detail))

@@ -73,6 +73,11 @@ final class ComputerCallController {
     /// The call's engine could not be started to keep a quiet call alive; not tried again until
     /// his next action or take, so a failing start is not retried every tick.
     private var idleEngineFailed = false
+    /// An audio interruption (a phone call, Siri, the keyboard's dictation) holds the audio session
+    /// in turn mode: the call stays up, its engine waits. Cleared by the interruption's end or by
+    /// his next action, since iOS does not always announce the end.
+    private var interruptedAt: Date?
+    private var droppedWhileInterrupted = 0
     private var audioWhileListening = 0
     private var isOpeningTurn = false
     private var isStartingCallEngine = false
@@ -220,6 +225,7 @@ final class ComputerCallController {
         guard isLive else { return }
         // A pause belongs to the turn it stopped; a switch starts afresh in the new mode.
         pause = nil
+        clearInterruption(by: "mode")
         switch target {
         case .auto:
             sendQueued = false
@@ -251,6 +257,7 @@ final class ComputerCallController {
         sendQueued = false
         awaitingAnswer = false
         idleEngineFailed = false
+        interruptedAt = nil
         queuedDownlink = []
         // One episode per call, so a drop announced during the last one cannot be updated in
         // place by this one — and so the per-cause dedup starts clean.
@@ -311,6 +318,7 @@ final class ComputerCallController {
     private func releaseAudio(reason: String) {
         audioIO.stop()
         audioOwner = .none
+        interruptedAt = nil
         pendingPlaybackChunks = 0
         isSpeaking = false
         queuedDownlink = []
@@ -369,6 +377,7 @@ final class ComputerCallController {
             let stopMs = Int(Date().timeIntervalSince(pressedAt) * 1000)
             log("turn press words_ready_ms=\(stopMs) chars=\(text.unicodeScalars.count)")
             await session.submitTurn(text: text, pressedAt: pressedAt)
+            clearInterruption(by: "send")
             // Started at the press, so the audio session stays active while Computer thinks and
             // iOS does not suspend the app in a pocket.
             await startCallEngine(forwardingMic: false, reason: "send")
@@ -379,7 +388,7 @@ final class ComputerCallController {
     func switchToTyping() async {
         setInput(.type)
         turnNotice = nil
-        idleEngineFailed = false
+        clearInterruption(by: "type")
         guard voice.isRecording(draftKey: draftKey), !sendQueued else { return }
         await stopTake(reason: "type", keepSessionActive: handover == .hold)
         await session.noteVoiceTurn(open: false)
@@ -390,7 +399,7 @@ final class ComputerCallController {
         setInput(.voice)
         pause = nil
         turnNotice = nil
-        idleEngineFailed = false
+        clearInterruption(by: "speak")
         listenDebounce.reset()
     }
 
@@ -445,7 +454,8 @@ final class ComputerCallController {
                 log(
                     "turn alive phase=\(session.phase) owner=\(audioOwner.rawValue)"
                         + " background=\(UIApplication.shared.applicationState != .active)"
-                        + " text_turns=\(session.textTurns) state=\(session.connectionState)")
+                        + " text_turns=\(session.textTurns) state=\(session.connectionState)"
+                        + " interrupted=\(interruptedAt != nil)")
             }
             if session.textTurns {
                 await stepTurnMode(now: now)
@@ -516,7 +526,7 @@ final class ComputerCallController {
             && queuedDownlink.isEmpty && !session.hasUnconfirmedTurns && !awaitingAnswer
         let wantsVoice =
             input == .voice && pause == nil && !sendQueued && audioOwner != .dictation && !isOpeningTurn
-            && voice.state == .idle
+            && voice.state == .idle && interruptedAt == nil
         if listenDebounce.update(quiet: quiet && wantsVoice, at: now) {
             listenDebounce.reset()
             await openVoiceTurn()
@@ -526,7 +536,7 @@ final class ComputerCallController {
         // forwarded, so the app keeps running behind the lock screen and Computer's next words
         // play at once. Not while a take is about to open, and not before the call is up.
         if audioOwner == .none, !(quiet && wantsVoice), session.connectionState != .connecting, !idleEngineFailed,
-            !isStartingCallEngine, !isOpeningTurn
+            !isStartingCallEngine, !isOpeningTurn, interruptedAt == nil
         {
             await startCallEngine(forwardingMic: false, reason: Self.idleReason)
             if audioOwner == .none { idleEngineFailed = true }
@@ -643,6 +653,12 @@ final class ComputerCallController {
             if audioWhileListening == 1 { log("audio while listening n=1 phase=\(session.phase)") }
         }
         guard (audioOwner == .callReply || audioOwner == .callDuplex), audioIO.isRunning, !isStartingCallEngine else {
+            // Nothing can play until the interruption ends, which may be minutes away; the words
+            // are in the list as text.
+            if interruptedAt != nil, audioOwner != .dictation {
+                droppedWhileInterrupted += 1
+                return
+            }
             queuedDownlink.append((ref, pcm))
             if audioOwner == .none, session.textTurns {
                 Task { await startCallEngine(forwardingMic: false, reason: "audio") }
@@ -736,24 +752,97 @@ final class ComputerCallController {
         }
     }
 
-    /// Mirrors `VoiceRecorderController.observeInterruptions()`, simplified: a call with
-    /// Computer has no paused/resume state of its own to preserve — the system already took the
-    /// microphone by the time `.began` fires, so the call ends rather than waiting to see whether
-    /// `.ended` ever arrives.
+    /// The system took the audio session (a phone call, Siri, the keyboard's own dictation): the
+    /// engine running on it has already stopped when `.began` arrives.
+    ///
+    /// A streaming call (Auto, a session's call) ends: its microphone is the whole of his side, and
+    /// the screen has no state that would show it deaf. A turn-mode call stays up, because the
+    /// socket and his field need no audio: the call's engine stops and starts again at `.ended`,
+    /// and his running take pauses and resumes itself (`VoiceRecorderController`). Which of the two
+    /// is decided by `textTurns`, not by `audioOwner`: the call's engine holds the audio in both.
     private func observeInterruptions() {
         interruptionObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification, object: audioSession, queue: .main
         ) { [weak self] notification in
             guard
                 let typeValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                AVAudioSession.InterruptionType(rawValue: typeValue) == .began
+                let type = AVAudioSession.InterruptionType(rawValue: typeValue)
             else { return }
+            let optionsValue = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
+            let shouldResume =
+                optionsValue.map { AVAudioSession.InterruptionOptions(rawValue: $0).contains(.shouldResume) } ?? false
+            let reason = notification.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt
             Task { @MainActor [weak self] in
                 guard let self, self.isLive else { return }
-                self.log("call interrupted owner=\(self.audioOwner.rawValue)")
-                self.toasts.show("Computer ended — something else needed the microphone.")
-                await self.end()
+                switch type {
+                case .began:
+                    await self.interruptionBegan(reason: reason)
+                case .ended:
+                    self.interruptionEnded(shouldResume: shouldResume)
+                @unknown default:
+                    break
+                }
             }
+        }
+    }
+
+    private func interruptionBegan(reason: UInt?) async {
+        log(
+            "call interrupted owner=\(audioOwner.rawValue) text_turns=\(session.textTurns) input=\(input.rawValue)"
+                + " phase=\(session.phase) reason=\(reason.map(String.init) ?? "-")"
+                + " background=\(UIApplication.shared.applicationState != .active)")
+        guard session.textTurns else {
+            toasts.show("Computer ended — something else needed the microphone.")
+            await end()
+            return
+        }
+        interruptedAt = Date()
+        droppedWhileInterrupted = 0
+        if audioOwner == .callReply || audioOwner == .callDuplex {
+            audioIO.stop(deactivatingSession: false)
+            audioOwner = .none
+        }
+        // Buffers on the stopped engine never report played; left counted, they would keep the
+        // microphone from ever opening again.
+        dropLocalPlayback()
+        // The microphone would otherwise be said to listen while it cannot.
+        if input == .voice, pause == nil, audioOwner != .dictation {
+            pause = .stopped
+            turnNotice = ComputerTurnRules.interruptedMessage
+        }
+    }
+
+    /// `shouldResume` false means another app now holds the audio on purpose: the call's engine
+    /// waits for his next action rather than taking the audio back.
+    private func interruptionEnded(shouldResume: Bool) {
+        guard let since = interruptedAt else {
+            log("call interruption ended should_resume=\(shouldResume) owner=\(audioOwner.rawValue)")
+            return
+        }
+        log(
+            "call interruption ended should_resume=\(shouldResume) after_ms=\(Int(Date().timeIntervalSince(since) * 1000))"
+                + " owner=\(audioOwner.rawValue) dropped=\(droppedWhileInterrupted)")
+        guard shouldResume else {
+            turnNotice = ComputerTurnRules.interruptedMessage
+            return
+        }
+        clearInterruption(by: "ended")
+        // Only the pause this interruption made, recognised by its line; one his own action or a
+        // returned turn made since stays.
+        if pause == .stopped, turnNotice == ComputerTurnRules.interruptedMessage {
+            pause = nil
+            turnNotice = nil
+        }
+    }
+
+    /// The call may run audio again: at the interruption's end or his next action. A clear `by` an
+    /// action means iOS never announced the end.
+    private func clearInterruption(by cause: String) {
+        idleEngineFailed = false
+        guard let since = interruptedAt else { return }
+        interruptedAt = nil
+        if cause != "ended" {
+            log("call interruption cleared by=\(cause) after_ms=\(Int(Date().timeIntervalSince(since) * 1000))")
         }
     }
 

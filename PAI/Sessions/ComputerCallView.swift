@@ -408,6 +408,7 @@ private struct ComputerTurnRowView: View {
             Text(row.text)
                 .font(PaiTypography.caption.font)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
+                .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
         case .you:
             yours
