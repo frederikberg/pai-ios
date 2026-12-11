@@ -22,9 +22,12 @@ struct TodoAddDeskSection: Equatable {
 /// written in the panel itself, under the line.
 ///
 /// The keyboard's Return key is Send: it adds the todo and leaves the sheet open with the line
-/// ready for the next one and the view's defaults back in place, as the round arrow does. A strip
-/// on the keyboard carries an @ key for tags. A note above the sheet opens the todo just made. What is typed
-/// is kept on the device until it is sent or discarded, and closing with words typed asks first.
+/// ready for the next one and the view's defaults back in place, as the round arrow does. While
+/// the caret is in a word starting with # or @, the row of field icons above the keyboard shows the
+/// person's tags instead, narrowing as the word is typed; a tap writes one out. A tag chip that
+/// names a tag the person does not have yet says "new". A note above the sheet opens the todo just
+/// made. What is typed is kept on the device until it is sent or discarded, and closing with words
+/// typed asks first.
 ///
 /// Opened on a todo (`parent`) it adds subtasks, with everything a todo's sheet can do. The
 /// sparkle switches to describing: plain words go to a model when sent, and every todo it reads
@@ -71,6 +74,14 @@ struct TodoAddSheet: View {
     @State private var pickingFile = false
     @State private var reading = false
     @State private var failure: TodosComposeFailure?
+    /// The line and the caret in it, as the field last reported them.
+    @State private var lineCaret: TodoLineCaret?
+    /// The next edit the field makes to the line: a tag written out, a tag marker typed.
+    @State private var lineEdit: TodoLineEdit?
+    /// The tag row was closed for the word the caret is in.
+    @State private var tagRowOff = false
+    /// A fixture launch shows the tag row with the keyboard down, for the word at the line's end.
+    @State private var fixtureCaret = false
 
     /// What the sheet says above itself about the todo just sent.
     private struct Notice: Identifiable, Equatable {
@@ -173,6 +184,65 @@ struct TodoAddSheet: View {
         }
     }
 
+    // MARK: - Tags offered while typing
+
+    /// The tag word the caret is in, while the line is typed into and the person's tags are known.
+    private var tagWord: TodoTagSuggest.Word? {
+        guard mode == .line, picker == nil, todos.me != nil, titleFocused || fixtureCaret,
+            let lineCaret, lineCaret.text == draft.text, let offset = lineCaret.offset
+        else { return nil }
+        return TodoTagSuggest.word(in: draft.text, caret: offset)
+    }
+
+    /// The tags of the list the todo goes into, every list's while it has none.
+    private var knownTags: [TodoTagSuggest.Known] {
+        TodoTagSuggest.known(todos.me?.tags ?? [], listId: values.listId)
+    }
+
+    /// What the row offers for the word: the todo's other tags (picked, typed elsewhere in the
+    /// line, a view's default still on) are left out.
+    private var tagItems: [TodoTagSuggest.Item] {
+        guard let tagWord else { return [] }
+        let viewTags = (place.defaults?.tags ?? []).filter { !dismissed.contains("tag:\($0)") }
+        let typed = TodoTagSuggest.typedTags(in: draft.text, except: tagWord)
+        return TodoTagSuggest.items(for: tagWord, known: knownTags, onTodo: picks.tags + viewTags + typed)
+    }
+
+    private var suggesting: Bool { tagWord != nil && !tagRowOff && !tagItems.isEmpty }
+
+    /// Unknown is not new: before `/me` has answered no tag is called new.
+    private func isNewTag(_ name: String) -> Bool {
+        todos.me != nil && TodoTagSuggest.isNew(name, known: knownTags)
+    }
+
+    /// A tap on an entry of the row: the word becomes that tag, the keyboard stays up.
+    private func acceptTag(_ item: TodoTagSuggest.Item) {
+        guard let tagWord else { return }
+        lineEdit = TodoLineEdit(
+            text: draft.text, insertion: TodoTagSuggest.insertion(of: item.name, for: tagWord, in: draft.text))
+    }
+
+    private func caretMoved(_ caret: TodoLineCaret) {
+        if fixtureCaret { return }
+        lineCaret = caret
+    }
+
+    /// What the row saw, into the on-device diagnostics log: whether swipe typing and dictation
+    /// after a marker arrive as one word is only known from a phone.
+    private func logTagWord(_ word: TodoTagSuggest.Word?) {
+        let seen = word.map { "\($0.sigil)\($0.prefix) at \($0.start)..<\($0.end)" } ?? "none"
+        let offset = lineCaret?.offset.map { (at: Int) -> String in String(at) } ?? "-"
+        let around = lineCaret.map { String($0.text.suffix(24)) } ?? ""
+        AppVoiceDiagnosticsLog.shared.log(
+            .info, "todo-tags", "word \(seen), caret \(offset), line ends \"\(around)\", rows \(tagItems.count)")
+    }
+
+    private func tagRowShown(_ shown: Bool) {
+        if shown, UIAccessibility.isVoiceOverRunning {
+            UIAccessibility.post(notification: .announcement, argument: "Tag suggestions")
+        }
+    }
+
     private var canSend: Bool {
         !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !reading
             && dictation?.wordsAreOnTheWay != true
@@ -191,7 +261,7 @@ struct TodoAddSheet: View {
     /// Built in steps, each a short chain with its values typed beforehand: as one chain the
     /// sheet is more than the type checker takes in one expression.
     var body: some View {
-        facts(on: viewer(on: lifecycle))
+        tagFacts(on: facts(on: viewer(on: lifecycle)))
             .recordScreen(draftKey: Self.describeKey)
     }
 
@@ -211,6 +281,18 @@ struct TodoAddSheet: View {
     }
 
     /// What the sheet says about itself to a fixture run.
+    private func tagFacts(on sheet: some View) -> some View {
+        let items: [TodoTagSuggest.Item] = suggesting ? tagItems : []
+        let newEntry: Bool = items.contains { (item: TodoTagSuggest.Item) -> Bool in item.kind == .new }
+        let newChips: Int = chips.filter { (chip: TodoAddChip) -> Bool in chip.kind == "tag" && isNewTag(chip.label) }
+            .count
+        return
+            sheet
+            .fixtureFact("todosAddTagRow", String(items.count))
+            .fixtureFact("todosAddTagRowNew", newEntry ? "1" : "0")
+            .fixtureFact("todosAddNewTags", String(newChips))
+    }
+
     private func facts(on sheet: some View) -> some View {
         let chips: [TodoAddChip] = self.chips
         let modeName: String = mode == .line ? "line" : "describe"
@@ -259,6 +341,12 @@ struct TodoAddSheet: View {
             .onChange(of: entry) { (_: TodoEntryDraft, entry: TodoEntryDraft) in
                 if restored { kept.keep(entry, for: keptKey) }
             }
+            .onChange(of: tagWord) { (old: TodoTagSuggest.Word?, word: TodoTagSuggest.Word?) in
+                // Closing the row holds for one word; the next one offers again.
+                if old?.start != word?.start { tagRowOff = false }
+                logTagWord(word)
+            }
+            .onChange(of: suggesting) { (_: Bool, shown: Bool) in tagRowShown(shown) }
     }
 
     private var sheetBody: some View {
@@ -308,6 +396,10 @@ struct TodoAddSheet: View {
                 }
             }
             if let count = PaiFixtureLaunch.requestedTodosFiles() { hold(Self.fixtureFiles(count)) }
+            if initialText != nil, PaiFixtureLaunch.requestedTodosAdd() != nil {
+                lineCaret = TodoLineCaret(text: draft.text, offset: draft.text.utf16.count)
+                fixtureCaret = true
+            }
             if let text = PaiFixtureLaunch.requestedTodosDetails() {
                 details = text
                 openDetails()
@@ -387,7 +479,8 @@ struct TodoAddSheet: View {
                 if titleFocused != focused { titleFocused = focused }
                 if focused, picker != nil { withAnimation(.easeOut(duration: 0.2)) { picker = nil } }
             },
-            onReturn: send, onPasteImages: { images in stage(images) })
+            onReturn: send, onPasteImages: { images in stage(images) },
+            onCaret: { (caret: TodoLineCaret) in caretMoved(caret) }, edit: lineEdit)
         if !overflow.isEmpty {
             Label("The dimmed part goes to the top of the description", systemImage: "text.alignleft")
                 .font(.caption)
@@ -410,26 +503,41 @@ struct TodoAddSheet: View {
             .accessibilityLabel(details.isEmpty ? "Add a description" : "Description: \(detailsLine)")
         }
         heldFiles
-        TodoFieldChips(chips: chips, tagColor: tagColor, onTap: tapChip)
+        TodoFieldChips(
+            chips: chips, tagColor: tagColor, isNewTag: { (name: String) -> Bool in isNewTag(name) }, onTap: tapChip)
         ForEach(draft.issues, id: \.self) { issue in
             Text(issue).font(.footnote).foregroundStyle(PaiPalette.Semantic.textSecondary)
         }
-        TodoFieldRail(
-            editing: editing, open: picker, onPick: pickFromRail, onPhoto: { pickingPhoto = true },
-            onFile: { pickingFile = true },
-            onTagPicker: mode == .line ? { openPicker(.tags) } : nil
-        ) {
-            if parent == nil {
-                TodoRailButton(systemImage: "sparkles", label: "Describe it in plain words instead", action: switchMode)
+        if suggesting, let tagWord {
+            TodoTagRail(
+                word: tagWord, items: tagItems, tagColor: tagColor,
+                onPick: { (item: TodoTagSuggest.Item) in acceptTag(item) }, onClose: { tagRowOff = true },
+                onTagPicker: { openPicker(.tags) }
+            ) {
+                railEnd(describes: false)
             }
-            if TodoKeyboard.shared.isUp {
-                TodoRailButton(
-                    systemImage: "keyboard.chevron.compact.down", label: "Hide keyboard", action: lowerKeyboard)
+        } else {
+            TodoFieldRail(
+                editing: editing, open: picker, onPick: pickFromRail, onPhoto: { pickingPhoto = true },
+                onFile: { pickingFile = true },
+                onTagPicker: mode == .line ? { openPicker(.tags) } : nil
+            ) {
+                railEnd(describes: parent == nil)
             }
-            TodoRailButton(
-                systemImage: "arrow.up", label: parent == nil ? "Add todo" : "Add subtask", prominent: true,
-                disabled: !canSend, action: send)
         }
+    }
+
+    /// The rail's right side. The tag row leaves out describing, so its chips get that room.
+    @ViewBuilder private func railEnd(describes: Bool) -> some View {
+        if describes {
+            TodoRailButton(systemImage: "sparkles", label: "Describe it in plain words instead", action: switchMode)
+        }
+        if TodoKeyboard.shared.isUp {
+            TodoRailButton(systemImage: "keyboard.chevron.compact.down", label: "Hide keyboard", action: lowerKeyboard)
+        }
+        TodoRailButton(
+            systemImage: "arrow.up", label: parent == nil ? "Add todo" : "Add subtask", prominent: true,
+            disabled: !canSend, action: send)
     }
 
     /// The description, written where its line was: the keyboard stays up and moves to it, and
@@ -558,18 +666,23 @@ struct TodoAddSheet: View {
         withAnimation(.easeOut(duration: 0.2)) { picker = next }
     }
 
-    /// A rail icon: # types the tag marker into the line and leaves the keyboard up with the
-    /// cursor after it (a tag is typed as `#name`, read as the rest of the line is); the other
-    /// fields open their picker.
+    /// A rail icon: # types the tag marker at the caret (the line's end when none is known) and
+    /// leaves the keyboard up with the cursor after it, which brings up the tag row; inside a tag
+    /// word whose row was closed it opens the row again. The other fields open their picker.
     private func pickFromRail(_ next: TodoPicker) {
         guard next == .tags, mode == .line else {
             openPicker(next)
             return
         }
         pickerStep = nil
+        if tagWord != nil, tagRowOff {
+            tagRowOff = false
+            return
+        }
         let text = draft.text
-        let needsSpace = text.last.map { !$0.isWhitespace } ?? false
-        draft.text = text + (needsSpace ? " #" : "#")
+        let caret = lineCaret?.text == text ? lineCaret?.offset : nil
+        lineEdit = TodoLineEdit(
+            text: text, insertion: TodoTagSuggest.marker(in: text, caret: caret ?? text.utf16.count))
         withAnimation(.easeOut(duration: 0.2)) { picker = nil }
         titleFocused = true
     }

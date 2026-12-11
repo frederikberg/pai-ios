@@ -137,6 +137,7 @@ actor FakeTodosServer: TodosBackend {
                 row.ref = "T-\(number)"
                 row.title = op.string("title")!
                 row.tags = op.strings("tags") ?? []
+                madeTags += row.tags.filter { name in !madeTags.contains { $0.lowercased() == name.lowercased() } }
                 row.parentId = op.string("parent")
                 row.childrenOpen = 0
                 row.created.source = source.rawValue
@@ -303,6 +304,10 @@ actor FakeTodosServer: TodosBackend {
     private var meFailures = 0
     func failNextMe(_ count: Int = 1) { meFailures = count }
 
+    /// Tag names creates put on todos: the server makes a tag the first time it is used, and
+    /// `/me` lists it from then on.
+    private var madeTags: [String] = []
+
     func todosMe() async throws -> TodosMeAnswer {
         if meHeld { await withCheckedContinuation { meWaiters.append($0) } }
         try reach()
@@ -312,10 +317,20 @@ actor FakeTodosServer: TodosBackend {
         }
         meReads += 1
         let sample = try TodosWireSamples.decode(TodosMeAnswer.self, "me")
-        guard let principal else { return sample }
+        let made = madeTags.filter { name in !sample.tags.contains { $0.name.lowercased() == name.lowercased() } }
+        let tags =
+            sample.tags
+            + made.map { name in
+                TodoTag(
+                    id: "made-tag-\(name.lowercased())", listId: sample.lists[0].id, name: name, color: nil, icon: nil,
+                    quiet: false,
+                    openCount: 1)
+            }
         return TodosMeAnswer(
-            principal: principal, userId: sample.userId, displayName: "Someone", actorKind: .human,
-            lists: sample.lists, prefs: sample.prefs, views: sample.views, tags: sample.tags, seq: sample.seq,
+            principal: principal ?? sample.principal, userId: sample.userId,
+            displayName: principal == nil ? sample.displayName : "Someone",
+            actorKind: principal == nil ? sample.actorKind : .human,
+            lists: sample.lists, prefs: sample.prefs, views: sample.views, tags: tags, seq: sample.seq,
             nudgeDevices: sample.nudgeDevices)
     }
 

@@ -619,7 +619,9 @@ public final class TodosStore {
             signedOut = false
             accept(head, result)
             acceptedDesk = acceptedDesk || head.ops.contains(where: Self.touchesDesk)
-            acceptedReference = acceptedReference || head.ops.contains(where: Self.touchesReference)
+            acceptedReference =
+                acceptedReference || head.ops.contains(where: Self.touchesReference)
+                || head.ops.contains { Self.namesNewTag($0, known: me?.tags ?? []) }
         }
         if acceptedReference { await refreshMe() }
         if acceptedDesk { await refreshToday() }
@@ -860,6 +862,19 @@ public final class TodosStore {
     /// Ops that change what `/me` carries: lists, members, tags, views, preferences.
     static func touchesReference(_ op: TodoOp) -> Bool {
         ["view.", "list.", "member.", "tag.", "prefs.", "key."].contains { op.name.hasPrefix($0) }
+    }
+
+    /// Ops that put a tag on a todo that `/me` does not list: the server makes the tag, and the
+    /// add line calls it new until `/me` is read again.
+    static func namesNewTag(_ op: TodoOp, known: [TodoTag]) -> Bool {
+        let names: [String]
+        switch op.name {
+        case "todo.create": names = op.strings("tags") ?? []
+        case "todo.tag": names = op.strings("add") ?? []
+        default: return false
+        }
+        let have = Set(known.map { $0.name.lowercased() })
+        return names.contains { !have.contains($0.lowercased()) }
     }
 
     // MARK: - Reading

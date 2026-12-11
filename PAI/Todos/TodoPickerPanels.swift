@@ -626,15 +626,10 @@ struct TodoTagChoices: View {
 
     /// The tags of the todo's list, or every tag while it has none yet; its own tags among them.
     private var known: [String] {
-        let all = environment.todos.me?.tags ?? []
-        let own = all.filter { editing.values.listId == nil || $0.listId == editing.values.listId }
-        var counts: [String: (name: String, count: Int)] = [:]
-        for tag in own {
-            let key = tag.name.lowercased()
-            counts[key] = (counts[key]?.name ?? tag.name, (counts[key]?.count ?? 0) + tag.openCount)
-        }
-        for name in editing.values.tags where counts[name.lowercased()] == nil { counts[name.lowercased()] = (name, 0) }
-        return counts.values.sorted { ($0.count, $1.name.lowercased()) > ($1.count, $0.name.lowercased()) }.map(\.name)
+        TodoTagSuggest.known(
+            environment.todos.me?.tags ?? [], listId: editing.values.listId, adding: editing.values.tags
+        )
+        .map(\.name)
     }
 
     private func isOn(_ name: String) -> Bool {
