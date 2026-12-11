@@ -99,10 +99,21 @@ extension PaiApiClient {
     public func createNote(
         name: String, summary: String? = nil, body: String? = nil, containerId: String? = nil
     ) async throws -> NoteDetail {
+        try await createNote(name: name, summary: summary, body: body, containerId: containerId, clientNoteId: nil)
+    }
+
+    /// `clientNoteId` makes the create safe to repeat: the server answers a second create of the
+    /// same person with the same id with the note the first one made, and makes nothing. A server
+    /// that does not know the key ignores it.
+    public func createNote(
+        name: String, summary: String? = nil, body: String? = nil, containerId: String? = nil,
+        clientNoteId: String?
+    ) async throws -> NoteDetail {
         var payload: [String: JSONValue] = ["name": .string(name)]
         if let summary { payload["summary"] = .string(summary) }
         if let body { payload["body"] = .string(body) }
         if let containerId { payload["container_id"] = .string(containerId) }
+        if let clientNoteId { payload["client_note_id"] = .string(clientNoteId) }
         return try await send(path: "/api/notes", method: "POST", body: try Self.encodeJSON(payload))
     }
 

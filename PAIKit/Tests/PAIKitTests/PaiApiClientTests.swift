@@ -245,6 +245,25 @@ final class PaiApiClientTests: XCTestCase {
         XCTAssertEqual(result.deliveredClientIds, [])
     }
 
+    /// The share sheet's retry relies on the server reading the id under this key; a server that
+    /// ignores an unknown key makes a second note without anything failing.
+    func testCreateNoteSendsTheClientNoteIdOnlyWhenOneIsGiven() async throws {
+        let note =
+            #"{"id":"n1","name":"N","summary":null,"container_id":null,"favourite":false,"tags":[],"updated_at_ms":1,"#
+            + #""pending_delete":false,"frontmatter":null,"body":"","content_hash":"h"}"#
+        stubJSON(note)
+        let client = try makeClient()
+        _ = try await client.createNote(name: "N", clientNoteId: "c0ffee")
+        let sent = try JSONSerialization.jsonObject(with: XCTUnwrap(PaiStubURLProtocol.capturedBody)) as? [String: Any]
+        XCTAssertEqual(sent?["client_note_id"] as? String, "c0ffee")
+
+        stubJSON(note)
+        _ = try await client.createNote(name: "N")
+        let plain = try JSONSerialization.jsonObject(with: XCTUnwrap(PaiStubURLProtocol.capturedBody)) as? [String: Any]
+        XCTAssertEqual(plain?["name"] as? String, "N")
+        XCTAssertNil(plain?["client_note_id"], "a create that is not retried stays the request it always was")
+    }
+
     func testPostMessageDecodesAWithdrawnRefusalAndDefaultsItToFalse() throws {
         let refused = try JSONDecoder().decode(
             PostMessageResponse.self,
