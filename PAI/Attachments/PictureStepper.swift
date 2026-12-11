@@ -13,12 +13,15 @@ final class PictureStepper {
     private let apiClient: PaiApiClient
     private let paths: [String]
     private var current: String
+    private let versions: [String: Int]
     private var unavailable: Set<String> = []
 
-    private init(sessionID: String, apiClient: PaiApiClient, paths: [String], current: String) {
+    private init(sessionID: String, apiClient: PaiApiClient, paths: [String], versions: [String: Int], current: String)
+    {
         self.sessionID = sessionID
         self.apiClient = apiClient
         self.paths = paths
+        self.versions = versions
         self.current = current
     }
 
@@ -29,7 +32,9 @@ final class PictureStepper {
     ) -> FilePreviewTarget.Step? {
         let paths = SessionPictures.paths(in: messages)
         guard paths.count > 1, paths.contains(path) else { return nil }
-        let stepper = PictureStepper(sessionID: sessionID, apiClient: apiClient, paths: paths, current: path)
+        let stepper = PictureStepper(
+            sessionID: sessionID, apiClient: apiClient, paths: paths,
+            versions: SessionPictures.versions(in: messages), current: path)
         return { direction in await stepper.stepped(direction) }
     }
 
@@ -48,7 +53,7 @@ final class PictureStepper {
     /// The picture's bytes from the transcript's thumbnail cache when it holds them, else from the
     /// attachment route.
     private func target(for path: String) async -> FilePreviewTarget? {
-        let key = SessionInlineImageCache.key(sessionID: sessionID, path: path)
+        let key = SessionPictures.cacheKey(sessionID: sessionID, path: path, version: versions[path])
         let data: Data
         if let entry = SessionInlineImageCache.shared.entry(for: key) {
             data = entry.data

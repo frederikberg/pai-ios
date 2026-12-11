@@ -29,7 +29,10 @@ struct SessionInlineImageView: View {
     @State private var previewTarget: FilePreviewTarget?
 
     private var filename: String { attachmentFilename(path) }
-    private var key: String { SessionInlineImageCache.key(sessionID: sessionID, path: path) }
+    private var key: String {
+        SessionInlineImageCache.shared.key(
+            sessionID: sessionID, path: path, messages: transcript.messages[sessionID] ?? [])
+    }
 
     var body: some View {
         content
@@ -164,7 +167,28 @@ final class SessionInlineImageCache {
         return cache
     }()
 
-    static func key(sessionID: String, path: String) -> String { "\(sessionID)\n\(path)" }
+    /// The key for `path` as the session's messages show it now: a path a newer message offers
+    /// again is a new key, so the picture is fetched once more. The path-to-version map is rebuilt
+    /// only when the loaded messages change, since every thumbnail on screen asks on each draw.
+    func key(sessionID: String, path: String, messages: [Message]) -> String {
+        SessionPictures.cacheKey(
+            sessionID: sessionID, path: path, version: versions(sessionID: sessionID, messages: messages)[path])
+    }
+
+    func versions(sessionID: String, messages: [Message]) -> [String: Int] {
+        let stamp = VersionStamp(count: messages.count, lastID: messages.last?.id)
+        if let memo = versionMemo[sessionID], memo.stamp == stamp { return memo.versions }
+        let versions = SessionPictures.versions(in: messages)
+        versionMemo[sessionID] = (stamp, versions)
+        return versions
+    }
+
+    private struct VersionStamp: Equatable {
+        let count: Int
+        let lastID: Int?
+    }
+
+    private var versionMemo: [String: (stamp: VersionStamp, versions: [String: Int])] = [:]
 
     func entry(for key: String) -> Entry? { cache.object(forKey: key as NSString) }
 
