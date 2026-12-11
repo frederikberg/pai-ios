@@ -75,9 +75,34 @@ struct VoiceSoundSections: View {
         ) {
             RegistryRows(store: registry, keys: ["default_voice_id"])
         }
+        ScopedSection(
+            title: "Computer turn mode", scope: .thisDevice,
+            footer:
+                "Between your turn and Computer's answer the microphone passes from one audio engine to the other. Hold keeps the audio session active across the hand-over; Release lets each side start it afresh. If a headset or the locked phone misbehaves in turn mode, try the other."
+        ) {
+            TurnModeAudioRow()
+        }
         ScopedSection(title: "Diagnosing", registry: registry, keys: ["debug_recordings_enabled"]) {
             RegistryRows(store: registry, keys: ["debug_recordings_enabled"])
         }
+    }
+}
+
+/// "Turn mode audio": how this phone hands the audio session between his dictated turn and
+/// Computer's answer (`ComputerTurnAudioHandover`). Read at every hand-over, so a change applies
+/// from the next one; the voice diagnostics log names the position each hand-over used.
+struct TurnModeAudioRow: View {
+    @AppStorage(ComputerTurnRules.handoverDefaultsKey) private var handover = ComputerTurnAudioHandover.hold.rawValue
+
+    var body: some View {
+        Picker("Turn mode audio", selection: $handover) {
+            Text("Hold").tag(ComputerTurnAudioHandover.hold.rawValue)
+            Text("Release").tag(ComputerTurnAudioHandover.release.rawValue)
+        }
+        .onChange(of: handover) { _, value in
+            AppVoiceDiagnosticsLog.shared.log(.info, .mode, "turn audio handover set to=\(value)")
+        }
+        .accessibilityIdentifier("turn-mode-audio")
     }
 }
 

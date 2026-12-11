@@ -445,6 +445,9 @@ public final class VoiceUplinkSession {
         case let .takeState(takeId, takeState, _, _):
             guard takeId == currentTakeId else { break }
             lastTakeState = takeState
+        case .turn, .heard, .said:
+            // Computer's turn-mode frames; a dictation bus never carries them.
+            break
         case .unrecognized:
             break
         }

@@ -28,10 +28,11 @@ enum ComputerCallEntry {
         }
         environment.router.surface(.computerCall)
         Task {
+            // A call already running is joined; its own turn-mode take is never stopped here.
+            guard connection.computerCall.session.canStart else { return }
             if connection.voice.state != .idle {
                 await connection.voice.stop()
             }
-            guard connection.computerCall.session.canStart else { return }
             await connection.computerCall.start(connectSession: connectSession)
         }
     }

@@ -524,7 +524,7 @@ final class AppEnvironment {
             settingsStore: settingsStore, drafts: draftStore, toasts: toasts)
         let computerCall = ComputerCallController(
             requestFactory: factory, authToken: { [tokens] in tokens.read() }, settingsStore: settingsStore,
-            toasts: toasts)
+            voice: voice, drafts: draftStore, toasts: toasts)
         let wakeWordSamples = WakeWordSampleCaptureController(
             apiClient: client, storage: defaults, voice: voice, computerCall: computerCall)
 

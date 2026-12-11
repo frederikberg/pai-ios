@@ -126,10 +126,16 @@ final class ComputerAudioIO: RecoverableAudioInput, @unchecked Sendable {
         node.play()
     }
 
-    func stop() {
+    /// `deactivatingSession: false` leaves the audio session active for the engine that takes the
+    /// microphone next (turn mode's dictation, with "Turn mode audio" on Hold).
+    func stop(deactivatingSession: Bool = true) {
         tearDownGraph()
+        guard deactivatingSession else { return }
         try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
     }
+
+    /// Whether the graph is up and a chunk handed to ``play(pcm16le:onFinished:)`` would play.
+    var isRunning: Bool { playerNode != nil && engine.isRunning }
 
     /// Rebuilds the graph against whatever the input is now, without deactivating the session — a
     /// deactivation would hand a Bluetooth headset back to its output-only profile and provoke
@@ -160,23 +166,19 @@ final class ComputerAudioIO: RecoverableAudioInput, @unchecked Sendable {
     /// `onFinished` fires once this chunk has genuinely finished rendering — the receipt
     /// `ComputerCallSession.notePlayed(ref:)` needs — never merely when it was scheduled. Called
     /// on whatever queue `AVAudioPlayerNode` itself calls back on, not necessarily the main actor.
-    func play(pcm16le data: Data, onFinished: @escaping @Sendable () -> Void) {
-        guard let playerNode, let playbackFormat else {
-            onFinished()
-            return
-        }
+    ///
+    /// Returns `false`, and never calls `onFinished`, when nothing was scheduled: the graph is not
+    /// running, or the chunk holds no samples. A chunk that never played must not be reported as
+    /// played.
+    @discardableResult
+    func play(pcm16le data: Data, onFinished: @escaping @Sendable () -> Void) -> Bool {
+        guard let playerNode, let playbackFormat, engine.isRunning else { return false }
         let sampleCount = data.count / 2
         guard sampleCount > 0,
             let buffer = AVAudioPCMBuffer(pcmFormat: playbackFormat, frameCapacity: AVAudioFrameCount(sampleCount))
-        else {
-            onFinished()
-            return
-        }
+        else { return false }
         buffer.frameLength = AVAudioFrameCount(sampleCount)
-        guard let channelData = buffer.int16ChannelData else {
-            onFinished()
-            return
-        }
+        guard let channelData = buffer.int16ChannelData else { return false }
         // `loadUnaligned` rather than `bindMemory`: this payload is `data.suffix(from:)` off a
         // larger buffer (`VoiceSocketProtocol.unpackDownlinkAudio`), so it is not guaranteed to
         // be 2-byte aligned — binding misaligned memory to `Int16` is undefined behavior even
@@ -191,6 +193,7 @@ final class ComputerAudioIO: RecoverableAudioInput, @unchecked Sendable {
         playerNode.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in
             onFinished()
         }
+        return true
     }
 
     /// A barge-in: drop everything buffered for playback right now, without waiting for it to

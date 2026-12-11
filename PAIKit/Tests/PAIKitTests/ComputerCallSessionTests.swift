@@ -283,10 +283,10 @@ final class ComputerCallSessionTests: XCTestCase {
         _ = await startTask.value
     }
 
-    /// Computer's own engine acts on none of these, so a frame sent while it owns the bus is one
-    /// the backend reads and discards. Dropping it here is what keeps "the screen offers a
-    /// control" and "the control does something" the same claim.
-    func testACommandIsNotSentWhileComputerOwnsTheBus() async {
+    /// Computer's own engine acts on none of the call's kinds, so a frame sent while it owns the
+    /// bus is one the backend reads and discards. Dropping it here is what keeps "the screen
+    /// offers a control" and "the control does something" the same claim.
+    func testACallCommandIsNotSentWhileComputerOwnsTheBus() async {
         let transport = FakeComputerCallTransport()
         let session = makeSession(transport: transport)
 
@@ -297,10 +297,15 @@ final class ComputerCallSessionTests: XCTestCase {
         await waitUntil { session.connectionState == .active }
         let before = await transport.sentFrames.count
 
-        await session.send(command: .stop)
+        await session.send(command: .wake)
 
         let after = await transport.sentFrames.count
         XCTAssertEqual(before, after)
+
+        // Stop halts Computer's own reply, so it does reach Computer.
+        await session.send(command: .stop)
+        let frames = await transport.sentFrames
+        XCTAssertEqual(frames.last, .command(.stop))
 
         await session.end()
         _ = await startTask.value
@@ -550,5 +555,187 @@ final class ComputerCallSessionTests: XCTestCase {
 
         await session.end()
         _ = await startTask.value
+    }
+
+    // MARK: - Turn mode
+
+    private func startTurnCall(
+        _ session: ComputerCallSession, _ transport: FakeComputerCallTransport
+    ) async -> Task<Void, Never> {
+        let startTask = Task { await session.start(mode: .turn) }
+        await transport.enqueue(
+            .control(
+                .ready(resumeToken: "r1", busOwner: .computer, resumed: false, sessionId: nil, silenceAllowed: false)))
+        await waitUntil { session.connectionState == .active }
+        return startTask
+    }
+
+    private func turnTexts(_ frames: [VoiceUpFrame]) -> [(id: String, text: String)] {
+        frames.compactMap { frame in
+            if case let .turnText(id, text, _) = frame { return (id, text) }
+            return nil
+        }
+    }
+
+    /// A typed or dictated turn reaches the socket as `turn_text` and is listed once, however
+    /// often it has to be sent before the server confirms it.
+    func testATextTurnIsSentAsTurnTextAndListedOnce() async throws {
+        let transport = FakeComputerCallTransport()
+        let session = makeSession(transport: transport)
+        let startTask = await startTurnCall(session, transport)
+
+        let id = await session.submitTurn(text: "what is on today", pressedAt: Date())
+        await waitUntil { await !self.turnTexts(transport.sentFrames).isEmpty }
+        let firstSends = turnTexts(await transport.sentFrames)
+        XCTAssertEqual(firstSends.map(\.text), ["what is on today"])
+
+        // A reconnect before the answer sends it again under the same id.
+        await transport.failReceives(detail: "dropped")
+        await waitUntil { session.connectionState == .reconnecting }
+        await transport.enqueue(
+            .control(
+                .ready(resumeToken: "r2", busOwner: .computer, resumed: true, sessionId: nil, silenceAllowed: false)))
+        await waitUntil { await self.turnTexts(transport.sentFrames).count == 2 }
+        let allSends = turnTexts(await transport.sentFrames)
+        XCTAssertEqual(Set(allSends.map(\.id)), [id])
+
+        await transport.enqueue(.control(.turn(id: id, state: .taken, error: nil, duplicate: false)))
+        await transport.enqueue(.control(.turn(id: id, state: .taken, error: nil, duplicate: true)))
+        await transport.enqueue(.control(.heard(text: "what is on today")))
+        await waitUntil { session.turns.rows.first?.heard == true }
+
+        XCTAssertEqual(session.turns.rows.count, 1)
+        XCTAssertEqual(session.turns.rows.first?.state, .sent)
+        XCTAssertFalse(session.hasUnconfirmedTurns)
+
+        let encoded = try XCTUnwrap(
+            VoiceUpFrame.turnText(id: id, text: "what is on today", agoS: 1.26).encoded().data(using: .utf8))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(object["type"] as? String, "turn_text")
+        XCTAssertEqual(object["id"] as? String, id)
+        XCTAssertEqual(object["text"] as? String, "what is on today")
+        XCTAssertEqual(object["ago_s"] as? Double, 1.3)
+
+        await session.end()
+        _ = await startTask.value
+    }
+
+    /// In turn mode the Computer socket hears no audio of his and no gate; the hello says why.
+    func testTurnModeDeclaresTextTurnsAndSendsNoAudio() async {
+        let transport = FakeComputerCallTransport()
+        let session = makeSession(transport: transport)
+        let startTask = await startTurnCall(session, transport)
+
+        await session.sendMicChunk(pcm16le: [1, 2, 3])
+        let frames = await transport.sentFrames
+        guard case let .hello(_, caps, _, _, _, _, _, _, _) = frames.first else {
+            return XCTFail("expected a hello first")
+        }
+        XCTAssertTrue(caps.textTurns)
+        XCTAssertFalse(
+            frames.contains {
+                if case .gate = $0 { return true }; return false
+            })
+        let audio = await transport.sentAudioFrames
+        XCTAssertTrue(audio.isEmpty)
+
+        await session.end()
+        _ = await startTask.value
+    }
+
+    /// The capability follows the bus: inside a session's call the phone streams as always, and
+    /// back with Computer it declares text turns again; the switch to Auto declares it off.
+    func testTheCapabilityFollowsTheBusAndTheSwitch() async {
+        let transport = FakeComputerCallTransport()
+        let session = makeSession(transport: transport)
+        let startTask = await startTurnCall(session, transport)
+
+        await transport.enqueue(
+            .control(
+                .state(busOwner: .call, phase: "recording", sessionId: "s-1", checkpoint: nil, silenceAllowed: false)))
+        await waitUntil { await transport.sentFrames.contains(.caps(textTurns: false)) }
+        await transport.enqueue(
+            .control(
+                .state(busOwner: .computer, phase: "listening", sessionId: nil, checkpoint: nil, silenceAllowed: false))
+        )
+        await waitUntil { await transport.sentFrames.contains(.caps(textTurns: true)) }
+
+        await session.setMode(.auto)
+        let frames = await transport.sentFrames
+        XCTAssertEqual(frames.last, .caps(textTurns: false))
+        let gateOpens = frames.filter { $0 == .gate(open: true, reason: "button") }.count
+        XCTAssertEqual(gateOpens, 1, "a bus opens its gate once, when it first streams")
+
+        await session.end()
+        _ = await startTask.value
+    }
+
+    /// A turn the server will never take goes back to the field with the reason; so does every
+    /// turn still unconfirmed when the call ends, oldest first.
+    func testTurnsThatWillNotBeTakenComeBackToTheField() async {
+        let transport = FakeComputerCallTransport()
+        let session = makeSession(transport: transport)
+        let returned = ReturnedTurns()
+        session.onTurnsReturned = { texts, line in returned.record(texts, line) }
+        let startTask = await startTurnCall(session, transport)
+
+        let late = await session.submitTurn(text: "too old", pressedAt: Date().addingTimeInterval(-200))
+        await transport.enqueue(.control(.turn(id: late, state: .late, error: nil, duplicate: false)))
+        await waitUntil { !returned.calls.isEmpty }
+        XCTAssertEqual(returned.calls.first?.texts, ["too old"])
+        XCTAssertEqual(returned.calls.first?.line, ComputerTurnRules.lateMessage)
+        XCTAssertTrue(session.turns.rows.isEmpty)
+
+        await session.submitTurn(text: "first", pressedAt: Date())
+        await session.submitTurn(text: "second", pressedAt: Date())
+        await session.end()
+        XCTAssertEqual(returned.calls.last?.texts, ["first", "second"])
+        XCTAssertFalse(session.hasUnconfirmedTurns)
+        _ = await startTask.value
+    }
+
+    /// Computer's sentences and his heard turn fill the list in Auto mode too.
+    func testSaidAndHeardFillTheList() async {
+        let transport = FakeComputerCallTransport()
+        let session = makeSession(transport: transport)
+        let startTask = Task { await session.start() }
+        await transport.enqueue(
+            .control(
+                .ready(resumeToken: "r1", busOwner: .computer, resumed: false, sessionId: nil, silenceAllowed: false)))
+        await transport.enqueue(.control(.heard(text: "hello")))
+        await transport.enqueue(.control(.said(text: "Hi.")))
+        await transport.enqueue(.control(.said(text: "Hi.")))
+        await transport.enqueue(
+            .control(
+                .state(busOwner: .computer, phase: "listening", sessionId: nil, checkpoint: nil, silenceAllowed: false))
+        )
+        await waitUntil { session.turns.rows.last?.state == .done }
+
+        XCTAssertEqual(session.turns.rows.map(\.text), ["hello", "Hi."])
+
+        await session.end()
+        _ = await startTask.value
+    }
+
+    func testTheTurnFramesDecode() async {
+        XCTAssertEqual(
+            VoiceDownFrame.decode(#"{"type":"turn","id":"t1","state":"rejected","error":"too_long"}"#),
+            .turn(id: "t1", state: .rejected, error: "too_long", duplicate: false))
+        XCTAssertEqual(
+            VoiceDownFrame.decode(#"{"type":"turn","id":"t1","state":"taken","duplicate":true}"#),
+            .turn(id: "t1", state: .taken, error: nil, duplicate: true))
+        XCTAssertEqual(VoiceDownFrame.decode(#"{"type":"said","text":"Done."}"#), .said(text: "Done."))
+        XCTAssertEqual(VoiceDownFrame.decode(#"{"type":"heard","text":"hi"}"#), .heard(text: "hi"))
+        XCTAssertEqual(VoiceDownFrame.decode(#"{"type":"line","text":"x"}"#), .unrecognized(type: "line"))
+    }
+}
+
+/// What `onTurnsReturned` was called with, in order.
+@MainActor
+private final class ReturnedTurns {
+    private(set) var calls: [(texts: [String], line: String)] = []
+
+    func record(_ texts: [String], _ line: String) {
+        calls.append((texts, line))
     }
 }
