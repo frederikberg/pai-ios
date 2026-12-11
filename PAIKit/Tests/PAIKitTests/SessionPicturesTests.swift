@@ -55,4 +55,17 @@ final class SessionPicturesTests: XCTestCase {
         XCTAssertEqual(SessionPictures.neighbours(of: "b", in: all, direction: .next), [])
         XCTAssertEqual(SessionPictures.neighbours(of: "zzz", in: all, direction: .next), [])
     }
+
+    func testAPathSentAgainIsVersionedByItsLatestMessage() {
+        let messages = [
+            message(4, type: .assistant, content: "pai-file: /tmp/x.png\npai-file: /tmp/y.png"),
+            message(7, type: .assistant, content: "again\npai-file: /tmp/x.png"),
+        ]
+        let versions = SessionPictures.versions(in: messages)
+        XCTAssertEqual(versions["/tmp/x.png"], 7)
+        XCTAssertEqual(versions["/tmp/y.png"], 4)
+        XCTAssertNotEqual(
+            SessionPictures.cacheKey(sessionID: "s1", path: "/tmp/x.png", version: 4),
+            SessionPictures.cacheKey(sessionID: "s1", path: "/tmp/x.png", version: versions["/tmp/x.png"]))
+    }
 }

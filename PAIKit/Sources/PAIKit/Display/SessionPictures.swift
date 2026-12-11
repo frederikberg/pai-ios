@@ -26,6 +26,23 @@ public enum SessionPictures {
         return result
     }
 
+    /// For each picture path, the id of the latest message showing it. A file rewritten and sent
+    /// again under the same path gets a newer id, which is what tells a cached copy of the earlier
+    /// bytes apart from the current ones.
+    public static func versions(in messages: [Message]) -> [String: Int] {
+        var result: [String: Int] = [:]
+        for message in messages {
+            for path in imagePaths(of: message) { result[path] = message.id }
+        }
+        return result
+    }
+
+    /// The key an in-memory copy of a session picture is kept under: the same path shown by a newer
+    /// message is another key, so it is fetched again instead of drawn from the earlier copy.
+    public static func cacheKey(sessionID: String, path: String, version: Int?) -> String {
+        "\(sessionID)\n\(path)\n\(version.map(String.init) ?? "")"
+    }
+
     /// The paths a step from `path` can land on, nearest first: everything older for
     /// ``PictureStepDirection/previous``, everything newer for ``PictureStepDirection/next``. Empty
     /// when `path` is not in `paths`. A caller whose nearest picture fails to load tries the next.
