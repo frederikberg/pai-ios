@@ -6,7 +6,9 @@ public protocol ShareNoteBackend: Sendable {
     func getNoteContainers() async throws -> [NoteContainer]
     func uploadNoteAttachment(containerId: String, filename: String, mimeType: String, data: Data) async throws
         -> NoteAttachmentUploaded
-    func createNote(name: String, summary: String?, body: String?, containerId: String?) async throws -> NoteDetail
+    func createNote(
+        name: String, summary: String?, body: String?, containerId: String?, clientNoteId: String?
+    ) async throws -> NoteDetail
 }
 
 extension PaiApiClient: ShareNoteBackend {}
@@ -43,7 +45,8 @@ public enum ShareTarget: String, CaseIterable, Sendable, Identifiable {
 /// and embedded at the bottom.
 ///
 /// Nothing is kept on disk. A failed attempt leaves the name and everything shared in the sheet;
-/// trying again uploads only the files that did not arrive before.
+/// trying again uploads only the files that did not arrive before, and sends the create with the
+/// same ``clientNoteId``, so a create whose answer was lost does not make a second note.
 @Observable
 @MainActor
 public final class ShareNoteStore {
@@ -60,6 +63,8 @@ public final class ShareNoteStore {
     public let text: String?
     public let link: String?
     public let files: [ShareItem]
+    /// Made once per share and sent with every attempt to create its note.
+    public let clientNoteId = UUID().uuidString.lowercased()
     public private(set) var phase: Phase = .editing
 
     @ObservationIgnored private var backend: (any ShareNoteBackend)?
@@ -126,7 +131,7 @@ public final class ShareNoteStore {
                 }
             }
             let made = try await backend.createNote(
-                name: trimmedName, summary: nil, body: body, containerId: containerId)
+                name: trimmedName, summary: nil, body: body, containerId: containerId, clientNoteId: clientNoteId)
             phase = .added(name: made.name)
         } catch {
             phase = .failed(message: Self.message(for: error))

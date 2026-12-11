@@ -66,10 +66,16 @@ final class ShareTargetsTests: XCTestCase {
         var containers: [NoteContainer] = []
         var uploads: [String] = []
         var created: [(name: String, body: String?, containerId: String?)] = []
+        /// The client note id of every create asked for, answered or not.
+        var askedIds: [String?] = []
         var failUploadsOf: Set<String> = []
+        /// Makes the next create and then loses its answer, as a dropped connection would.
+        var loseNextAnswer = false
+        private var madeFor: [String: NoteDetail] = [:]
 
         func setContainers(_ containers: [NoteContainer]) { self.containers = containers }
         func failUploads(of names: Set<String>) { failUploadsOf = names }
+        func loseTheNextAnswer() { loseNextAnswer = true }
 
         func getNoteContainers() async throws -> [NoteContainer] { containers }
 
@@ -81,13 +87,24 @@ final class ShareTargetsTests: XCTestCase {
             return NoteAttachmentUploaded(relPath: "attachments/\(filename)", size: data.count)
         }
 
-        func createNote(name: String, summary: String?, body: String?, containerId: String?) async throws -> NoteDetail
-        {
+        /// Honours `client_note_id` as the server does: a create repeating one returns the note the
+        /// first one made and makes nothing.
+        func createNote(
+            name: String, summary: String?, body: String?, containerId: String?, clientNoteId: String?
+        ) async throws -> NoteDetail {
+            askedIds.append(clientNoteId)
+            if let clientNoteId, let made = madeFor[clientNoteId] { return made }
             created.append((name, body, containerId))
-            return NoteDetail(
+            let made = NoteDetail(
                 id: "n\(created.count)", name: name, summary: nil, containerId: containerId, favourite: false,
                 tags: [], updatedAtMs: 0, pendingDelete: false, frontmatter: nil, body: body ?? "",
                 contentHash: "h", createdAt: nil, createdAtMs: nil, lastWriteSource: "ui")
+            if let clientNoteId { madeFor[clientNoteId] = made }
+            if loseNextAnswer {
+                loseNextAnswer = false
+                throw PaiError.transport("The network connection was lost.")
+            }
+            return made
         }
     }
 
@@ -149,6 +166,33 @@ final class ShareTargetsTests: XCTestCase {
         textOnly.start(notes)
         await textOnly.add()
         XCTAssertEqual(textOnly.phase, .added(name: "Words"))
+    }
+
+    func testTryingAgainAfterALostAnswerAsksForTheSameNoteAndANewShareForANewOne() async throws {
+        let notes = FakeNotes()
+        await notes.loseTheNextAnswer()
+        let share = ShareNoteStore(sharedText: "Bike shop opening hours", link: nil)
+        share.start(notes)
+        await share.add()
+        guard case .failed = share.phase else { return XCTFail("\(share.phase)") }
+
+        await share.add()
+        XCTAssertEqual(share.phase, .added(name: "Bike shop opening hours"))
+        let asked = await notes.askedIds
+        XCTAssertEqual(asked.count, 2)
+        XCTAssertNotNil(asked[0])
+        XCTAssertEqual(asked[1], asked[0], "the retry names the note the lost answer made")
+        let created = await notes.created
+        XCTAssertEqual(created.count, 1)
+
+        let next = ShareNoteStore(sharedText: "Bike shop opening hours", link: nil)
+        next.start(notes)
+        await next.add()
+        let all = await notes.askedIds
+        XCTAssertEqual(all.count, 3)
+        XCTAssertNotEqual(all[2], all[0], "another share is another note, even with the same words")
+        let createdAfter = await notes.created
+        XCTAssertEqual(createdAfter.count, 2)
     }
 
     // MARK: Who is offered what
