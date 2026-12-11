@@ -285,15 +285,11 @@ struct CreateSessionView: View {
                 // has no session to be listed under. Same bubbles, and the same Retry / Put back
                 // in composer / Discard, as a session's own composer.
                 OutboxBubbleStack(sessionID: nil)
-                // The API session types (ultra-fast, the MailVerdict assistant) and a Hermes model
-                // need no Claude credential at all — the ones that still work while the sign-in gate
-                // would otherwise block everything else.
+                // Ultra-fast and a Hermes model need no Claude credential at all — the ones that
+                // still work while the sign-in gate would otherwise block everything else.
                 if createSession.signInBlocksStart(claudeAuth.auth) {
                     signInBlockedRow
                 } else {
-                    if createSession.isMailVerdictSelected, let connection = environment.connection {
-                        MailVerdictSignInBar(signIn: connection.mailVerdictSignIn, api: connection.apiClient)
-                    }
                     composerBar(createSession, voiceController)
                         .fixtureFact("newSessionType", createSession.selectedSessionTypeId ?? "none")
                 }
@@ -681,7 +677,7 @@ struct CreateSessionView: View {
                 TakesOverLine()
                 SessionItemsPin(owner: .slot)
             }
-            if pregrantArmed, !createSession.isApiSessionSelected {
+            if pregrantArmed, !createSession.isUltrafastSelected {
                 pregrantChip
             }
 
@@ -722,13 +718,13 @@ struct CreateSessionView: View {
                     hasSession: false,
                     offersStartCallAfterSend: !isEmbedded && !startsCallOnSend,
                     canGrantSecretAccess: false,
-                    // An API session has no process of its own to hand a grant to. `nil`
+                    // An ultra-fast session has no process of its own to hand a grant to. `nil`
                     // (not `false`) is what hides the entry entirely; see
                     // `ComposerActionMenu.pregrantArmed`.
-                    pregrantArmed: createSession.isApiSessionSelected ? nil : pregrantArmed,
+                    pregrantArmed: createSession.isUltrafastSelected ? nil : pregrantArmed,
                     onTogglePregrant: togglePregrant,
                     canRestorePreviousText: canRestorePreviousText,
-                    offersFiles: !createSession.isApiSessionSelected,
+                    offersFiles: !createSession.isUltrafastSelected,
                     alternateRecordingMode: VoiceRecorderButton.offersStart(
                         controller: voiceController,
                         isMine: voiceController.state == .idle || isRecordingHere(voiceController),
@@ -1020,7 +1016,7 @@ struct CreateSessionView: View {
         guard let sessionType = createSession.selectedSessionTypeId else { return nil }
         return .newSession(
             agent: createSession.selectedMachine, sessionType: sessionType,
-            workingDir: createSession.isApiSessionSelected ? nil : createSession.workingDir)
+            workingDir: createSession.isUltrafastSelected ? nil : createSession.workingDir)
     }
 
     private func skillNames(_ createSession: CreateSessionStore) -> [String] {

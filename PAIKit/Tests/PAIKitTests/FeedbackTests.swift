@@ -76,7 +76,7 @@ private actor FeedbackSender: OutboxSending, FeedbackSending {
         sessionId: String?, message: String, clientMessageId: String, files: [PaiFileUpload],
         draftAttachmentIds: [String], supersededUploadIds: [String], sessionType: String?, workingDir: String?,
         agent: String?, model: String?, thinking: String?, clientMode: String?, heldTake: HeldTake?, noMemory: Bool?,
-        mailVerdictToken: String?, draftVersion: Int?, seenMessageId: Int?, fromReport: String?
+        draftVersion: Int?, seenMessageId: Int?, fromReport: String?
     ) async throws -> PostMessageResponse {
         fatalError("a report never goes to the messages route")
     }

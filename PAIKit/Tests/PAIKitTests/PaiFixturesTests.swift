@@ -151,24 +151,17 @@ final class PaiFixturesTests: XCTestCase {
     func testNewSessionTypeFlagChoosesTheTypeOfTheNewDraft() throws {
         let match = PaiFixtureURLProtocol.route(
             method: "GET", path: "/api/drafts",
-            arguments: ["-PaiFixtureMode", "-PaiFixtureNewSessionType", "mailverdict"])
+            arguments: ["-PaiFixtureMode", "-PaiFixtureNewSessionType", "ultrafast"])
         let rows = try JSONSerialization.jsonObject(with: match.body()) as? [[String: Any]]
         let new = rows?.first { $0["key"] as? String == "new" }
-        XCTAssertEqual(new?["session_type"] as? String, "mailverdict")
+        XCTAssertEqual(new?["session_type"] as? String, "ultrafast")
         XCTAssertTrue(new?["working_dir"] is NSNull, "a directory in the draft would restore the Custom type")
     }
 
-    func testTheAssistantFixturesDecodeIntoTheRealModels() throws {
+    func testTheSessionModelFixtureDecodesIntoTheRealModel() throws {
         let models = try JSONDecoder().decode(SessionModelsResponse.self, from: Data(PaiFixtures.sessionModels.utf8))
-        let agents = try JSONDecoder().decode([Machine].self, from: Data(PaiFixtures.agents.utf8))
-        XCTAssertTrue(
-            agents.first?.sessionTypes.contains { $0.id == "mailverdict" } == true,
-            "the new-session screen draws the environment row only for a type its machine lists")
-        XCTAssertEqual(models.mailverdict?.defaultModel, "claude-opus-5-5")
         XCTAssertEqual(models.ultrafast?.models.count, 2)
         XCTAssertEqual(models.models.first { $0.id == "hermes:kimi" }?.engine, "hermes")
-        let types = try JSONSerialization.jsonObject(with: Data(PaiFixtures.sessionTypes.utf8)) as? [[String: Any]]
-        XCTAssertTrue(types?.contains { $0["id"] as? String == "mailverdict" } == true)
     }
 
     /// The secret-prompt variant is built by rewriting a line of the ordinary page, which is

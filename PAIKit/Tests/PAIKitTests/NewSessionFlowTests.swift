@@ -51,7 +51,7 @@ private final class FlakyOutboxApi: OutboxSending, @unchecked Sendable {
         draftAttachmentIds: [String], supersededUploadIds: [String], sessionType: String?, workingDir: String?,
         agent: String?, model: String?,
         thinking: String?, clientMode: String?, heldTake: HeldTake?, noMemory: Bool?,
-        mailVerdictToken: String?, draftVersion: Int?, seenMessageId: Int?, fromReport: String?
+        draftVersion: Int?, seenMessageId: Int?, fromReport: String?
     ) async throws -> PostMessageResponse {
         if let failure = recordAttempt(claiming: draftAttachmentIds) { throw failure }
         return response

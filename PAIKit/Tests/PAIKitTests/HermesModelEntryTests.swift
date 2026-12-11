@@ -35,7 +35,7 @@ final class HermesModelEntryTests: XCTestCase {
 
         store.selectModel("hermes:kimi")
         XCTAssertTrue(store.isHermesModelSelected)
-        XCTAssertFalse(store.isApiSessionSelected)
+        XCTAssertFalse(store.isUltrafastSelected)
         XCTAssertFalse(store.signInBlocksStart(signedOut))
 
         store.selectModel("sonnet")

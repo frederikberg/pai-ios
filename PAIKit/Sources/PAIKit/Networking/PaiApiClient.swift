@@ -234,11 +234,6 @@ public struct PaiApiClient: Sendable {
         self.renewCredential = renewCredential
     }
 
-    /// What the MailVerdict assistant's own sign-in starts from on this platform.
-    public func mailVerdictSignIn() async throws -> MailVerdictSignInConfig {
-        try await send(path: "/api/mailverdict/sign-in", query: [URLQueryItem(name: "platform", value: "ios")])
-    }
-
     // MARK: Core request helpers
 
     func send<T: Decodable>(
@@ -680,7 +675,6 @@ public struct PaiApiClient: Sendable {
         clientMode: String? = nil,
         heldTake: HeldTake? = nil,
         noMemory: Bool? = nil,
-        mailVerdictToken: String? = nil,
         draftVersion: Int? = nil,
         seenMessageId: Int? = nil,
         fromReport: String? = nil
@@ -739,10 +733,7 @@ public struct PaiApiClient: Sendable {
             path: "/api/messages",
             method: "POST",
             body: body,
-            contentType: "multipart/form-data; boundary=\(boundary)",
-            // The MailVerdict assistant's own sign-in, for this message's reply alone; a header,
-            // never part of the stored outbox entry.
-            headers: mailVerdictToken.map { ["X-MailVerdict-Key": $0] } ?? [:]
+            contentType: "multipart/form-data; boundary=\(boundary)"
         )
     }
 
