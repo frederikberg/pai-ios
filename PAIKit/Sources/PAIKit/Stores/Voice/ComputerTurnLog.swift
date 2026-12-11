@@ -1,8 +1,8 @@
 import Foundation
 
-/// How a call with Computer takes his turns. `turn` is the person setting `computer_turn_preset`
-/// at `explicit`: he dictates or types each turn and sends it; every other value is `auto`, the
-/// streaming call where Computer decides when he has finished.
+/// How a call with Computer takes his turns: the person setting `computer_turn_mode`, whose values
+/// these are. `turn`: he dictates or types each turn and sends it. `auto`: the streaming call where
+/// Computer decides when he has finished.
 public enum ComputerCallMode: String, Sendable, Equatable {
     case auto, turn
 }
@@ -25,9 +25,8 @@ public enum ComputerTurnAudioHandover: String, Sendable, Equatable, CaseIterable
 
 /// The values and rules of turn mode that both clients share (`docs/VOICE_PROTOCOL.md`).
 public enum ComputerTurnRules {
-    public static let presetKey = "computer_turn_preset"
-    /// The one value of `computer_turn_preset` that means turn mode.
-    public static let turnPreset = "explicit"
+    /// The person setting holding ``ComputerCallMode``.
+    public static let modeKey = "computer_turn_mode"
     /// The device-only draft his voice turn dictates into and his typed turn is written in.
     public static let draftKey = DraftKey.local("computer-turn")
     /// The longest turn the server takes, counted in Unicode scalars as the server counts.
@@ -43,16 +42,18 @@ public enum ComputerTurnRules {
     public static let nothingToSendMessage = "Nothing to send"
     public static let lateMessage = "Not sent: it waited more than two minutes. Send it again if it still applies."
     public static let pausedMessage = "Paused after 3 minutes without a word"
+    public static let stoppedMessage = "Paused"
+    public static let microphoneStoppedMessage = "The microphone stopped. Tap Speak to go on."
     public static let keptForTurnModeMessage = "Your unsent words are kept for turn mode"
     public static let sessionFaceCaption = "Inside a session the call is hands-free"
 
     /// UserDefaults keys of the per-device values.
-    public static let autoPresetDefaultsKey = "computerAutoPreset"
     public static let inputDefaultsKey = "computerTurnInput"
     public static let handoverDefaultsKey = "computerTurnAudioHandover"
 
-    public static func mode(preset: String?) -> ComputerCallMode {
-        preset == turnPreset ? .turn : .auto
+    /// The mode a stored `computer_turn_mode` names; `auto`, the server's default, while none was read.
+    public static func mode(setting: String?) -> ComputerCallMode {
+        setting.flatMap(ComputerCallMode.init(rawValue:)) ?? .auto
     }
 
     /// What the Computer socket declares: turn mode, and Computer holds the bus. Inside a
@@ -217,9 +218,10 @@ public struct ComputerTurnLog: Equatable, Sendable {
         finishSpeaking(as: .stopped)
     }
 
-    /// A fresh bus after the call had turns: Computer does not remember what came before.
+    /// A fresh bus after the call had turns: Computer does not remember what came before. Two
+    /// fresh buses with nothing between them are one new conversation.
     public mutating func ready(resumed: Bool) {
-        guard !resumed, hasTurns else { return }
+        guard !resumed, hasTurns, rows.last?.who != .note else { return }
         rows.append(ComputerTurnRow(id: makeLocalId(), who: .note, text: Self.newConversationNote, state: .note))
     }
 
@@ -348,13 +350,14 @@ public struct ComputerTurnScreen: Equatable, Sendable {
         public var take: Take
         /// Send was pressed and waits for the take's words.
         public var sendQueued: Bool
-        public var paused: Bool
+        /// Why his voice turn is paused, or `nil` while it is not.
+        public var paused: ComputerTurnPause?
         public var input: ComputerTurnInput
         public var fieldText: String
 
         public init(
             connection: ComputerCallConnectionState, phase: String, computerAudible: Bool, take: Take,
-            sendQueued: Bool, paused: Bool, input: ComputerTurnInput, fieldText: String
+            sendQueued: Bool, paused: ComputerTurnPause?, input: ComputerTurnInput, fieldText: String
         ) {
             self.connection = connection
             self.phase = phase
@@ -419,7 +422,8 @@ public struct ComputerTurnScreen: Equatable, Sendable {
         }
         if inputs.sendQueued {
             return ComputerTurnScreen(
-                status: "Finishing your words…", left: .type, leftEnabled: false, primary: .sendingWhenWordsArrive,
+                status: "Finishing your words, then sending…", left: .type, leftEnabled: false,
+                primary: .sendingWhenWordsArrive,
                 primaryEnabled: true, sendBesideStop: false, fieldEditable: false)
         }
         if case let .recording(seconds) = inputs.take {
@@ -439,12 +443,25 @@ public struct ComputerTurnScreen: Equatable, Sendable {
                 left: preferred, leftEnabled: true, primary: .stop, primaryEnabled: true, sendBesideStop: hasText,
                 fieldEditable: true, fieldWarning: warning)
         }
+        let status: String =
+            switch inputs.paused {
+            case .afterSilence: ComputerTurnRules.pausedMessage
+            case .stopped: ComputerTurnRules.stoppedMessage
+            case nil: inputs.input == .voice ? "Listening…" : "Your turn"
+            }
         return ComputerTurnScreen(
-            status: inputs.paused
-                ? ComputerTurnRules.pausedMessage : inputs.input == .voice ? "Listening…" : "Your turn",
-            left: inputs.paused ? .speak : preferred, leftEnabled: true, primary: .send, primaryEnabled: hasText,
-            sendBesideStop: false, fieldEditable: true, fieldWarning: warning)
+            status: status, left: inputs.paused != nil ? .speak : preferred, leftEnabled: true, primary: .send,
+            primaryEnabled: hasText, sendBesideStop: false, fieldEditable: true, fieldWarning: warning)
     }
+}
+
+/// Why his voice turn is paused: the microphone stays closed until he taps Speak.
+public enum ComputerTurnPause: Equatable, Sendable {
+    /// Three minutes without a new word.
+    case afterSilence
+    /// Anything else: a returned or cancelled send, a refusal, a microphone that stopped or would
+    /// not start. The line under the status says which.
+    case stopped
 }
 
 // MARK: - When the microphone may open, when a turn pauses
@@ -499,5 +516,58 @@ public struct ComputerTurnPauseClock: Equatable, Sendable {
     public mutating func end() {
         lastText = nil
         changedAt = nil
+    }
+}
+
+/// His open voice take as the call loop sees it on each tick. The recorder reports a take idle
+/// before its own stop has returned, so a take this phone is stopping itself (Send, Type, the
+/// switch to Auto, a pause) reads for a moment exactly like one that ended without being asked
+/// (an interruption, a dead microphone); only the second closes his turn behind his back.
+public struct ComputerTurnTakeWatch: Equatable, Sendable {
+    public enum Step: Equatable, Sendable {
+        case keep
+        /// Three minutes without a new word: pause the turn.
+        case pause
+        /// The take stopped without this phone asking.
+        case endedOnItsOwn
+    }
+
+    private var clock = ComputerTurnPauseClock()
+    private var isOpen = false
+    /// Stops under way; more than one caller may stop the same take.
+    private var stops = 0
+
+    public init() {}
+
+    /// A voice take opened at `now` with the field holding `text`.
+    public mutating func opened(text: String, at now: Date) {
+        isOpen = true
+        stops = 0
+        clock.begin(text: text, at: now)
+    }
+
+    /// This phone began stopping the take.
+    public mutating func stopping() {
+        stops += 1
+    }
+
+    /// A stop this phone began has returned; the take is over once the last one has.
+    public mutating func stopped() {
+        stops = max(0, stops - 1)
+        guard stops == 0 else { return }
+        isOpen = false
+        clock.end()
+    }
+
+    /// What the loop does with the take at `now`: `recording` is whether the recorder still runs
+    /// it, `sendQueued` whether Send waits for its words.
+    public mutating func observe(recording: Bool, sendQueued: Bool, text: String, at now: Date) -> Step {
+        guard isOpen, stops == 0, !sendQueued else { return .keep }
+        guard recording else {
+            isOpen = false
+            clock.end()
+            return .endedOnItsOwn
+        }
+        return clock.observe(text: text, at: now) ? .pause : .keep
     }
 }

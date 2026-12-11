@@ -36,7 +36,11 @@ private actor FakeComputerCallTransport: VoiceSocketTransportProtocol {
         return try await withCheckedThrowingContinuation { pendingReceives.append($0) }
     }
 
-    func close(code: Int, reason: String?) async {}
+    private(set) var closeCodes: [Int] = []
+
+    func close(code: Int, reason: String?) async {
+        closeCodes.append(code)
+    }
 
     func enqueue(_ message: VoiceSocketMessage) {
         if let continuation = pendingReceives.first {
@@ -93,11 +97,18 @@ final class ComputerCallSessionTests: XCTestCase {
     private func makeSession(
         transport: FakeComputerCallTransport, feedback: FeedbackCollector? = nil
     ) -> ComputerCallSession {
+        makeSession(transports: TransportSequence([transport]), feedback: feedback)
+    }
+
+    private func makeSession(
+        transports: TransportSequence, feedback: FeedbackCollector? = nil, now: (@Sendable () -> Date)? = nil
+    ) -> ComputerCallSession {
         ComputerCallSession(
             dependencies: ComputerCallDependencies(
-                makeTransport: { transport },
+                makeTransport: { transports.next() },
                 socketURL: { URL(string: "wss://pai.example.com/api/voice/socket")! },
                 authToken: { "token" },
+                now: now ?? Date.init,
                 // Short, never zero: a no-op `sleep` turns the liveness watchdog's own loop into
                 // a hot spin that starves the cooperative pool, and the suite then hangs rather
                 // than failing. This collapses the reconnect backoff to something a test can
@@ -228,11 +239,9 @@ final class ComputerCallSessionTests: XCTestCase {
         _ = await startTask.value
     }
 
-    /// The very first `ready` opens the gate once and moves the call to `.active` — mirrors
-    /// `VoiceUplinkSessionTests`' own "first ready opens the gate" case, generalized: Computer's
-    /// own engine ignores `on_gate` entirely, but the client still owes the protocol's general
-    /// contract.
-    func testFirstReadyActivatesTheCallAndOpensTheGateOnce() async {
+    /// A session's call reads the gate (its close ends the take into the draft), so a call bus
+    /// opens it once; Computer reads none, so a Computer bus never gets one.
+    func testOnlyASessionsCallOpensTheGate() async {
         let transport = FakeComputerCallTransport()
         let session = makeSession(transport: transport)
 
@@ -240,18 +249,22 @@ final class ComputerCallSessionTests: XCTestCase {
         await transport.enqueue(
             .control(
                 .ready(resumeToken: "r1", busOwner: .computer, resumed: false, sessionId: nil, silenceAllowed: false)))
-        await waitUntil { await transport.sentFrames.count >= 2 }
+        await waitUntil { session.connectionState == .active }
+        await transport.enqueue(
+            .control(
+                .state(busOwner: .computer, phase: "listening", sessionId: nil, checkpoint: nil, silenceAllowed: false))
+        )
+        await waitUntil { session.phase == "listening" }
+        let beforeCall = await transport.sentFrames
+        XCTAssertFalse(beforeCall.contains { if case .gate = $0 { true } else { false } })
 
-        XCTAssertEqual(session.connectionState, .active)
-        XCTAssertEqual(session.busOwner, .computer)
-
+        await transport.enqueue(
+            .control(
+                .state(busOwner: .call, phase: "recording", sessionId: "s-1", checkpoint: nil, silenceAllowed: false)))
+        await waitUntil { await transport.sentFrames.contains(.gate(open: true, reason: "button")) }
         let frames = await transport.sentFrames
-        guard case let .gate(open, reason, takeId, _, _) = frames.last else {
-            return XCTFail("expected a gate frame, got \(String(describing: frames.last))")
-        }
-        XCTAssertTrue(open)
-        XCTAssertEqual(reason, "button")
-        XCTAssertNil(takeId, "Computer's own bus never dictates into a draft")
+        XCTAssertEqual(
+            frames.filter { if case .gate = $0 { true } else { false } }, [.gate(open: true, reason: "button")])
 
         await session.end()
         _ = await startTask.value
@@ -321,7 +334,7 @@ final class ComputerCallSessionTests: XCTestCase {
         await transport.enqueue(
             .control(
                 .ready(resumeToken: "r1", busOwner: .computer, resumed: false, sessionId: nil, silenceAllowed: false)))
-        await waitUntil { await transport.sentFrames.count >= 2 }
+        await waitUntil { session.connectionState == .active }
 
         await transport.enqueue(
             .control(
@@ -470,15 +483,15 @@ final class ComputerCallSessionTests: XCTestCase {
         _ = await startTask.value
     }
 
-    /// Ending the call sends `gate close` then `bye`, and closes the transport.
+    /// Ending a session's call sends `gate close` then `bye`, and closes the transport.
     func testEndSendsGateCloseAndBye() async {
         let transport = FakeComputerCallTransport()
         let session = makeSession(transport: transport)
 
-        let startTask = Task { await session.start() }
+        let startTask = Task { await session.start(connectSession: "s-1") }
         await transport.enqueue(
             .control(
-                .ready(resumeToken: "r1", busOwner: .computer, resumed: false, sessionId: nil, silenceAllowed: false)))
+                .ready(resumeToken: "r1", busOwner: .call, resumed: false, sessionId: nil, silenceAllowed: false)))
         await waitUntil { session.connectionState == .active }
 
         await session.end()
@@ -503,19 +516,23 @@ final class ComputerCallSessionTests: XCTestCase {
         let transport = FakeComputerCallTransport()
         let session = makeSession(transport: transport)
 
-        let startTask = Task { await session.start() }
+        let startTask = Task { await session.start(connectSession: "s-1") }
         await transport.enqueue(
             .control(
-                .ready(resumeToken: "r1", busOwner: .computer, resumed: false, sessionId: nil, silenceAllowed: false)))
-        await waitUntil { session.connectionState == .active }
+                .ready(resumeToken: "r1", busOwner: .call, resumed: false, sessionId: nil, silenceAllowed: false)))
+        await waitUntil { await transport.sentFrames.count >= 2 }
 
         await transport.enqueue(
             .control(
-                .ready(resumeToken: "r1", busOwner: .computer, resumed: true, sessionId: nil, silenceAllowed: false)))
-        for _ in 0..<20 { await Task.yield() }
+                .ready(resumeToken: "r2", busOwner: .call, resumed: true, sessionId: nil, silenceAllowed: false)))
+        // A ping after it: its pong proves the ready was handled before the frames are counted.
+        await transport.enqueue(.control(.ping))
+        await waitUntil { await transport.sentFrames.contains(.pong) }
 
         let frames = await transport.sentFrames
-        XCTAssertEqual(frames.count, 2, "a resumed ready must not send a second gate frame")
+        XCTAssertEqual(
+            frames.filter { if case .gate = $0 { true } else { false } }.count, 1,
+            "a resumed ready must not send a second gate frame")
 
         await session.end()
         _ = await startTask.value
@@ -727,6 +744,141 @@ final class ComputerCallSessionTests: XCTestCase {
         XCTAssertEqual(VoiceDownFrame.decode(#"{"type":"said","text":"Done."}"#), .said(text: "Done."))
         XCTAssertEqual(VoiceDownFrame.decode(#"{"type":"heard","text":"hi"}"#), .heard(text: "hi"))
         XCTAssertEqual(VoiceDownFrame.decode(#"{"type":"line","text":"x"}"#), .unrecognized(type: "line"))
+    }
+}
+
+// MARK: - Sockets replaced, calls ended by the server, an open turn across a fresh bus
+
+extension ComputerCallSessionTests {
+    /// A socket that went silent is replaced, and the old one may still end later — the server
+    /// closes it once the new socket has taken the bus over. That late end belongs to a socket
+    /// the call already gave up and must not end or reconnect the call it was replaced in.
+    func testTheEndOfAReplacedSocketDoesNotTouchTheCall() async {
+        let first = FakeComputerCallTransport()
+        let second = FakeComputerCallTransport()
+        let clock = TestClock()
+        let session = makeSession(transports: TransportSequence([first, second]), now: { clock.now })
+
+        let startTask = Task { await session.start() }
+        await first.enqueue(
+            .control(
+                .ready(resumeToken: "r1", busOwner: .computer, resumed: false, sessionId: nil, silenceAllowed: false)))
+        await waitUntil { session.connectionState == .active }
+
+        clock.advance(by: 60)
+        await waitUntil { await !second.sentFrames.isEmpty }
+        let closeCodes = await first.closeCodes
+        XCTAssertEqual(closeCodes, [1001], "the silent socket is closed, not left open")
+
+        await second.enqueue(
+            .control(
+                .ready(resumeToken: "r1", busOwner: .computer, resumed: true, sessionId: nil, silenceAllowed: false)))
+        await waitUntil { session.connectionState == .active }
+        await first.failReceives(detail: "close 1000: taken over")
+        await waitUntil(timeout: 0.5) { session.connectionState != .active }
+
+        XCTAssertEqual(session.connectionState, .active)
+        XCTAssertNil(session.lastEndReason)
+
+        await session.end()
+        _ = await startTask.value
+    }
+
+    /// 1000 and 1013 are the server ending the call with nothing kept; 1011 (a missed ping) is a
+    /// drop the call comes back from.
+    func testTheServerEndsTheCallWith1013AndDropsItWith1011() async {
+        for (detail, ends) in [("close 1013: computer unavailable", true), ("close 1011: ping timeout", false)] {
+            let transport = FakeComputerCallTransport()
+            let session = makeSession(transport: transport)
+            let startTask = Task { await session.start() }
+            await transport.enqueue(
+                .control(
+                    .ready(
+                        resumeToken: "r1", busOwner: .computer, resumed: false, sessionId: nil, silenceAllowed: false)))
+            await waitUntil { session.connectionState == .active }
+
+            await transport.failReceives(detail: detail)
+            await waitUntil { session.connectionState != .active }
+
+            XCTAssertEqual(session.connectionState, ends ? .idle : .reconnecting, detail)
+            XCTAssertEqual(session.lastEndReason, ends ? .serverClosed : nil, detail)
+            await session.end()
+            _ = await startTask.value
+        }
+    }
+
+    /// A fresh bus forgets that his voice turn is open, and an open turn is what keeps Computer
+    /// from speaking into it; the turn is declared again. A sent turn closes it for good.
+    func testAnOpenVoiceTurnIsDeclaredAgainOnAFreshBus() async {
+        let transport = FakeComputerCallTransport()
+        let session = makeSession(transport: transport)
+        let startTask = Task { await session.start(mode: .turn) }
+        await transport.enqueue(
+            .control(
+                .ready(resumeToken: "r1", busOwner: .computer, resumed: false, sessionId: nil, silenceAllowed: false)))
+        await waitUntil { session.connectionState == .active }
+        let opens = { await transport.sentFrames.filter { $0 == .command(.turnOpen) }.count }
+
+        await session.noteVoiceTurn(open: true)
+        await transport.failReceives(detail: "dropped")
+        await waitUntil { session.connectionState == .reconnecting }
+        await transport.enqueue(
+            .control(
+                .ready(resumeToken: "r2", busOwner: .computer, resumed: false, sessionId: nil, silenceAllowed: false)))
+        await waitUntil { await opens() == 2 }
+        let reopened = await opens()
+        XCTAssertEqual(reopened, 2)
+
+        await session.submitTurn(text: "done", pressedAt: Date())
+        await transport.failReceives(detail: "dropped")
+        await waitUntil { session.connectionState == .reconnecting }
+        await transport.enqueue(
+            .control(
+                .ready(resumeToken: "r3", busOwner: .computer, resumed: false, sessionId: nil, silenceAllowed: false)))
+        await waitUntil { await self.turnTextCount(transport) == 2 }
+        let afterSend = await opens()
+        XCTAssertEqual(afterSend, 2, "a sent turn is no longer open")
+
+        await session.end()
+        _ = await startTask.value
+    }
+
+    private func turnTextCount(_ transport: FakeComputerCallTransport) async -> Int {
+        await transport.sentFrames.filter { if case .turnText = $0 { true } else { false } }.count
+    }
+}
+
+/// Hands out the fakes in order, one per connect; the last one again once they run out.
+private final class TransportSequence: @unchecked Sendable {
+    private let lock = NSLock()
+    private var remaining: [FakeComputerCallTransport]
+
+    init(_ transports: [FakeComputerCallTransport]) {
+        remaining = transports
+    }
+
+    func next() -> FakeComputerCallTransport {
+        lock.lock()
+        defer { lock.unlock() }
+        return remaining.count > 1 ? remaining.removeFirst() : remaining[0]
+    }
+}
+
+/// A clock a test moves by hand, read by the session's watchdog.
+private final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = Date(timeIntervalSince1970: 1_000)
+
+    var now: Date {
+        lock.lock()
+        defer { lock.unlock() }
+        return current
+    }
+
+    func advance(by seconds: TimeInterval) {
+        lock.lock()
+        current = current.addingTimeInterval(seconds)
+        lock.unlock()
     }
 }
 

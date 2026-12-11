@@ -67,9 +67,9 @@ public enum ComputerCallEndReason: Sendable, Equatable {
     case user
     case authExpired
     case connectionLost(reason: String?)
-    /// The backend closed the transport itself — Computer said "end", or the idle timeout fired
-    /// (`pai_cloud.computer.engine.ComputerEngine._maybe_finish_ending`/`_idle_watchdog`). A plain
-    /// close with no prior `notice`, so there is no text to show beyond "the call ended".
+    /// The backend ended the call itself (close code 1000 or 1013): Computer's goodbye, the idle
+    /// end, the call's ceiling, or Computer or its ear unavailable. The server keeps nothing of
+    /// such a call to come back to.
     case serverClosed
 }
 
@@ -153,11 +153,17 @@ public final class ComputerCallSession {
     public private(set) var outbox = ComputerTurnOutbox()
     /// Turns that will not be taken, oldest first, and the line saying why — for the field. Called
     /// for a `late` or `rejected` answer and, with every unconfirmed turn, when the call ends.
+    /// Called once the call is over (`connectionState` is `.idle`) for turns returned by its end.
     public var onTurnsReturned: (@MainActor ([String], String) -> Void)?
+    /// Every `notice` the server sends: its code and its text.
+    public var onNotice: (@MainActor (String, String) -> Void)?
 
     private let dependencies: ComputerCallDependencies
     private var transport: (any VoiceSocketTransportProtocol)?
     private var receiveTask: Task<Void, Never>?
+    /// Counts connects. A receive loop belongs to the connect that started it: a loop left behind
+    /// by a replaced socket must neither act on its frames nor treat its end as this call's drop.
+    private var connectionGeneration = 0
     private var watchdogTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
     private var reconnectAttempt = 0
@@ -169,12 +175,12 @@ public final class ComputerCallSession {
     private var nextSeq = 0
     private var sampleOffset = 0
     private var resumeToken: String?
-    /// Whether this bus has already had its gate opened once. `ComputerEngine` ignores `on_gate`
-    /// entirely, so re-sending it on every reconnect would be harmless — this still tracks it,
-    /// matching the protocol's general contract that a client only opens a gate once per take,
-    /// and because a future engine attached to this same bus (the switchboard) might not be so
-    /// forgiving.
+    /// Whether this bus has had its gate opened. Only a session's call reads the gate (its close
+    /// ends the take into the draft); Computer ignores it, so a Computer bus never opens one.
     private var hasOpenedGate = false
+    /// His voice turn is open (`turn_open` sent, no `turn_closed`, `turn_text` or call end since).
+    /// A fresh bus and a `caps` both forget it on the server, so it is said again after either.
+    private var voiceTurnOpen = false
     private var lastReceiveAt: Date?
     private var isStopping = false
     private var resendTask: Task<Void, Never>?
@@ -223,6 +229,7 @@ public final class ComputerCallSession {
         sampleOffset = 0
         resumeToken = nil
         hasOpenedGate = false
+        voiceTurnOpen = false
         reconnectAttempt = 0
         isStopping = false
         wasReconnecting = false
@@ -252,13 +259,15 @@ public final class ComputerCallSession {
     private func connect(url: URL, token: String) async {
         let transport = dependencies.makeTransport()
         self.transport = transport
+        connectionGeneration += 1
+        let generation = connectionGeneration
         do {
             try await transport.connect(url: url)
             try await transport.send(
                 .hello(
                     transport: VoiceSocketProtocol.transportName,
                     caps: VoiceSocketCapabilities(
-                        audioDownlink: true, dtmf: false, silenceGate: gate?.settings.enabled == true,
+                        audioDownlink: true, silenceGate: gate?.settings.enabled == true,
                         textTurns: textTurns),
                     auth: token,
                     resumeToken: resumeToken,
@@ -275,21 +284,25 @@ public final class ComputerCallSession {
         lastReceiveAt = dependencies.now()
         startWatchdog()
         startResendLoop()
-        receiveTask = Task { [weak self] in await self?.receiveLoop() }
+        receiveTask = Task { [weak self] in await self?.receiveLoop(transport, generation: generation) }
     }
 
-    private func receiveLoop() async {
-        guard let transport else { return }
+    private func receiveLoop(_ transport: any VoiceSocketTransportProtocol, generation: Int) async {
         while true {
             let message: VoiceSocketMessage
             do {
                 message = try await transport.receive()
             } catch {
+                guard generation == connectionGeneration else { return }
                 let detail: String? = {
                     if case let VoiceSocketTransportError.connectionLost(reason) = error { return reason }
                     return "\(error)"
                 }()
                 await handleConnectionLost(detail: detail)
+                return
+            }
+            guard generation == connectionGeneration else {
+                dependencies.log("call frame from a replaced socket dropped")
                 return
             }
             lastReceiveAt = dependencies.now()
@@ -329,6 +342,7 @@ public final class ComputerCallSession {
             turns.ready(resumed: resumed)
             await syncCaps()
             await openGateIfStreaming()
+            await reopenVoiceTurnIfOpen(after: resumed ? "ready" : "fresh_bus")
             if wasReconnecting {
                 wasReconnecting = false
                 dependencies.feedback(.reconnected)
@@ -361,6 +375,7 @@ public final class ComputerCallSession {
         case let .notice(severity, code, text):
             lastNotice = (severity, code, text)
             dependencies.log("call notice code=\(code) severity=\(severity) text_turns=\(textTurns)")
+            onNotice?(code, text)
             if code == VoiceNoticeCode.authExpired {
                 lastDisconnectDetail = text
                 dependencies.feedback(.callEndedUnexpectedly(hadUnsentText: false))
@@ -388,12 +403,20 @@ public final class ComputerCallSession {
         guard connectionState != .idle, !isStopping else { return }
         stopWatchdog()
         lastDisconnectDetail = detail
-        // A normal WebSocket closure (code 1000) is the backend closing this transport on
-        // purpose — Computer said "end", the idle timeout fired, or another device took over
-        // this bus — never something to reconnect past. `URLSessionVoiceSocketTransport`'s own
-        // `closeDescription` is the only place that distinction survives once `receive()` has
-        // already thrown; an ordinary network drop never carries a close code at all.
-        if let detail, detail.hasPrefix("close 1000") {
+        // The socket is given up: a loop still reading it, and the socket itself if it is only
+        // silent, would otherwise live on beside the next one.
+        connectionGeneration += 1
+        receiveTask?.cancel()
+        if let transport {
+            self.transport = nil
+            await transport.close(code: 1001, reason: "reconnect")
+        }
+        // Close codes 1000 and 1013 are the backend ending the call itself, with nothing kept to
+        // come back to — never something to reconnect past. `URLSessionVoiceSocketTransport`'s own
+        // `closeDescription` is the only place the code survives once `receive()` has thrown; an
+        // ordinary network drop carries none, and a missed ping (1011) is a drop like any other.
+        if let detail, Self.serverEndedCodes.contains(where: { detail.hasPrefix("close \($0)") }) {
+            dependencies.log("call ended by the server detail=\(detail)")
             // Ending a call from this side never reaches here — `stopInternal` sets `isStopping`
             // first and this method returns on it — so a clean close arriving here is always one
             // the user did not ask for, and the one they are least likely to be looking at the screen
@@ -437,6 +460,8 @@ public final class ComputerCallSession {
 
     /// Forces a reconnect right now — the watchdog's own remedy for a socket that stopped
     /// carrying anything without ever throwing.
+    private static let serverEndedCodes = [1000, 1013]
+
     private func startWatchdog() {
         watchdogTask?.cancel()
         watchdogTask = Task { [weak self] in
@@ -532,6 +557,19 @@ public final class ComputerCallSession {
         try? await transport.send(.command(command))
     }
 
+    /// His voice turn opened or closed without a send; remembered so a fresh bus or a `caps`,
+    /// which both forget it on the server, hear it again.
+    public func noteVoiceTurn(open: Bool) async {
+        voiceTurnOpen = open
+        await send(command: open ? .turnOpen : .turnClosed)
+    }
+
+    private func reopenVoiceTurnIfOpen(after reason: String) async {
+        guard voiceTurnOpen, textTurns, busOwner == .computer else { return }
+        dependencies.log("turn open resent after=\(reason)")
+        await send(command: .turnOpen)
+    }
+
     /// His Stop while Computer thinks or speaks: halts the reply, which ends in the list where it
     /// was cut.
     public func stopComputer() async {
@@ -554,6 +592,7 @@ public final class ComputerCallSession {
     @discardableResult
     public func submitTurn(text: String, pressedAt: Date) async -> String {
         let id = ComputerTurnRules.makeTurnId()
+        voiceTurnOpen = false
         turns.sent(id: id, text: text)
         outbox.add(id: id, text: text, pressedAt: pressedAt)
         timings[id] = ComputerTurnTiming(id: id, pressedAt: pressedAt)
@@ -574,11 +613,12 @@ public final class ComputerCallSession {
         dependencies.log("caps text_turns=\(wanted) owner=\(busOwner.rawValue)")
         guard connectionState == .active, let transport else { return }
         try? await transport.send(.caps(textTurns: wanted))
+        if wanted { await reopenVoiceTurnIfOpen(after: "caps") }
     }
 
-    /// A streaming call opens the gate once; a socket declaring `text_turns` never does.
+    /// A session's call opens the gate once per bus; Computer reads no gate.
     private func openGateIfStreaming() async {
-        guard !textTurns, !hasOpenedGate, connectionState == .active, let transport else { return }
+        guard busOwner == .call, !hasOpenedGate, connectionState == .active, let transport else { return }
         hasOpenedGate = true
         try? await transport.send(.gate(open: true, reason: "button"))
     }
@@ -710,14 +750,15 @@ public final class ComputerCallSession {
         // Nothing is sent later behind his back: every turn not confirmed goes back to the field.
         _ = outbox.drain()
         timings = [:]
+        voiceTurnOpen = false
         let returned = turns.removeUnconfirmed()
-        if !returned.isEmpty {
-            dependencies.log("turn returned count=\(returned.count) reason=call_ended")
-            onTurnsReturned?(returned, "Not sent before the call ended.")
-        }
         transport = nil
         lastEndReason = reason
         connectionState = .idle
         isStopping = false
+        if !returned.isEmpty {
+            dependencies.log("turn returned count=\(returned.count) reason=call_ended")
+            onTurnsReturned?(returned, "Not sent before the call ended.")
+        }
     }
 }

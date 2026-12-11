@@ -69,6 +69,10 @@ public struct Capabilities: Sendable, Equatable {
     /// the owner and a guest have them.
     public var canOpenPersonSettings: Bool { isPerson }
 
+    /// A call: Computer, or a session's call mode. The voice socket opens dictation only for a
+    /// guest and refuses anything that would reach Computer or a call.
+    public var canCall: Bool { isOwner }
+
     /// The Administration side of Settings: instance settings, keys and everyone's devices.
     public var canAdminister: Bool { isOwner }
 }

@@ -40,6 +40,9 @@ struct CreateSessionView: View {
     @Environment(ClaudeAuthStore.self) private var claudeAuth
     @Environment(OutboxStore.self) private var outbox
 
+    /// A guest's voice socket opens dictation only, never the call a hands-free start opens.
+    private var canCall: Bool { environment.connection?.me.capabilities.canCall ?? false }
+
     @State private var createSession: CreateSessionStore?
     @State private var isPresentingDirectoryBrowser = false
     @State private var isPresentingModelPicker = false
@@ -716,7 +719,7 @@ struct CreateSessionView: View {
 
                 ComposerActionMenu(
                     hasSession: false,
-                    offersStartCallAfterSend: !isEmbedded && !startsCallOnSend,
+                    offersStartCallAfterSend: !isEmbedded && !startsCallOnSend && canCall,
                     canGrantSecretAccess: false,
                     // An ultra-fast session has no process of its own to hand a grant to. `nil`
                     // (not `false`) is what hides the entry entirely; see

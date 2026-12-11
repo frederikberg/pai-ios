@@ -249,6 +249,29 @@ extension PaiFixtures {
               "help": "",
               "warning": null
             },
+            "computer_turn_mode": {
+              "scope": "person",
+              "kind": "enum",
+              "default": "auto",
+              "min": null,
+              "max": null,
+              "step": null,
+              "choices": [
+                "auto",
+                "turn"
+              ],
+              "max_len": null,
+              "max_items": null,
+              "item_max_len": null,
+              "item_max_words": null,
+              "nullable": false,
+              "owner_only": true,
+              "affects_guests": false,
+              "ui": true,
+              "label": "Computer mode",
+              "help": "Auto: Computer listens and answers when you pause. Turn: you speak or type your turn and press Send.",
+              "warning": null
+            },
             "computer_turn_preset": {
               "scope": "person",
               "kind": "enum",
@@ -259,8 +282,7 @@ extension PaiFixtures {
               "choices": [
                 "eager",
                 "normal",
-                "patient",
-                "explicit"
+                "patient"
               ],
               "max_len": null,
               "max_items": null,
@@ -270,8 +292,8 @@ extension PaiFixtures {
               "owner_only": true,
               "affects_guests": false,
               "ui": true,
-              "label": "Turn taking",
-              "help": "How long Computer waits after you stop before it answers.",
+              "label": "Auto mode pause",
+              "help": "How long Computer waits after you stop speaking before it answers, in Auto mode.",
               "warning": null
             },
             "computer_turn_tunables": {
@@ -675,6 +697,7 @@ extension PaiFixtures {
             "call_speed": 1.0,
             "computer_voice_id": null,
             "computer_speed": 1.0,
+            "computer_turn_mode": "auto",
             "computer_turn_preset": "normal",
             "computer_turn_tunables": null,
             "mail_from_agents": true,

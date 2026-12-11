@@ -20,7 +20,6 @@ public enum VoiceSocketProtocol {
 /// transcribed words reach it only through the draft it is dictating into.
 public struct VoiceSocketCapabilities: Sendable, Equatable {
     public var audioDownlink: Bool
-    public var dtmf: Bool
     /// This client withholds audio below its own level gate and announces it with `silence`.
     /// True only when the gate setting is on at connect time; a toggle applies from the next
     /// connection.
@@ -34,18 +33,16 @@ public struct VoiceSocketCapabilities: Sendable, Equatable {
     public var textTurns: Bool
 
     public init(
-        audioDownlink: Bool = true, dtmf: Bool = false, silenceGate: Bool = false, takeStore: Bool = false,
-        textTurns: Bool = false
+        audioDownlink: Bool = true, silenceGate: Bool = false, takeStore: Bool = false, textTurns: Bool = false
     ) {
         self.audioDownlink = audioDownlink
-        self.dtmf = dtmf
         self.silenceGate = silenceGate
         self.takeStore = takeStore
         self.textTurns = textTurns
     }
 
     var jsonObject: [String: Any] {
-        var object: [String: Any] = ["audio_downlink": audioDownlink, "dtmf": dtmf, "silence_gate": silenceGate]
+        var object: [String: Any] = ["audio_downlink": audioDownlink, "silence_gate": silenceGate]
         if takeStore { object["take_store"] = true }
         if textTurns { object["text_turns"] = true }
         return object
@@ -133,7 +130,6 @@ public enum VoiceUpFrame: Sendable, Equatable {
     case silence(atSample: Int)
     /// The input route changed mid-connection.
     case device(VoiceDeviceInfo)
-    case dtmf(digit: String)
     case command(VoiceCallCommand)
     /// Changes this connection's `text_turns` capability from now on.
     case caps(textTurns: Bool)
@@ -170,8 +166,6 @@ public enum VoiceUpFrame: Sendable, Equatable {
             object["at_sample"] = atSample
         case let .device(device):
             object.merge(device.jsonObject) { _, new in new }
-        case let .dtmf(digit):
-            object["digit"] = digit
         case let .command(command):
             object["kind"] = command.rawValue
         case let .caps(textTurns):
@@ -196,7 +190,6 @@ public enum VoiceUpFrame: Sendable, Equatable {
         case .played: return "played"
         case .silence: return "silence"
         case .device: return "device"
-        case .dtmf: return "dtmf"
         case .command: return "command"
         case .caps: return "caps"
         case .turnText: return "turn_text"
@@ -373,6 +366,7 @@ public enum VoiceNoticeCode {
     public static let authExpired = "auth_expired"
     public static let backendDraining = "backend_draining"
     public static let takenOver = "taken_over"
+    public static let heardNothing = "heard_nothing"
 }
 
 // MARK: - Binary framing

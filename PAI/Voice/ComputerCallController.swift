@@ -18,7 +18,7 @@ import UIKit
 /// whole point of it. What ends a call is the End control, a sign-out, or the backend closing
 /// the socket; nothing about navigation does.
 ///
-/// **Turn mode** (`computer_turn_preset` at `explicit`, Computer holding the bus): his turn is an
+/// **Turn mode** (`computer_turn_mode` at `turn`, Computer holding the bus): his turn is an
 /// ordinary live dictation take into ``ComputerTurnRules/draftKey``, and Send hands the field's
 /// text to Computer. The phone runs one audio engine at a time, so ``audioOwner`` alternates
 /// between the take and the call's engine; how the audio session passes between them is the
@@ -29,7 +29,9 @@ import UIKit
 final class ComputerCallController {
     /// Which engine holds the microphone and the speaker.
     enum AudioOwner: String {
-        /// Nothing runs: he is typing or paused, and no answer is pending.
+        /// Nothing runs: between two engines, while the call connects, or the call is over. Once a
+        /// turn-mode call is up the call loop never leaves it here for long, because with no audio
+        /// running iOS suspends the app behind the lock screen and the call dies with it.
         case none
         /// His voice turn: `VoiceRecorderController`'s take, on its own engine.
         case dictation
@@ -51,8 +53,8 @@ final class ComputerCallController {
 
     /// Whether the microphone opens by itself after an answer; per device.
     private(set) var input: ComputerTurnInput
-    /// His voice turn was paused after three minutes without a new word; Speak resumes.
-    private(set) var isPaused = false
+    /// Why his voice turn is paused, or `nil`; Speak resumes.
+    private(set) var pause: ComputerTurnPause?
     /// Send was pressed while the take finishes; the turn goes once its words are in.
     private(set) var sendQueued = false
     /// One line under the field saying what became of his words, until the next action.
@@ -67,7 +69,10 @@ final class ComputerCallController {
     private var takeStartedAt: Date?
     private var lastAudioEndedAt: Date?
     private var listenDebounce = ComputerListenDebounce()
-    private var pauseClock = ComputerTurnPauseClock()
+    private var takeWatch = ComputerTurnTakeWatch()
+    /// The call's engine could not be started to keep a quiet call alive; not tried again until
+    /// his next action or take, so a failing start is not retried every tick.
+    private var idleEngineFailed = false
     private var audioWhileListening = 0
     private var isOpeningTurn = false
     private var isStartingCallEngine = false
@@ -106,6 +111,8 @@ final class ComputerCallController {
     /// open anyway — a server that never announces its thinking must not keep him mute.
     private static let answerPhaseGraceSeconds: TimeInterval = 10
     private static let loopTick: Duration = .milliseconds(100)
+    /// The reason `startCallEngine` gets when it starts only to keep a quiet call alive.
+    private static let idleReason = "idle"
 
     private var draftKey: String { ComputerTurnRules.draftKey }
 
@@ -162,6 +169,9 @@ final class ComputerCallController {
         session.onTurnsReturned = { [weak self] texts, line in
             self?.returnToField(texts, line: line)
         }
+        session.onNotice = { [weak self] code, text in
+            self?.handleNotice(code: code, text: text)
+        }
 
         observeInterruptions()
     }
@@ -184,7 +194,7 @@ final class ComputerCallController {
     }
 
     private var storedMode: ComputerCallMode {
-        ComputerTurnRules.mode(preset: registry.person[ComputerTurnRules.presetKey]?.stringValue)
+        ComputerTurnRules.mode(setting: registry.person[ComputerTurnRules.modeKey]?.stringValue)
     }
 
     /// Whether this call takes his turns as text right now: turn mode with Computer holding the bus.
@@ -195,50 +205,27 @@ final class ComputerCallController {
             .flatMap(ComputerTurnAudioHandover.init(rawValue:)) ?? .hold
     }
 
-    /// The last Auto preset this phone read or wrote, so switching back to Auto restores it.
-    private func rememberAutoPreset(_ preset: String?) {
-        guard let preset, preset != ComputerTurnRules.turnPreset else { return }
-        UserDefaults.standard.set(preset, forKey: ComputerTurnRules.autoPresetDefaultsKey)
-    }
-
-    /// The Auto preset to write: the remembered one, or the schema's default from the server.
-    private func autoPresetToRestore() async -> String? {
-        if let remembered = UserDefaults.standard.string(forKey: ComputerTurnRules.autoPresetDefaultsKey) {
-            return remembered
-        }
-        if registry.schema[ComputerTurnRules.presetKey] == nil { await registry.load() }
-        return registry.schema[ComputerTurnRules.presetKey]?.defaultValue.stringValue
-    }
-
     /// The screen's `Auto | Turn` switch. Writes the person's setting first; only once the server
     /// took it does a running call change, and a refusal leaves everything as it was.
     func setMode(_ target: ComputerCallMode) async {
         guard !isSwitchingMode, target != mode else { return }
         isSwitchingMode = true
         defer { isSwitchingMode = false }
-        let value: String?
-        switch target {
-        case .turn: value = ComputerTurnRules.turnPreset
-        case .auto: value = await autoPresetToRestore()
-        }
-        guard let value else {
-            turnNotice = "Couldn't switch to Auto: the settings could not be read."
-            return
-        }
-        let saved = await registry.update(ComputerTurnRules.presetKey, to: .string(value))
-        log("turn mode switch to=\(target.rawValue) preset=\(value) saved=\(saved) live=\(isLive)")
+        let saved = await registry.update(ComputerTurnRules.modeKey, to: .string(target.rawValue))
+        log("turn mode switch to=\(target.rawValue) saved=\(saved) live=\(isLive)")
         guard saved else {
             turnNotice = "Couldn't switch: \(registry.errorMessage ?? "the server refused the setting")."
             return
         }
-        rememberAutoPreset(value)
         guard isLive else { return }
+        // A pause belongs to the turn it stopped; a switch starts afresh in the new mode.
+        pause = nil
         switch target {
         case .auto:
             sendQueued = false
             if voice.isRecording(draftKey: draftKey) {
                 await stopTake(reason: "auto", keepSessionActive: true)
-                await session.send(command: .turnClosed)
+                await session.noteVoiceTurn(open: false)
             }
             await session.setMode(.auto)
             if !VoiceRecordingResult.withoutSttMarkers(fieldText).isEmpty {
@@ -260,9 +247,10 @@ final class ComputerCallController {
     func start(connectSession: String? = nil) async {
         setupFailure = nil
         turnNotice = nil
-        isPaused = false
+        pause = nil
         sendQueued = false
         awaitingAnswer = false
+        idleEngineFailed = false
         queuedDownlink = []
         // One episode per call, so a drop announced during the last one cannot be updated in
         // place by this one — and so the per-cause dedup starts clean.
@@ -271,11 +259,15 @@ final class ComputerCallController {
             setupFailure = "Microphone access is off — enable it in Settings to talk to Computer."
             return
         }
-        let preset = registry.person[ComputerTurnRules.presetKey]?.stringValue
-        rememberAutoPreset(preset)
-        let mode = ComputerTurnRules.mode(preset: preset)
+        // Read fresh: the mode may have been switched on another device since this phone last
+        // read its settings. A failed read keeps the value this phone last had.
+        await registry.load()
+        let setting = registry.person[ComputerTurnRules.modeKey]?.stringValue
+        let mode = ComputerTurnRules.mode(setting: setting)
         let textTurns = ComputerTurnRules.textTurns(mode: mode, busOwner: connectSession == nil ? .computer : .call)
-        log("turn call start mode=\(mode.rawValue) text_turns=\(textTurns) handover=\(handover.rawValue)")
+        log(
+            "turn call start mode=\(mode.rawValue) setting=\(setting ?? "-") read=\(registry.loadError == nil ? "fresh" : "cached")"
+                + " text_turns=\(textTurns) handover=\(handover.rawValue)")
         if !textTurns {
             do {
                 try await audioIO.start()
@@ -354,8 +346,8 @@ final class ComputerCallController {
             sendQueued = true
             await stopTake(reason: "send", keepSessionActive: handover == .hold)
             guard sendQueued else {
-                await session.send(command: .turnClosed)
-                input = .type
+                await session.noteVoiceTurn(open: false)
+                pause = .stopped
                 turnNotice = "Send cancelled — your words are in the field, nothing was sent."
                 return
             }
@@ -363,11 +355,11 @@ final class ComputerCallController {
         }
         switch ComputerTurnRules.sendCheck(field: fieldText) {
         case .empty:
-            await session.send(command: .turnClosed)
+            await session.noteVoiceTurn(open: false)
             turnNotice = ComputerTurnRules.nothingToSendMessage
         case .tooLong:
-            await session.send(command: .turnClosed)
-            isPaused = true
+            await session.noteVoiceTurn(open: false)
+            pause = .stopped
             turnNotice = ComputerTurnRules.tooLongMessage
         case .send(let text):
             drafts.clearAfterSend(key: draftKey)
@@ -387,16 +379,18 @@ final class ComputerCallController {
     func switchToTyping() async {
         setInput(.type)
         turnNotice = nil
+        idleEngineFailed = false
         guard voice.isRecording(draftKey: draftKey), !sendQueued else { return }
-        await stopTake(reason: "type", keepSessionActive: false)
-        await session.send(command: .turnClosed)
+        await stopTake(reason: "type", keepSessionActive: handover == .hold)
+        await session.noteVoiceTurn(open: false)
     }
 
     /// Speak: the microphone opens at the end of the field once Computer is quiet.
     func switchToSpeaking() {
         setInput(.voice)
-        isPaused = false
+        pause = nil
         turnNotice = nil
+        idleEngineFailed = false
         listenDebounce.reset()
     }
 
@@ -418,9 +412,23 @@ final class ComputerCallController {
 
     private func returnToField(_ texts: [String], line: String) {
         drafts.setDraftText(key: draftKey, text: ComputerTurnRules.field(returning: texts, to: fieldText))
-        turnNotice = line
         awaitingAnswer = false
-        if isLive { isPaused = true }
+        guard isLive else {
+            // The call is over and its screen may be gone with it: say so where it is seen.
+            toasts.show("\(line) Your words wait in Computer's field for the next call.")
+            return
+        }
+        turnNotice = line
+        pause = .stopped
+    }
+
+    /// A turn Computer found no words in is answered by this notice and nothing else: no `heard`,
+    /// no phase change. The answer wait ends here rather than after its ten-second fallback.
+    private func handleNotice(code: String, text: String) {
+        guard code == VoiceNoticeCode.heardNothing, session.textTurns else { return }
+        log("turn heard nothing awaiting_answer=\(awaitingAnswer)")
+        awaitingAnswer = false
+        turnNotice = text
     }
 
     // MARK: - Turn mode: the loop
@@ -457,7 +465,7 @@ final class ComputerCallController {
         case .callReply: audioOwner = .callDuplex
         case .dictation:
             await stopTake(reason: "streaming", keepSessionActive: true)
-            await session.send(command: .turnClosed)
+            await session.noteVoiceTurn(open: false)
             await startCallEngine(forwardingMic: true, reason: "streaming")
         case .none:
             await startCallEngine(forwardingMic: true, reason: "streaming")
@@ -467,20 +475,26 @@ final class ComputerCallController {
     private func stepTurnMode(now: Date) async {
         if audioOwner == .callDuplex { audioOwner = .callReply }
 
-        if audioOwner == .dictation, voice.isRecording(draftKey: draftKey), !sendQueued {
+        if audioOwner == .dictation {
             if let takeStartedAt { turnSeconds = Int(now.timeIntervalSince(takeStartedAt)) }
-            if pauseClock.observe(text: fieldText, at: now) {
+            let recording = voice.isRecording(draftKey: draftKey)
+            switch takeWatch.observe(recording: recording, sendQueued: sendQueued, text: fieldText, at: now) {
+            case .keep:
+                break
+            case .pause:
                 await pauseTurn()
                 return
+            case .endedOnItsOwn:
+                // An interruption or a dead microphone: his turn is closed, his words stay.
+                log(
+                    "turn take ended on its own state=\(voice.state) failure=\(voice.setupFailure.map { "\($0)" } ?? "-")"
+                )
+                audioOwner = .none
+                takeStartedAt = nil
+                await session.noteVoiceTurn(open: false)
+                pause = .stopped
+                turnNotice = ComputerTurnRules.microphoneStoppedMessage
             }
-        }
-        if audioOwner == .dictation, !voice.isRecording(draftKey: draftKey), !sendQueued {
-            // The take ended without us (an interruption, a dead microphone): his turn is closed.
-            log("turn take ended on its own")
-            audioOwner = .none
-            pauseClock.end()
-            await session.send(command: .turnClosed)
-            isPaused = true
         }
 
         if awaitingAnswer {
@@ -501,11 +515,21 @@ final class ComputerCallController {
             session.connectionState == .active && session.phase == "listening" && pendingPlaybackChunks == 0
             && queuedDownlink.isEmpty && !session.hasUnconfirmedTurns && !awaitingAnswer
         let wantsVoice =
-            input == .voice && !isPaused && !sendQueued && audioOwner != .dictation && !isOpeningTurn
+            input == .voice && pause == nil && !sendQueued && audioOwner != .dictation && !isOpeningTurn
             && voice.state == .idle
         if listenDebounce.update(quiet: quiet && wantsVoice, at: now) {
             listenDebounce.reset()
             await openVoiceTurn()
+            return
+        }
+        // Typing, paused, or waiting: the call's engine keeps running, its microphone not
+        // forwarded, so the app keeps running behind the lock screen and Computer's next words
+        // play at once. Not while a take is about to open, and not before the call is up.
+        if audioOwner == .none, !(quiet && wantsVoice), session.connectionState != .connecting, !idleEngineFailed,
+            !isStartingCallEngine, !isOpeningTurn
+        {
+            await startCallEngine(forwardingMic: false, reason: Self.idleReason)
+            if audioOwner == .none { idleEngineFailed = true }
         }
     }
 
@@ -527,32 +551,35 @@ final class ComputerCallController {
             "turn take start ok=\(ok) ms=\(ms) handover=\(handover.rawValue)"
                 + " failure=\(voice.setupFailure.map { "\($0)" } ?? "-")")
         guard ok else {
-            isPaused = true
+            pause = .stopped
             turnNotice =
                 voice.setupFailure?.userMessage ?? "Couldn't start the microphone — type your turn or tap Speak."
             return
         }
         log("turn swap to=listen ms=\(ms) since_answer_ms=\(sinceAnswerMs.map(String.init) ?? "-")")
         audioOwner = .dictation
+        idleEngineFailed = false
         takeStartedAt = Date()
         turnSeconds = 0
         audioWhileListening = 0
-        pauseClock.begin(text: fieldText, at: Date())
-        await session.send(command: .turnOpen)
+        takeWatch.opened(text: fieldText, at: Date())
+        await session.noteVoiceTurn(open: true)
     }
 
     /// Three minutes without a new word: the take stops the ordinary way, the words stay, and
-    /// the call stays up costing nothing until he speaks or types.
+    /// the call waits with the call's engine running until he speaks or types.
     private func pauseTurn() async {
         log("turn paused after_s=\(Int(ComputerTurnRules.pauseSeconds))")
-        await stopTake(reason: "pause", keepSessionActive: false)
-        await session.send(command: .turnClosed)
-        isPaused = true
+        await stopTake(reason: "pause", keepSessionActive: handover == .hold)
+        await session.noteVoiceTurn(open: false)
+        pause = .afterSilence
     }
 
     /// Stops his take the ordinary way and waits until its words are in the field.
     private func stopTake(reason: String, keepSessionActive: Bool) async {
         let begun = Date()
+        takeWatch.stopping()
+        defer { takeWatch.stopped() }
         await voice.stop(keepingAudioSessionActive: keepSessionActive)
         // A stop already under way (another caller's) returns at once; the words are only in
         // once the take is no longer this field's.
@@ -561,7 +588,6 @@ final class ComputerCallController {
             try? await Task.sleep(for: .milliseconds(50))
             waited += 1
         }
-        pauseClock.end()
         takeStartedAt = nil
         if audioWhileListening > 0 { log("audio while listening n=\(audioWhileListening)") }
         audioWhileListening = 0
@@ -595,8 +621,10 @@ final class ComputerCallController {
         } catch {
             droppedDownlink += queuedDownlink.count
             queuedDownlink = []
-            log("turn swap to=reply failed error=\(error) dropped=\(droppedDownlink) handover=\(handover.rawValue)")
-            toasts.show("Couldn't start the speaker for Computer's answer.")
+            log(
+                "turn swap to=reply failed error=\(error) dropped=\(droppedDownlink) handover=\(handover.rawValue)"
+                    + " reason=\(reason) background=\(UIApplication.shared.applicationState != .active)")
+            if reason != Self.idleReason { toasts.show("Couldn't start the speaker for Computer's answer.") }
             return
         }
         audioOwner = owner
@@ -749,6 +777,6 @@ extension ComputerCallController {
             ComputerTurnScreen.Inputs(
                 connection: session.connectionState, phase: session.phase,
                 computerAudible: isSpeaking || !queuedDownlink.isEmpty, take: take, sendQueued: sendQueued,
-                paused: isPaused, input: input, fieldText: fieldText))
+                paused: pause, input: input, fieldText: fieldText))
     }
 }
