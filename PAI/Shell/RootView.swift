@@ -20,7 +20,7 @@ struct RootView: View {
     @State private var attention = SessionAttention()
     /// A notification arriving while the app is open: nothing is pushed while it is in use, so this
     /// shows it instead.
-    @State private var arrivals = ArrivalBannerStore()
+    @State private var arrivals = RootView.makeArrivals()
     /// Tells the server while the app is in front, so no device of this person is pushed meanwhile.
     @State private var presence: PresenceReporter?
     /// The New todo sheet, opened by the control and the Home Screen quick actions, in the mode
@@ -160,6 +160,29 @@ struct RootView: View {
             }
     }
 
+    /// The arrival store; a fixture run asking for the banner keeps it up instead of letting it go.
+    private static func makeArrivals() -> ArrivalBannerStore {
+        #if DEBUG
+            if PaiFixtureLaunch.isEnabled(), PaiFixtureLaunch.showsArrivalBanner() {
+                return ArrivalBannerStore(sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
+            }
+        #endif
+        return ArrivalBannerStore()
+    }
+
+    /// `-PaiFixtureArrivalBanner`: one notification arrives as the screen opens.
+    private func showFixtureArrival() {
+        #if DEBUG
+            guard PaiFixtureLaunch.isEnabled(), PaiFixtureLaunch.showsArrivalBanner() else { return }
+            arrivals.show(
+                PaiNotification(
+                    id: "fixture-arrival", kind: .agent, title: "Nightly checks finished", body: "",
+                    createdAt: "2026-01-01T00:00:00Z",
+                    readAt: nil, sessionId: nil, sessionTitle: nil, anchor: nil, alert: nil, taskId: nil, taskName: nil)
+            )
+        #endif
+    }
+
     @ViewBuilder
     private var content: some View {
         switch environment.router.gate {
@@ -225,6 +248,7 @@ struct RootView: View {
                         onComposed: { composed in openComposedTodo(composed, toasts: connection.toasts) })
                 }
                 .sheet(item: $openedTodo) { target in TodoSheetView(todoId: target.id) }
+                .task { showFixtureArrival() }
                 .environment(environment)
                 .environment(connection.sessions)
                 .environment(connection.machines)

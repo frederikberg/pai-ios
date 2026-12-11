@@ -22,7 +22,7 @@ new-session-landing notes-filtering notifications-filter scheduler-task-push set
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
 camera-import-result me-screens session-filters new-session-usage usage-guest feedback quick-actions apps settings-owner settings-guest sleep-mode
-reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions app-switch"
+reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions app-switch arrival-banner"
 
 mkdir -p artifacts
 udid="${SIM_UDID:?SIM_UDID is required}"
@@ -1044,6 +1044,29 @@ fi
 
 if want settings-guest; then
   settings_pages guest "microphone,notifications,voices,appearance,location,devices,history,thisPhone"
+fi
+
+# The arrival banner stands under the navigation bar, never on it: over the session list (large
+# title, search field), a session (inline title), Todos and Notes, and for a guest. The fact is
+# the banner's top edge in points from the top of the safe area; a bar that was not found reads 6.
+# Read the pictures for the pill clear of Back, the title and the bar's buttons.
+if want arrival-banner; then
+  for shot in "sessions:" "session:-PaiFixtureRoute session" "todos:-PaiFixtureRoute todos" \
+    "notes:-PaiFixtureRoute notes" "guest-session:-PaiFixtureRoute session -PaiFixtureRole guest"; do
+    name="arrival-banner-${shot%%:*}"
+    # shellcheck disable=SC2086
+    screenshot "$name" -PaiFixtureArrivalBanner ${shot#*:}
+    sleep 1
+    top=$(curl -sS --max-time 5 "http://127.0.0.1:8765/fixture" \
+      | python3 -c "import json,sys; print(json.load(sys.stdin).get('arrivalBannerTop',''))" 2>/dev/null || echo "")
+    if [ "${top:-0}" -gt 6 ] 2>/dev/null; then
+      echo "$name: arrivalBannerTop=$top"
+    else
+      echo "::error::$name: the banner stands at '$top', not below a navigation bar"
+      fail=1
+    fi
+    xcrun simctl terminate "$udid" "$bundle" || true
+  done
 fi
 
 # Sleep mode: the screen that replaces the session list (the start screen's order without the
