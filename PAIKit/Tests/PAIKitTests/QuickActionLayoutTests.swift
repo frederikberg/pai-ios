@@ -178,7 +178,7 @@ final class QuickActionsStoreTests: XCTestCase {
         XCTAssertEqual(
             ids(reloaded.more),
             [
-                "canteen", "scheduler", "decisions", "usage", "cameraImport", "todos", "newTodo", "searchTodos",
+                "canteen", "scheduler", "decisions", "usage", "cameraImport", "newTodo", "searchTodos",
                 "todosSwitcher", "todosDesk", "pauseNotifications", "findNote",
             ])
         XCTAssertEqual(ids(reloaded.hidden), ["fastSession"])
