@@ -25,7 +25,7 @@ public final class PushRegistrationStore {
     /// went out, is what stops a normalisation this client does not perform from looking like a
     /// token that was never registered — which would re-post on every launch, forever, with
     /// nothing wrong.
-    private let registerToken: @Sendable (String, [String], DeviceSleepChoice) async throws -> DeviceRegistration
+    private let registerToken: @Sendable (String, DeviceSleepChoice) async throws -> DeviceRegistration
 
     /// Whether the signed-in person's devices are registered at all; a guest's is not, because
     /// the registration route is the owner's.
@@ -36,23 +36,13 @@ public final class PushRegistrationStore {
     public init(
         storage: SettingsKeyValueStore,
         isRegistrationAllowed: @escaping @MainActor () -> Bool,
-        registerToken: @escaping @Sendable (String, [String], DeviceSleepChoice) async throws -> DeviceRegistration
+        registerToken: @escaping @Sendable (String, DeviceSleepChoice) async throws -> DeviceRegistration
     ) {
         self.storage = storage
         self.isRegistrationAllowed = isRegistrationAllowed
         self.registerToken = registerToken
         registration = storage.value(forKey: Keys.registration) ?? PushRegistration()
-        // The switches for agent messages and alerts are the person's registry switches; the
-        // server refuses any other mute on a registration. A mute this phone still holds for one
-        // would be sent back at every registration with no switch left to undo it.
-        if !registration.mutedChannels.isSubset(of: Self.mutableChannels) {
-            registration.mutedChannels.formIntersection(Self.mutableChannels)
-            persist()
-        }
     }
-
-    /// The only channel a phone switches off for itself: its alarm ring.
-    static let mutableChannels: Set<String> = ["alarm"]
 
     /// Whether it is worth showing the system prompt. The prompt appears once per install and
     /// never again, so this is the difference between asking at a moment that makes sense and
@@ -92,17 +82,11 @@ public final class PushRegistrationStore {
         guard isRegistrationAllowed(), registration.needsBackendRegistration,
             let token = registration.deviceToken
         else { return }
-        let sent = registration.mutedChannels
         let sentSleep = registration.sleep
         do {
-            let result = try await registerToken(token, sent.sorted(), sentSleep)
+            let result = try await registerToken(token, sentSleep)
             registration.registeredToken = result.token
             registration.registeredSleep = sentSleep
-            // What the backend reports it holds, and what was sent when it reports nothing. A
-            // backend that does not answer about channels has still stored what it was given, so
-            // treating silence as "nothing is muted" is the one reading that is certainly wrong.
-            registration.registeredMutedChannels =
-                result.mutedChannels.map(Set.init) ?? sent
             registration.lastError = nil
         } catch {
             registration.lastError = String(describing: error)
@@ -120,27 +104,10 @@ public final class PushRegistrationStore {
         await registerWithBackendIfNeeded()
     }
 
-    /// Switch one channel on or off for this device, and tell the backend.
-    ///
-    /// The local choice is recorded and persisted whether or not the call succeeds — the toggle
-    /// has to stay where it was put, and `needsBackendRegistration` is what carries an unsent
-    /// change to the next launch.
-    public func setMuted(_ muted: Bool, forChannel channelId: String) async {
-        guard Self.mutableChannels.contains(channelId), registration.isMuted(channelId) != muted else { return }
-        if muted {
-            registration.mutedChannels.insert(channelId)
-        } else {
-            registration.mutedChannels.remove(channelId)
-        }
-        persist()
-        await registerWithBackendIfNeeded()
-    }
-
     /// Forgets what the backend was told, so the next sign-in registers this device afresh for
     /// whoever signs in. The token and the permission stay: they belong to the phone.
     public func forgetBackendRegistration() {
         registration.registeredToken = nil
-        registration.registeredMutedChannels = nil
         registration.registeredSleep = nil
         persist()
     }

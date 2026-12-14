@@ -9,9 +9,19 @@ import XCTest
 private actor FakeDevicesApi: PushDevicesApiClient {
     var devices: [PushDevice]
     private(set) var patches: [(String, PushDevicePatch)] = []
+    var refuses = false
     init(devices: [PushDevice]) { self.devices = devices }
+    func refuseWrites() { refuses = true }
     func listPushDevices() async throws -> [PushDevice] { devices }
-    func patchPushDevice(id: String, _ patch: PushDevicePatch) async throws { patches.append((id, patch)) }
+    /// Keeps what the server keeps: a muted list replaces the device's own.
+    func patchPushDevice(id: String, _ patch: PushDevicePatch) async throws {
+        if refuses { throw PaiError.detail("names no notification kind: nope", statusCode: 422) }
+        patches.append((id, patch))
+        guard let muted = patch.mutedChannels, let index = devices.firstIndex(where: { $0.id == id }) else { return }
+        let old = devices[index]
+        devices[index] = PushDevice(
+            id: old.id, kind: old.kind, name: old.name, thisDevice: old.thisDevice, mutedChannels: muted)
+    }
 }
 
 private actor FakeConnectionsApi: ConnectionsApiClient {
@@ -81,15 +91,15 @@ final class DeliverySettingsTests: XCTestCase {
     /// The window and the wake-early moment are always written: an omitted key would leave a window
     /// the person turned off still in force on the server.
     func testRegistrationAlwaysWritesTheSleepWindowAndWakeEarlyAsNullOrValue() async throws {
-        stub(#"{"token":"abc","registered":true,"last_seen_at":null,"muted_channels":[]}"#)
-        _ = try await client().registerDevice(token: "abc", mutedChannels: [])
+        stub(#"{"token":"abc","registered":true,"last_seen_at":null}"#)
+        _ = try await client().registerDevice(token: "abc")
         let off = try sentBody()
         XCTAssertTrue(off["sleep"] is NSNull)
         XCTAssertTrue(off["sleep_skip_until"] is NSNull)
 
         let choice = DeviceSleepChoice(
             window: .init(start: "22:00", end: "05:00", tz: "Europe/Berlin"), skipUntil: "2026-11-26T04:00:00+00:00")
-        _ = try await client().registerDevice(token: "abc", mutedChannels: [], sleep: choice)
+        _ = try await client().registerDevice(token: "abc", sleep: choice)
         let on = try sentBody()
         XCTAssertEqual(on["sleep"] as? [String: String], ["start": "22:00", "end": "05:00", "tz": "Europe/Berlin"])
         XCTAssertEqual(on["sleep_skip_until"] as? String, "2026-11-26T04:00:00+00:00")
@@ -123,7 +133,12 @@ final class DeliverySettingsTests: XCTestCase {
         XCTAssertEqual(
             try sent(PushDevicePatch(pause: .until("2026-11-25T23:00:00+00:00")))["paused_until"] as? String,
             "2026-11-25T23:00:00+00:00")
-        XCTAssertEqual(Set(try sent(PushDevicePatch(pushEnabled: false)).keys), ["push_enabled"])
+        XCTAssertEqual(
+            try sent(PushDevicePatch(mutedChannels: ["reports", "alarm"]))["muted_channels"] as? [String],
+            ["reports", "alarm"])
+        XCTAssertEqual(
+            try sent(PushDevicePatch(mutedChannels: []))["muted_channels"] as? [String], [],
+            "every tick back on is an empty list, not an absent key")
         XCTAssertTrue(try sent(PushDevicePatch()).isEmpty)
     }
 
@@ -149,21 +164,55 @@ final class DeliverySettingsTests: XCTestCase {
         XCTAssertEqual(store.otherDevices.map(\.id), ["b1"])
 
         await store.pause(try XCTUnwrap(store.thisDevice), until: Date(timeIntervalSince1970: 1_800_000_000))
-        await store.setEnabled(false, on: try XCTUnwrap(store.thisDevice))
+        await store.setTick("reports", on: false, for: try XCTUnwrap(store.thisDevice))
         let patches = await api.patches
         XCTAssertEqual(patches.map(\.0), ["p1", "p1"])
         XCTAssertEqual(patches[0].1.pause, .until("2027-01-15T08:00:00+00:00"))
-        XCTAssertEqual(patches[1].1.pushEnabled, false)
+        XCTAssertEqual(patches[1].1.mutedChannels, ["reports"])
+    }
+
+    /// A tick is the whole list of unticked kinds: unticking adds one, ticking again takes it out,
+    /// and a tick already where it is writes nothing.
+    @MainActor
+    func testTicksWriteTheWholeUntickedListAndShowAtOnce() async throws {
+        let api = FakeDevicesApi(devices: [
+            PushDevice(id: "b1", kind: .browser, name: "Firefox", mutedChannels: ["reports"])
+        ])
+        let store = PushDevicesStore(api: api)
+        await store.load()
+        let browser = try XCTUnwrap(store.devices?.first)
+
+        await store.setTick("todos", on: false, for: browser)
+        XCTAssertEqual(store.devices?.first?.mutedChannels.sorted(), ["reports", "todos"])
+        await store.setTick("reports", on: true, for: browser)
+        XCTAssertEqual(store.devices?.first?.mutedChannels, ["todos"])
+        await store.setTick("reports", on: true, for: browser)
+
+        let patches = await api.patches
+        XCTAssertEqual(patches.map { $0.1.mutedChannels?.sorted() }, [["reports", "todos"], ["todos"]])
+    }
+
+    @MainActor
+    func testARefusedTickIsPutBackAndTheRefusalStaysShown() async throws {
+        let api = FakeDevicesApi(devices: [PushDevice(id: "p1", kind: .iphone, name: "iPhone", thisDevice: true)])
+        let store = PushDevicesStore(api: api)
+        await store.load()
+        await api.refuseWrites()
+
+        await store.setTick("alarm", on: false, for: try XCTUnwrap(store.thisDevice))
+
+        XCTAssertEqual(store.thisDevice?.mutedChannels, [])
+        XCTAssertNotNil(store.errorMessage)
     }
 
     func testTheDeviceListDecodesBothKindsAndAPauseInThePastIsNoPause() throws {
         let json = """
             {"devices": [
-              {"id": "p1", "kind": "iphone", "name": "iPhone", "this_device": true, "push_enabled": true,
+              {"id": "p1", "kind": "iphone", "name": "iPhone", "this_device": true,
                "paused_until": "2026-11-25T10:00:00+00:00",
                "sleep": {"start": "22:00", "end": "05:00", "tz": "Europe/Berlin", "active": false, "skip_until": null},
                "sleep_skip_until": null, "muted_channels": ["alarm"], "last_success_at": null},
-              {"id": "b1", "kind": "browser", "name": "Firefox", "this_device": false, "push_enabled": true,
+              {"id": "b1", "kind": "browser", "name": "Firefox", "this_device": false,
                "paused_until": null, "sleep": null, "sleep_skip_until": null, "muted_channels": [],
                "last_success_at": "2026-11-25T09:00:00+00:00"}]}
             """
@@ -176,21 +225,70 @@ final class DeliverySettingsTests: XCTestCase {
         XCTAssertNotNil(devices[0].pausedUntilDate(after: IsoTimestamp.date(from: "2026-11-25T09:00:00+00:00")!))
     }
 
-    func testNoPushReachesAnyDeviceOnlyWhenEveryPushSwitchTheyHaveIsOff() {
-        XCTAssertTrue(NotificationMatrix.reachesNoDevice(person: ["push_agent_messages": .bool(false)]))
+    @MainActor
+    private func loadedRegistry(_ patch: [String: SettingValue] = [:]) async throws -> SettingsRegistryStore {
+        var response = try JSONDecoder().decode(
+            SettingsResponse.self, from: Data(PaiFixtures.settingsRegistryOwner.utf8))
+        response = SettingsResponse(
+            schema: response.schema, person: response.person.merging(patch) { $1 }, instance: response.instance,
+            notificationKinds: response.notificationKinds)
+        let store = SettingsRegistryStore(
+            api: FakeSettingsRegistryApi(response: response), cache: SettingsInMemoryKeyValueStore())
+        await store.load()
+        return store
+    }
+
+    @MainActor
+    func testNoPushReachesAnyDeviceWhenEveryKindIsOffOrNoDeviceHasOneTicked() async throws {
+        let phone = PushDevice(id: "p", kind: .iphone, name: "iPhone", thisDevice: true)
+        let quiet = PushDevice(
+            id: "p", kind: .iphone, name: "iPhone", thisDevice: true,
+            mutedChannels: ["sessions", "alerts", "todos", "reports", "reminders", "alarm"])
+        let allOff = try await loadedRegistry([
+            "notify_sessions": .bool(false), "notify_alerts": .bool(false), "notify_todos": .bool(false),
+            "notify_reports": .bool(false), "notify_reminders": .bool(false), "notify_alarm": .bool(false),
+        ])
+        let kinds = allOff.notificationKinds
+        XCTAssertTrue(NotificationMatrix.reachesNoDevice(kinds: kinds, store: allOff, devices: [phone]))
+        XCTAssertTrue(NotificationMatrix.reachesNoDevice(kinds: kinds, store: allOff, devices: nil))
+
+        let normal = try await loadedRegistry()
+        XCTAssertFalse(NotificationMatrix.reachesNoDevice(kinds: kinds, store: normal, devices: [phone]))
         XCTAssertTrue(
-            NotificationMatrix.reachesNoDevice(person: [
-                "push_agent_messages": .bool(false), "push_alerts": .bool(false),
-            ]))
+            NotificationMatrix.reachesNoDevice(kinds: kinds, store: normal, devices: [quiet]),
+            "every kind is on but nothing is ticked anywhere")
         XCTAssertFalse(
-            NotificationMatrix.reachesNoDevice(person: [
-                "push_agent_messages": .bool(false), "push_alerts": .bool(true),
-            ]))
-        XCTAssertFalse(
-            NotificationMatrix.reachesNoDevice(person: [
-                "push_agent_messages": .bool(false), "push_alerts": .bool(false), "push_reminders": .bool(true),
-            ]), "a reminder still reaches a device")
-        XCTAssertFalse(NotificationMatrix.reachesNoDevice(person: [:]), "nothing read yet is not an answer")
+            NotificationMatrix.reachesNoDevice(kinds: kinds, store: normal, devices: nil),
+            "devices not read yet is not an answer")
+        let unread = SettingsRegistryStore(
+            api: FakeSettingsRegistryApi(response: SettingsResponse(schema: [:], person: [:])),
+            cache: SettingsInMemoryKeyValueStore())
+        XCTAssertFalse(NotificationMatrix.reachesNoDevice(kinds: [], store: unread, devices: nil))
+    }
+
+    /// An alarm reaches phones only, so a browser's missing tick for it is not a hole in the summary.
+    @MainActor
+    func testTheKindsLineSaysWhereItReaches() async throws {
+        let registry = try await loadedRegistry(["mail_alerts": .bool(true)])
+        let byId = Dictionary(uniqueKeysWithValues: registry.notificationKinds.map { ($0.id, $0) })
+        let devices = [
+            PushDevice(id: "p", kind: .iphone, name: "iPhone", thisDevice: true),
+            PushDevice(id: "b1", kind: .browser, name: "Firefox", mutedChannels: ["alerts"]),
+            PushDevice(id: "b2", kind: .browser, name: "Chrome"),
+        ]
+        func line(_ id: String) -> String {
+            NotificationMatrix.summary(of: byId[id]!, store: registry, devices: devices)
+        }
+        XCTAssertEqual(line("sessions"), "This device · 2 of 2 other devices · Mail")
+        XCTAssertEqual(line("alerts"), "This device · 1 of 2 other devices · Mail")
+        XCTAssertEqual(line("alarm"), "This device")
+        XCTAssertEqual(line("todos"), "This device · 2 of 2 other devices")
+
+        let off = try await loadedRegistry(["notify_todos": .bool(false)])
+        XCTAssertEqual(
+            NotificationMatrix.summary(of: off.notificationKinds[2], store: off, devices: devices), "Off everywhere")
+        XCTAssertEqual(
+            NotificationMatrix.summary(of: byId["todos"]!, store: registry, devices: []), "Reaches nothing")
     }
 
     // MARK: Connections

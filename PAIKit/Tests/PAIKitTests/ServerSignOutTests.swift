@@ -67,8 +67,8 @@ final class ServerSignOutTests: XCTestCase {
     func testForgettingTheBackendRegistrationMakesTheNextLaunchRegisterAgain() async {
         let store = PushRegistrationStore(
             storage: SettingsInMemoryKeyValueStore(), isRegistrationAllowed: { true },
-            registerToken: { token, _, _ in
-                DeviceRegistration(token: token, registered: true, lastSeenAt: nil, mutedChannels: [])
+            registerToken: { token, _ in
+                DeviceRegistration(token: token, registered: true, lastSeenAt: nil)
             })
         store.recordDeviceToken("abcd")
         await store.registerWithBackendIfNeeded()

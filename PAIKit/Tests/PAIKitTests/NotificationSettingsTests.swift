@@ -179,20 +179,16 @@ final class NotificationSettingsWireTests: XCTestCase {
             statusCode: 200, headers: ["Content-Type": "application/json"], body: Data(json.utf8))
     }
 
-    /// The muted list is sent even when empty, ids unchanged: an absent field would leave a
-    /// cleared last mute in place on the server.
-    func testRegisteringSendsTheMutedIdsAsGiven() async throws {
-        stub(#"{"token":"abc","registered":true,"last_seen_at":null,"muted_channels":["alarm"]}"#)
-        let result = try await makeClient().registerDevice(token: "abc", mutedChannels: ["alarm"])
+    /// The registration carries the token and the sleep window and nothing about notification
+    /// ticks: the server never reads them there, so a launch cannot reset them.
+    func testRegisteringSendsNoMuteList() async throws {
+        stub(#"{"token":"abc","registered":true,"last_seen_at":null}"#)
+        let result = try await makeClient().registerDevice(token: "abc")
 
         let body = String(data: PaiStubURLProtocol.capturedBody ?? Data(), encoding: .utf8) ?? ""
-        XCTAssertTrue(body.contains(#""muted_channels":["alarm"]"#), body)
-        XCTAssertEqual(result.mutedChannels, ["alarm"])
-
-        stub(#"{"token":"abc","registered":true,"last_seen_at":null,"muted_channels":[]}"#)
-        _ = try await makeClient().registerDevice(token: "abc", mutedChannels: [])
-        let empty = String(data: PaiStubURLProtocol.capturedBody ?? Data(), encoding: .utf8) ?? ""
-        XCTAssertTrue(empty.contains(#""muted_channels":[]"#), empty)
+        XCTAssertFalse(body.contains("muted_channels"), body)
+        XCTAssertTrue(body.contains(#""token":"abc""#), body)
+        XCTAssertEqual(result.token, "abc")
     }
 
     func testAlertRoutingIsReadAndWrittenAtItsSettingsRoute() async throws {

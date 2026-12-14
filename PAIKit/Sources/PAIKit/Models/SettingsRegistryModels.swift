@@ -215,22 +215,35 @@ public struct SettingSchema: Codable, Sendable, Equatable {
 }
 
 /// `GET /api/settings`. A guest's `schema` and `person` hold only the person keys that are not the
-/// owner's, and `instance` is `nil`.
+/// owner's, and `instance` is `nil`. `notificationKinds` are the kinds the caller has, in the order
+/// every screen draws them.
 public struct SettingsResponse: Codable, Sendable, Equatable {
     public let schema: [String: SettingSchema]
     /// The caller's own values, every visible key present (the default where they never set it).
     public let person: [String: SettingValue]
     public let instance: [String: SettingValue]?
+    public let notificationKinds: [NotificationKindInfo]
 
     public init(
-        schema: [String: SettingSchema], person: [String: SettingValue], instance: [String: SettingValue]? = nil
+        schema: [String: SettingSchema], person: [String: SettingValue], instance: [String: SettingValue]? = nil,
+        notificationKinds: [NotificationKindInfo] = []
     ) {
         self.schema = schema
         self.person = person
         self.instance = instance
+        self.notificationKinds = notificationKinds
     }
 
     enum CodingKeys: String, CodingKey {
         case schema, person, instance
+        case notificationKinds = "notification_kinds"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schema = try c.decode([String: SettingSchema].self, forKey: .schema)
+        person = try c.decode([String: SettingValue].self, forKey: .person)
+        instance = try c.decodeIfPresent([String: SettingValue].self, forKey: .instance)
+        notificationKinds = try c.decodeIfPresent([NotificationKindInfo].self, forKey: .notificationKinds) ?? []
     }
 }

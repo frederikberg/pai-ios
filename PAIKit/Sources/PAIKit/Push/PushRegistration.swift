@@ -31,14 +31,6 @@ public struct PushRegistration: Codable, Sendable, Equatable {
     /// registration that failed to reach the backend is distinguishable from one that never
     /// happened — the two look identical if only the token is stored.
     public var registeredToken: String?
-    /// The ids of the channels this device has switched off: only `alarm`, the one switch a phone
-    /// keeps for itself. What is stored is the mute, never the wish, so a channel added later
-    /// arrives on. The backend refuses any other id.
-    public var mutedChannels: Set<String>
-    /// The muted set the backend has confirmed, held apart from the local one for the same reason
-    /// the two token fields are held apart. `nil` means the backend has never been told, which is
-    /// distinct from having been told "nothing is muted".
-    public var registeredMutedChannels: Set<String>?
     /// The sleep window this phone holds, which the server must hold too so it keeps pushes back.
     public var sleep: DeviceSleepChoice
     /// The window the backend last confirmed; `nil` until it has been told. Held apart from `sleep`
@@ -52,8 +44,6 @@ public struct PushRegistration: Codable, Sendable, Equatable {
         status: Status = .notRequested,
         deviceToken: String? = nil,
         registeredToken: String? = nil,
-        mutedChannels: Set<String> = [],
-        registeredMutedChannels: Set<String>? = nil,
         sleep: DeviceSleepChoice = .none,
         registeredSleep: DeviceSleepChoice? = nil,
         lastError: String? = nil
@@ -61,25 +51,21 @@ public struct PushRegistration: Codable, Sendable, Equatable {
         self.status = status
         self.deviceToken = deviceToken
         self.registeredToken = registeredToken
-        self.mutedChannels = mutedChannels
-        self.registeredMutedChannels = registeredMutedChannels
         self.sleep = sleep
         self.registeredSleep = registeredSleep
         self.lastError = lastError
     }
 
-    public func isMuted(_ channelId: String) -> Bool { mutedChannels.contains(channelId) }
-
     /// Whether the backend needs to be told about this device.
     ///
-    /// True when a token exists and either it or the muted set differs from what the backend has
+    /// True when a token exists and either it or the sleep window differs from what the backend has
     /// confirmed — which covers the first registration, a token Apple has rotated, a previous
-    /// attempt that never reached the server, and a toggle flipped while offline. False once both
-    /// agree, so an app that launches every day does not POST every day.
+    /// attempt that never reached the server, and a window changed while offline. False once both
+    /// agree, so an app that launches every day does not POST every day. The notification ticks are
+    /// the device row's, written through `PushDevicesStore`, never part of a registration.
     public var needsBackendRegistration: Bool {
         guard let deviceToken, !deviceToken.isEmpty else { return false }
-        return deviceToken != registeredToken || registeredMutedChannels != mutedChannels
-            || registeredSleep != sleep
+        return deviceToken != registeredToken || registeredSleep != sleep
     }
 
     /// Decoded leniently so a registration persisted before a field existed still loads. A
@@ -90,9 +76,6 @@ public struct PushRegistration: Codable, Sendable, Equatable {
         status = try container.decodeIfPresent(Status.self, forKey: .status) ?? .notRequested
         deviceToken = try container.decodeIfPresent(String.self, forKey: .deviceToken)
         registeredToken = try container.decodeIfPresent(String.self, forKey: .registeredToken)
-        mutedChannels = try container.decodeIfPresent(Set<String>.self, forKey: .mutedChannels) ?? []
-        registeredMutedChannels = try container.decodeIfPresent(
-            Set<String>.self, forKey: .registeredMutedChannels)
         sleep = try container.decodeIfPresent(DeviceSleepChoice.self, forKey: .sleep) ?? .none
         registeredSleep = try container.decodeIfPresent(DeviceSleepChoice.self, forKey: .registeredSleep)
         lastError = try container.decodeIfPresent(String.self, forKey: .lastError)

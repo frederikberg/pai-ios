@@ -25,6 +25,8 @@ public final class SettingsRegistryStore {
 
     /// Empty until the first answer.
     public private(set) var schema: [String: SettingSchema] = [:]
+    /// The notification kinds the caller has, in the server's order; empty until the first answer.
+    public private(set) var notificationKinds: [NotificationKindInfo] = []
     /// The caller's own values; the cached ones until the first answer.
     public private(set) var person: [String: SettingValue]
     /// The instance's values; `nil` for a guest and until the first answer.
@@ -48,6 +50,7 @@ public final class SettingsRegistryStore {
         do {
             let response = try await api.getSettings()
             schema = response.schema
+            notificationKinds = response.notificationKinds
             instance = response.instance
             keep(person: response.person)
             isLoaded = true
@@ -79,6 +82,12 @@ public final class SettingsRegistryStore {
 
     private func value(of key: String, schema: SettingSchema) -> SettingValue? {
         schema.scope == .instance ? instance?[key] : person[key]
+    }
+
+    /// Whether a boolean key is on: the person's value, else the schema's default. A key the server
+    /// does not list reads as on, which is what a switch the server never heard of means.
+    public func isOn(_ key: String) -> Bool {
+        person[key]?.boolValue ?? schema[key]?.defaultValue.boolValue ?? true
     }
 
     // MARK: Writing
@@ -162,7 +171,6 @@ public final class SettingsRegistryStore {
     public var playbackSpeed: Double? { person["playback_speed"]?.doubleValue }
     /// An ElevenLabs voice id replies are read aloud in; `nil` is the default voice.
     public var playbackVoiceId: String? { person["playback_voice_id"]?.stringValue }
-    public var mailFromAgents: Bool? { person["mail_from_agents"]?.boolValue }
     public var alarmRingIntervalS: Int? { person["alarm_ring_interval_s"]?.intValue }
     public var alarmRingDurationS: Int? { person["alarm_ring_duration_s"]?.intValue }
     /// The sign-in of the one iPhone that reports its location in the background; `nil` when no

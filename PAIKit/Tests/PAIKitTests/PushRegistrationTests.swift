@@ -63,25 +63,15 @@ final class PushRegistrationTests: XCTestCase {
     func testAnAcknowledgedTokenNeedsNothing() {
         let state = PushRegistration(
             status: .authorized, deviceToken: "same", registeredToken: "same",
-            registeredMutedChannels: [], registeredSleep: DeviceSleepChoice.none)
+            registeredSleep: DeviceSleepChoice.none)
         XCTAssertFalse(state.needsBackendRegistration)
     }
 
-    /// A registration carried over from a build that had no channels knows a token the backend
-    /// acknowledged and nothing about what it holds for the channels. That is not the same as
-    /// knowing it holds none, and posting once to find out is the only way the two ever agree.
-    func testARegistrationThatPredatesChannelsPostsOnce() {
+    /// A registration carried over from a build that predates the sleep window knows a token the
+    /// backend acknowledged and nothing about the window. Posting once is how the two agree.
+    func testARegistrationThatPredatesTheSleepWindowPostsOnce() {
         let state = PushRegistration(
             status: .authorized, deviceToken: "same", registeredToken: "same")
-        XCTAssertTrue(state.needsBackendRegistration)
-    }
-
-    /// A muted channel the backend has not been told about is a setting that silently does
-    /// nothing — the phone shows it off and every notification still arrives.
-    func testAMuteTheBackendHasNotAcknowledgedIsStillOwed() {
-        let state = PushRegistration(
-            status: .authorized, deviceToken: "same", registeredToken: "same",
-            mutedChannels: ["alarm"], registeredMutedChannels: [])
         XCTAssertTrue(state.needsBackendRegistration)
     }
 
@@ -109,23 +99,19 @@ final class PushRegistrationDecodingTests: XCTestCase {
         try JSONDecoder().decode(PushRegistration.self, from: Data(json.utf8))
     }
 
-    func testAStoredRegistrationWithNoChannelFieldsStillLoads() throws {
+    func testAStoredRegistrationWithNoSleepFieldsStillLoads() throws {
         let state = try decode(
             #"{"status":"authorized","deviceToken":"abc","registeredToken":"abc"}"#)
         XCTAssertEqual(state.status, .authorized)
         XCTAssertEqual(state.registeredToken, "abc")
-        XCTAssertEqual(state.mutedChannels, [])
-        XCTAssertNil(state.registeredMutedChannels, "never told is not the same as told nothing is muted")
+        XCTAssertNil(state.registeredSleep)
     }
 
-    /// The muted set used to be stored as an enum's raw values; the same JSON must keep meaning
-    /// the same mutes now that channels are plain ids.
-    func testMutesStoredByAnEarlierBuildLoadAsIds() throws {
+    /// The mute lists an earlier build persisted are ignored: the ticks live on the device row.
+    func testMutesStoredByAnEarlierBuildAreIgnored() throws {
         let state = try decode(
             #"{"status":"authorized","deviceToken":"abc","registeredToken":"abc","mutedChannels":["alerts"],"registeredMutedChannels":["alerts"],"registeredSleep":{}}"#
         )
-        XCTAssertEqual(state.mutedChannels, ["alerts"])
-        XCTAssertEqual(state.registeredMutedChannels, ["alerts"])
         XCTAssertFalse(state.needsBackendRegistration)
     }
 
@@ -133,7 +119,7 @@ final class PushRegistrationDecodingTests: XCTestCase {
     /// make the server's copy agree (a cleared window), and not again.
     func testARegistrationFromBeforeTheSleepWindowIsToldOnce() throws {
         let state = try decode(
-            #"{"status":"authorized","deviceToken":"abc","registeredToken":"abc","mutedChannels":[],"registeredMutedChannels":[]}"#
+            #"{"status":"authorized","deviceToken":"abc","registeredToken":"abc"}"#
         )
         XCTAssertNil(state.registeredSleep)
         XCTAssertTrue(state.needsBackendRegistration)
@@ -146,7 +132,7 @@ final class PushRegistrationDecodingTests: XCTestCase {
     func testWhatIsWrittenIsWhatComesBack() throws {
         let written = PushRegistration(
             status: .authorized, deviceToken: "abc", registeredToken: "abc",
-            mutedChannels: ["alerts"], registeredMutedChannels: ["alerts"], lastError: nil)
+            registeredSleep: DeviceSleepChoice.none, lastError: nil)
         let data = try JSONEncoder().encode(written)
         XCTAssertEqual(try JSONDecoder().decode(PushRegistration.self, from: data), written)
     }

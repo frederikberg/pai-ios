@@ -293,6 +293,16 @@ struct TodoNudgeSettings: View {
                 .font(.footnote)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
             }
+            Section {
+                NavigationLink {
+                    SettingsCategoryScreen(category: .notifications)
+                } label: {
+                    Label("Whether and where nudges reach you", systemImage: "bell.badge")
+                }
+                .accessibilityIdentifier("todo-nudges-notification-settings")
+            } footer: {
+                Text("Todos is one notification kind: switch it off everywhere, or tick it per device, in Settings.")
+            }
             ForEach(Edit.Kind.allCases) { kind in
                 let entries = Edit.entries(nudges, kind)
                 Section {

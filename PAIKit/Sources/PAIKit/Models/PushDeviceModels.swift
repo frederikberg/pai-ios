@@ -1,25 +1,24 @@
 import Foundation
 
-/// One of the person's own devices as `GET /api/push/devices` lists it: an iPhone or a browser.
+/// One of the person's own devices as `GET /api/push/devices` lists it: an iPhone, an Android phone
+/// or a browser.
 public struct PushDevice: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let kind: PushDeviceKind
     public let name: String
     /// Marks the caller's own iPhone.
     public let thisDevice: Bool
-    /// An iPhone's own on/off; a browser is switched off by unsubscribing, so it is always `true`.
-    public let pushEnabled: Bool
     public let pausedUntil: String?
     /// An iPhone's daily window; `nil` for a browser and for an iPhone with none.
     public let sleep: PushDeviceSleep?
     public let sleepSkipUntil: String?
+    /// The notification kinds whose tick this device took off (ids from `notification_kinds`).
     public let mutedChannels: [String]
     public let lastSuccessAt: String?
 
     enum CodingKeys: String, CodingKey {
         case id, kind, name, sleep
         case thisDevice = "this_device"
-        case pushEnabled = "push_enabled"
         case pausedUntil = "paused_until"
         case sleepSkipUntil = "sleep_skip_until"
         case mutedChannels = "muted_channels"
@@ -27,7 +26,7 @@ public struct PushDevice: Codable, Sendable, Equatable, Identifiable {
     }
 
     public init(
-        id: String, kind: PushDeviceKind, name: String, thisDevice: Bool = false, pushEnabled: Bool = true,
+        id: String, kind: PushDeviceKind, name: String, thisDevice: Bool = false,
         pausedUntil: String? = nil, sleep: PushDeviceSleep? = nil, sleepSkipUntil: String? = nil,
         mutedChannels: [String] = [], lastSuccessAt: String? = nil
     ) {
@@ -35,7 +34,6 @@ public struct PushDevice: Codable, Sendable, Equatable, Identifiable {
         self.kind = kind
         self.name = name
         self.thisDevice = thisDevice
-        self.pushEnabled = pushEnabled
         self.pausedUntil = pausedUntil
         self.sleep = sleep
         self.sleepSkipUntil = sleepSkipUntil
@@ -49,13 +47,15 @@ public struct PushDevice: Codable, Sendable, Equatable, Identifiable {
         kind = try c.decode(PushDeviceKind.self, forKey: .kind)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
         thisDevice = try c.decodeIfPresent(Bool.self, forKey: .thisDevice) ?? false
-        pushEnabled = try c.decodeIfPresent(Bool.self, forKey: .pushEnabled) ?? true
         pausedUntil = try c.decodeIfPresent(String.self, forKey: .pausedUntil)
         sleep = try c.decodeIfPresent(PushDeviceSleep.self, forKey: .sleep)
         sleepSkipUntil = try c.decodeIfPresent(String.self, forKey: .sleepSkipUntil)
         mutedChannels = try c.decodeIfPresent([String].self, forKey: .mutedChannels) ?? []
         lastSuccessAt = try c.decodeIfPresent(String.self, forKey: .lastSuccessAt)
     }
+
+    /// Whether the device has the kind ticked, i.e. a push of it may reach the device.
+    public func isTicked(_ kindId: String) -> Bool { !mutedChannels.contains(kindId) }
 
     /// The moment the pause ends, when it has not ended yet at `now`.
     public func pausedUntilDate(after now: Date) -> Date? {
@@ -65,14 +65,17 @@ public struct PushDevice: Codable, Sendable, Equatable, Identifiable {
 }
 
 public enum PushDeviceKind: WireStringEnum {
-    case iphone, browser
+    case iphone, android, browser
     case unrecognized(String)
 
-    public static var knownValues: [String: PushDeviceKind] { ["iphone": .iphone, "browser": .browser] }
+    public static var knownValues: [String: PushDeviceKind] {
+        ["iphone": .iphone, "android": .android, "browser": .browser]
+    }
 
     public var wireValue: String {
         switch self {
         case .iphone: "iphone"
+        case .android: "android"
         case .browser: "browser"
         case let .unrecognized(raw): raw
         }
@@ -134,7 +137,8 @@ public struct DeviceSleepChoice: Codable, Sendable, Equatable {
     public static let none = DeviceSleepChoice(window: nil, skipUntil: nil)
 }
 
-/// A change to one device: any subset. A pause is `null` to end it.
+/// A change to one device: any subset. A pause is `null` to end it; the muted list is the whole list
+/// of unticked kinds.
 public struct PushDevicePatch: Encodable, Sendable, Equatable {
     public enum Pause: Sendable, Equatable {
         case unchanged
@@ -142,21 +146,21 @@ public struct PushDevicePatch: Encodable, Sendable, Equatable {
         case resume
     }
 
-    public var pushEnabled: Bool?
+    public var mutedChannels: [String]?
     public var pause: Pause = .unchanged
-    public init(pushEnabled: Bool? = nil, pause: Pause = .unchanged) {
-        self.pushEnabled = pushEnabled
+    public init(mutedChannels: [String]? = nil, pause: Pause = .unchanged) {
+        self.mutedChannels = mutedChannels
         self.pause = pause
     }
 
     enum CodingKeys: String, CodingKey {
-        case pushEnabled = "push_enabled"
+        case mutedChannels = "muted_channels"
         case pausedUntil = "paused_until"
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encodeIfPresent(pushEnabled, forKey: .pushEnabled)
+        try c.encodeIfPresent(mutedChannels, forKey: .mutedChannels)
         switch pause {
         case .unchanged: break
         case .until(let text): try c.encode(text, forKey: .pausedUntil)
