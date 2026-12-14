@@ -183,11 +183,12 @@ public struct ComputerTurnLog: Equatable, Sendable {
         }
     }
 
-    /// Computer took a turn of his. Marks his newest row, looking past notes (a drop's or a new
-    /// conversation's note lands after a row still being sent again), when it is not yet heard;
-    /// otherwise the turn was not sent from here (Auto mode) and is added.
+    /// Computer took a turn of his. Marks his newest row, looking past notes and Computer's rows (a
+    /// drop's or a new conversation's note, or an earlier answer still arriving, lands after a row
+    /// still being sent again), when it is not yet heard; otherwise the turn was not sent from here
+    /// (Auto mode) and is added. The frame carries no turn id, so the position decides.
     public mutating func heard(_ text: String) {
-        if let index = rows.lastIndex(where: { $0.who != .note }), rows[index].who == .you, !rows[index].heard {
+        if let index = rows.lastIndex(where: { $0.who == .you }), !rows[index].heard {
             rows[index].heard = true
             return
         }
