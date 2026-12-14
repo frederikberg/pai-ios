@@ -111,6 +111,29 @@ final class ComputerTurnLogTests: XCTestCase {
             summary(log), ["you A sent", "note \(ComputerTurnLog.newConversationNote) note", "computer S speaking"])
     }
 
+    /// An earlier answer landing between his resent turn and its `heard` frame is no reason to
+    /// show the turn twice.
+    func testHisResentTurnIsMarkedOnceWhenAnEarlierAnswerLandsBeforeItsHeardFrame() {
+        var log = ComputerTurnLog()
+        log.sent(id: "a", text: "A")
+        log.said("S0")
+        log.answered(id: "a", state: .taken)
+        log.heard("A")
+        XCTAssertEqual(summary(log), ["you A sent", "computer S0 speaking"])
+    }
+
+    /// A turn Computer took that was not sent from here is still added, after an answer.
+    func testATurnNotSentFromHereIsAddedAfterAnAnswer() {
+        var log = ComputerTurnLog()
+        log.sent(id: "a", text: "A")
+        log.answered(id: "a", state: .taken)
+        log.heard("A")
+        log.said("S")
+        log.listening()
+        log.heard("X")
+        XCTAssertEqual(summary(log), ["you A sent", "computer S done", "you X sent"])
+    }
+
     /// A drop while Computer speaks ends that answer where it was cut and says words may be
     /// missing; what it says after the drop is an answer of its own.
     func testADropSplitsTheAnswerItCutWithANote() {
