@@ -89,6 +89,8 @@ public final class ReportListStore {
     private let api: DynamicReportsApiClient
     private let storage: UserDefaults?
     private var loadSequence = 0
+    /// The filters the rows in `reports` answer.
+    private var heldFor: ReportListQuery?
 
     /// - Parameter storage: where the filters are kept; `nil` keeps them for the process only.
     public init(api: DynamicReportsApiClient, storage: UserDefaults? = nil) {
@@ -117,20 +119,34 @@ public final class ReportListStore {
         await load()
     }
 
-    /// Reads the newest page again under the current filters, replacing what is held. A slower
-    /// read for filters since changed does not overwrite a newer one.
+    /// Reads the list again under the current filters, replacing what is held. It reaches as deep
+    /// as the list already did for the same filters, so a reader who loaded older pages and went
+    /// into a report finds the same rows when the list is read again on the way back, not one page
+    /// of them. A slower read for filters since changed does not overwrite a newer one.
     public func load() async {
         loadSequence += 1
         let sequence = loadSequence
         isLoading = true
         errorMessage = nil
         defer { if sequence == loadSequence { isLoading = false } }
+        let asked = query
+        let depth = heldFor == asked ? reports.count : 0
         do {
-            let response = try await api.listDynamicReports(query, before: nil)
+            let first = try await api.listDynamicReports(asked, before: nil)
             guard sequence == loadSequence else { return }
-            reports = response.reports
-            facets = response.facets ?? facets
-            hasMore = response.reports.count >= Self.pageSize
+            var rows = first.reports
+            var lastPage = first.reports.count
+            while lastPage >= Self.pageSize, rows.count < depth, let last = rows.last {
+                let next = try await api.listDynamicReports(asked, before: last.createdAt)
+                guard sequence == loadSequence else { return }
+                let known = Set(rows.map(\.id))
+                rows += next.reports.filter { !known.contains($0.id) }
+                lastPage = next.reports.count
+            }
+            reports = rows
+            heldFor = asked
+            facets = first.facets ?? facets
+            hasMore = lastPage >= Self.pageSize
             hasLoaded = true
         } catch {
             guard sequence == loadSequence else { return }

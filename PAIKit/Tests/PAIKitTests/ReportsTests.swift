@@ -293,6 +293,29 @@ final class ReportsTests: XCTestCase {
         XCTAssertEqual(restored.query, ReportListQuery(view: .archive, types: ["pai", "security"]))
     }
 
+    func testReadingTheListAgainKeepsTheOlderPagesTheReaderLoaded() async {
+        let api = FakeReportsApi()
+        api.paged = true
+        api.list = (0..<250).map {
+            report("r\($0)", created: String(format: "2026-11-26T18:%02d:%02d+00:00", $0 / 60, $0 % 60))
+        }
+        let store = ReportListStore(api: api)
+        await store.load()
+        await store.loadMore()
+        await store.loadMore()
+        XCTAssertEqual(store.shown.count, 250)
+
+        await store.load()
+        XCTAssertEqual(store.shown.map(\.id), api.list.map(\.id), "the same rows, in the same order, after the reread")
+        XCTAssertFalse(store.hasMore)
+
+        var other = store.query
+        other.view = .archive
+        await store.setQuery(other)
+        XCTAssertEqual(store.shown.count, 100, "another view starts from its first page")
+        XCTAssertTrue(store.hasMore)
+    }
+
     func testTheTypeChipIsAPaiReportsFamilyOrSession() {
         func make(_ kind: DynamicReportKind, slug: String?, family: String?) -> DynamicReport {
             DynamicReport(
@@ -346,9 +369,14 @@ final class FakeReportsApi: DynamicReportsApiClient, @unchecked Sendable {
     var viewedProgress: [Double?] = []
     var reads: [(version: Int, blocks: [String]?)] = []
 
+    /// Serves `list` a page at a time by `before` (each report's `createdAt` is the cursor) instead of whole.
+    var paged = false
+
     func listDynamicReports(_ query: ReportListQuery, before: String?) async throws -> DynamicReportsResponse {
         queries.append(query)
-        return DynamicReportsResponse(reports: list)
+        guard paged else { return DynamicReportsResponse(reports: list) }
+        let start = before.flatMap { cursor in list.firstIndex { $0.createdAt == cursor } }.map { $0 + 1 } ?? 0
+        return DynamicReportsResponse(reports: Array(list[start...].prefix(ReportListStore.pageSize)))
     }
     func getDynamicReport(id: String) async throws -> DynamicReport { try XCTUnwrap(detail) }
     func getDynamicReportPage(id: String) async throws -> String { "<html>page</html>" }
