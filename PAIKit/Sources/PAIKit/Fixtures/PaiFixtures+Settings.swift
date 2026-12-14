@@ -316,26 +316,6 @@ extension PaiFixtures {
               "help": "Single values laid over the turn-taking preset.",
               "warning": null
             },
-            "mail_from_agents": {
-              "scope": "person",
-              "kind": "bool",
-              "default": true,
-              "min": null,
-              "max": null,
-              "step": null,
-              "choices": null,
-              "max_len": null,
-              "max_items": null,
-              "item_max_len": null,
-              "item_max_words": null,
-              "nullable": false,
-              "owner_only": false,
-              "affects_guests": false,
-              "ui": true,
-              "label": "Mail from agents",
-              "help": "Whether an agent's notification to you may also go out by e-mail.",
-              "warning": null
-            },
             "alarm_ring_interval_s": {
               "scope": "person",
               "kind": "int",
@@ -500,66 +480,6 @@ extension PaiFixtures {
               "help": "Whether a session's replies are read aloud while you dictate in its call.",
               "warning": null
             },
-            "push_agent_messages": {
-              "scope": "person",
-              "kind": "bool",
-              "default": true,
-              "min": null,
-              "max": null,
-              "step": null,
-              "choices": null,
-              "max_len": null,
-              "max_items": null,
-              "item_max_len": null,
-              "item_max_words": null,
-              "nullable": false,
-              "owner_only": false,
-              "affects_guests": false,
-              "ui": true,
-              "label": "Agent messages: push",
-              "help": "Whether an agent's message to you is pushed to your devices.",
-              "warning": null
-            },
-            "push_alerts": {
-              "scope": "person",
-              "kind": "bool",
-              "default": true,
-              "min": null,
-              "max": null,
-              "step": null,
-              "choices": null,
-              "max_len": null,
-              "max_items": null,
-              "item_max_len": null,
-              "item_max_words": null,
-              "nullable": false,
-              "owner_only": true,
-              "affects_guests": false,
-              "ui": true,
-              "label": "Alerts: push",
-              "help": "Whether an alert about PAI Cloud or the VM is pushed to your devices.",
-              "warning": null
-            },
-            "push_reminders": {
-              "scope": "person",
-              "kind": "bool",
-              "default": true,
-              "min": null,
-              "max": null,
-              "step": null,
-              "choices": null,
-              "max_len": null,
-              "max_items": null,
-              "item_max_len": null,
-              "item_max_words": null,
-              "nullable": false,
-              "owner_only": true,
-              "affects_guests": false,
-              "ui": true,
-              "label": "Reminders: push",
-              "help": "Whether a reminder you set is pushed to your devices.",
-              "warning": null
-            },
             "mail_alerts": {
               "scope": "person",
               "kind": "bool",
@@ -575,7 +495,7 @@ extension PaiFixtures {
               "nullable": false,
               "owner_only": true,
               "affects_guests": false,
-              "ui": true,
+              "ui": false,
               "label": "Alerts: mail",
               "help": "Whether an alert is also mailed to you.",
               "warning": null
@@ -679,8 +599,23 @@ extension PaiFixtures {
               "label": "Turn summary history tokens",
               "help": "How many tokens of earlier turns a summary is given.",
               "warning": null
-            }
+            },
+            "notify_sessions": {"scope": "person", "kind": "bool", "default": true, "min": null, "max": null, "step": null, "choices": null, "max_len": null, "max_items": null, "item_max_len": null, "item_max_words": null, "nullable": false, "owner_only": false, "affects_guests": false, "ui": false, "label": "Sessions", "help": "What your agents write to you.", "warning": null},
+            "notify_alerts": {"scope": "person", "kind": "bool", "default": true, "min": null, "max": null, "step": null, "choices": null, "max_len": null, "max_items": null, "item_max_len": null, "item_max_words": null, "nullable": false, "owner_only": true, "affects_guests": false, "ui": false, "label": "Alerts", "help": "Breakages in PAI Cloud or the VM.", "warning": null},
+            "notify_todos": {"scope": "person", "kind": "bool", "default": true, "min": null, "max": null, "step": null, "choices": null, "max_len": null, "max_items": null, "item_max_len": null, "item_max_words": null, "nullable": false, "owner_only": false, "affects_guests": false, "ui": false, "label": "Todos", "help": "Nudges you set on a todo.", "warning": null},
+            "notify_reports": {"scope": "person", "kind": "bool", "default": true, "min": null, "max": null, "step": null, "choices": null, "max_len": null, "max_items": null, "item_max_len": null, "item_max_words": null, "nullable": false, "owner_only": false, "affects_guests": false, "ui": false, "label": "Reports", "help": "A new PAI report in your Reports app.", "warning": null},
+            "notify_reminders": {"scope": "person", "kind": "bool", "default": true, "min": null, "max": null, "step": null, "choices": null, "max_len": null, "max_items": null, "item_max_len": null, "item_max_words": null, "nullable": false, "owner_only": true, "affects_guests": false, "ui": false, "label": "Reminders", "help": "What you asked to be told.", "warning": null},
+            "notify_alarm": {"scope": "person", "kind": "bool", "default": true, "min": null, "max": null, "step": null, "choices": null, "max_len": null, "max_items": null, "item_max_len": null, "item_max_words": null, "nullable": false, "owner_only": false, "affects_guests": false, "ui": false, "label": "Alarms", "help": "An alarm ringing on your phone.", "warning": null},
+            "mail_sessions": {"scope": "person", "kind": "bool", "default": true, "min": null, "max": null, "step": null, "choices": null, "max_len": null, "max_items": null, "item_max_len": null, "item_max_words": null, "nullable": false, "owner_only": false, "affects_guests": false, "ui": false, "label": "Mail: Sessions", "help": "Mail an agent chooses to send.", "warning": null}
           },
+          "notification_kinds": [
+            {"id": "sessions", "label": "Sessions", "help": "What your agents write to you.", "everywhere_key": "notify_sessions", "mail_key": "mail_sessions", "pushed_in_use": false, "in_feed": true, "reaches": ["iphone", "android", "browser"]},
+            {"id": "alerts", "label": "Alerts", "help": "Breakages in PAI Cloud or the VM.", "everywhere_key": "notify_alerts", "mail_key": "mail_alerts", "pushed_in_use": false, "in_feed": true, "reaches": ["iphone", "android", "browser"]},
+            {"id": "todos", "label": "Todos", "help": "Nudges you set on a todo, even while you use PAI.", "everywhere_key": "notify_todos", "mail_key": null, "pushed_in_use": true, "in_feed": true, "reaches": ["iphone", "android", "browser"]},
+            {"id": "reports", "label": "Reports", "help": "A new PAI report in your Reports app.", "everywhere_key": "notify_reports", "mail_key": null, "pushed_in_use": false, "in_feed": true, "reaches": ["iphone", "android", "browser"]},
+            {"id": "reminders", "label": "Reminders", "help": "What you asked to be told, even while you use PAI.", "everywhere_key": "notify_reminders", "mail_key": null, "pushed_in_use": true, "in_feed": true, "reaches": ["iphone", "android", "browser"]},
+            {"id": "alarm", "label": "Alarms", "help": "An alarm ringing on your phone.", "everywhere_key": "notify_alarm", "mail_key": null, "pushed_in_use": true, "in_feed": false, "reaches": ["iphone", "android"]}
+          ],
           "person": {
             "recording_mode": "live",
             "stt_language": null,
@@ -700,16 +635,19 @@ extension PaiFixtures {
             "computer_turn_mode": "auto",
             "computer_turn_preset": "normal",
             "computer_turn_tunables": null,
-            "mail_from_agents": true,
             "alarm_ring_interval_s": 5,
             "alarm_ring_duration_s": 60,
             "location_sign_in_id": null,
             "app_order": ["sessions", "notes", "todos", "me", "---"],
-            "push_agent_messages": true,
-            "push_alerts": true,
-            "push_reminders": true,
             "mail_alerts": false,
-            "mail_address": null
+            "mail_address": null,
+            "notify_sessions": true,
+            "notify_alerts": true,
+            "notify_todos": true,
+            "notify_reports": true,
+            "notify_reminders": true,
+            "notify_alarm": true,
+            "mail_sessions": true
           },
           "instance": {
             "default_voice_id": null,
@@ -872,26 +810,6 @@ extension PaiFixtures {
               "help": "",
               "warning": null
             },
-            "mail_from_agents": {
-              "scope": "person",
-              "kind": "bool",
-              "default": true,
-              "min": null,
-              "max": null,
-              "step": null,
-              "choices": null,
-              "max_len": null,
-              "max_items": null,
-              "item_max_len": null,
-              "item_max_words": null,
-              "nullable": false,
-              "owner_only": false,
-              "affects_guests": false,
-              "ui": true,
-              "label": "Mail from agents",
-              "help": "Whether an agent's notification to you may also go out by e-mail.",
-              "warning": null
-            },
             "alarm_ring_interval_s": {
               "scope": "person",
               "kind": "int",
@@ -952,27 +870,18 @@ extension PaiFixtures {
               "help": "The iPhone that reports where you are in the background.",
               "warning": null
             },
-            "push_agent_messages": {
-              "scope": "person",
-              "kind": "bool",
-              "default": true,
-              "min": null,
-              "max": null,
-              "step": null,
-              "choices": null,
-              "max_len": null,
-              "max_items": null,
-              "item_max_len": null,
-              "item_max_words": null,
-              "nullable": false,
-              "owner_only": false,
-              "affects_guests": false,
-              "ui": true,
-              "label": "Agent messages: push",
-              "help": "Whether an agent's message to you is pushed to your devices.",
-              "warning": null
-            }
+            "notify_sessions": {"scope": "person", "kind": "bool", "default": true, "min": null, "max": null, "step": null, "choices": null, "max_len": null, "max_items": null, "item_max_len": null, "item_max_words": null, "nullable": false, "owner_only": false, "affects_guests": false, "ui": false, "label": "Sessions", "help": "What your agents write to you.", "warning": null},
+            "notify_todos": {"scope": "person", "kind": "bool", "default": true, "min": null, "max": null, "step": null, "choices": null, "max_len": null, "max_items": null, "item_max_len": null, "item_max_words": null, "nullable": false, "owner_only": false, "affects_guests": false, "ui": false, "label": "Todos", "help": "Nudges you set on a todo.", "warning": null},
+            "notify_reports": {"scope": "person", "kind": "bool", "default": true, "min": null, "max": null, "step": null, "choices": null, "max_len": null, "max_items": null, "item_max_len": null, "item_max_words": null, "nullable": false, "owner_only": false, "affects_guests": false, "ui": false, "label": "Reports", "help": "A new PAI report in your Reports app.", "warning": null},
+            "notify_alarm": {"scope": "person", "kind": "bool", "default": true, "min": null, "max": null, "step": null, "choices": null, "max_len": null, "max_items": null, "item_max_len": null, "item_max_words": null, "nullable": false, "owner_only": false, "affects_guests": false, "ui": false, "label": "Alarms", "help": "An alarm ringing on your phone.", "warning": null},
+            "mail_sessions": {"scope": "person", "kind": "bool", "default": true, "min": null, "max": null, "step": null, "choices": null, "max_len": null, "max_items": null, "item_max_len": null, "item_max_words": null, "nullable": false, "owner_only": false, "affects_guests": false, "ui": false, "label": "Mail: Sessions", "help": "Mail an agent chooses to send.", "warning": null}
           },
+          "notification_kinds": [
+            {"id": "sessions", "label": "Sessions", "help": "What your agents write to you.", "everywhere_key": "notify_sessions", "mail_key": "mail_sessions", "pushed_in_use": false, "in_feed": true, "reaches": ["iphone", "android", "browser"]},
+            {"id": "todos", "label": "Todos", "help": "Nudges you set on a todo, even while you use PAI.", "everywhere_key": "notify_todos", "mail_key": null, "pushed_in_use": true, "in_feed": true, "reaches": ["iphone", "android", "browser"]},
+            {"id": "reports", "label": "Reports", "help": "A new PAI report in your Reports app.", "everywhere_key": "notify_reports", "mail_key": null, "pushed_in_use": false, "in_feed": true, "reaches": ["iphone", "android", "browser"]},
+            {"id": "alarm", "label": "Alarms", "help": "An alarm ringing on your phone.", "everywhere_key": "notify_alarm", "mail_key": null, "pushed_in_use": true, "in_feed": false, "reaches": ["iphone", "android"]}
+          ],
           "person": {
             "recording_mode": "live",
             "stt_language": null,
@@ -981,12 +890,15 @@ extension PaiFixtures {
             "stt_keyterms": [],
             "playback_voice_id": null,
             "playback_speed": 1.0,
-            "mail_from_agents": true,
             "alarm_ring_interval_s": 5,
             "alarm_ring_duration_s": 60,
             "location_sign_in_id": null,
             "app_order": ["sessions", "notes", "todos", "me", "---"],
-            "push_agent_messages": true
+            "notify_sessions": true,
+            "notify_todos": true,
+            "notify_reports": true,
+            "notify_alarm": true,
+            "mail_sessions": true
           },
           "instance": null
         }
@@ -1039,16 +951,17 @@ extension PaiFixtures {
 }
 
 extension PaiFixtures {
-    /// `GET /api/push/devices`: this iPhone, awake and with a sleep window, and a browser.
+    /// `GET /api/push/devices`: this iPhone, awake and with a sleep window, and a browser that has
+    /// Reports unticked.
     public static let pushDevices: String = #"""
         {"devices": [
           {"id": "6f1c2d3e-0000-4000-8000-000000000001", "kind": "iphone", "name": "Test iPhone", "this_device": true,
-           "push_enabled": true, "paused_until": null,
+           "paused_until": null,
            "sleep": {"start": "22:00", "end": "05:00", "tz": "Europe/Berlin", "active": false, "skip_until": null},
            "sleep_skip_until": null, "muted_channels": [], "last_success_at": null},
           {"id": "6f1c2d3e-0000-4000-8000-000000000002", "kind": "browser", "name": "Firefox", "this_device": false,
-           "push_enabled": true, "paused_until": null, "sleep": null, "sleep_skip_until": null,
-           "muted_channels": [], "last_success_at": "2026-11-25T09:00:00.000000+00:00"}
+           "paused_until": null, "sleep": null, "sleep_skip_until": null,
+           "muted_channels": ["reports"], "last_success_at": "2026-11-25T09:00:00.000000+00:00"}
         ]}
         """#
 

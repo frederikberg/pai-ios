@@ -25,7 +25,9 @@ actor FakeSettingsRegistryApi: SettingsRegistryApiClient {
         if let writeError { throw writeError }
         personPatches.append(patch)
         let next = SettingsRegistryStore.applied(patch, to: response.person, schema: response.schema)
-        response = SettingsResponse(schema: response.schema, person: next, instance: response.instance)
+        response = SettingsResponse(
+            schema: response.schema, person: next, instance: response.instance,
+            notificationKinds: response.notificationKinds)
         return next
     }
 
@@ -33,7 +35,9 @@ actor FakeSettingsRegistryApi: SettingsRegistryApiClient {
         if let writeError { throw writeError }
         instancePatches.append(patch)
         let next = SettingsRegistryStore.applied(patch, to: response.instance ?? [:], schema: response.schema)
-        response = SettingsResponse(schema: response.schema, person: response.person, instance: next)
+        response = SettingsResponse(
+            schema: response.schema, person: response.person, instance: next,
+            notificationKinds: response.notificationKinds)
         return next
     }
 }
@@ -228,23 +232,46 @@ final class SettingsRegistryTests: XCTestCase {
         XCTAssertEqual(patches.count, 1)
     }
 
-    /// Reminders have their own push switch for the owner, drawn like every other registry switch
-    /// and written under its own key; a guest has none.
+    /// The kinds are whatever the server serves, in its order, each with its own everywhere switch;
+    /// the switches are kept off the generic rows and written under the key the kind names.
     @MainActor
-    func testTheRemindersSwitchIsTheOwnersKeyPushReminders() async throws {
+    func testTheKindsAreTheServersAndTheirSwitchesAreWrittenUnderTheirKeys() async throws {
         let (owned, api) = store(try owner())
         await owned.load()
-        let field = try XCTUnwrap(owned.field("push_reminders"))
-        XCTAssertEqual(field.control, .toggle)
+        XCTAssertEqual(
+            owned.notificationKinds.map(\.id), ["sessions", "alerts", "todos", "reports", "reminders", "alarm"])
+        XCTAssertNil(owned.field("notify_todos"), "a kind's switch is drawn by the notifications page only")
+        XCTAssertTrue(owned.isOn("notify_todos"))
 
-        let saved = await owned.update("push_reminders", to: .bool(false))
+        let saved = await owned.update("notify_todos", to: .bool(false))
 
         XCTAssertTrue(saved)
+        XCTAssertFalse(owned.isOn("notify_todos"))
         let patches = await api.personPatches
-        XCTAssertEqual(patches.last?["push_reminders"], .bool(false))
+        XCTAssertEqual(patches.last?["notify_todos"], .bool(false))
+
         let (guested, _) = store(try guest())
         await guested.load()
-        XCTAssertNil(guested.field("push_reminders"))
+        XCTAssertEqual(guested.notificationKinds.map(\.id), ["sessions", "todos", "reports", "alarm"])
+        XCTAssertNil(guested.schema["notify_alerts"])
+    }
+
+    /// A switch the person never set reads as the schema's default, and a key the server does not
+    /// list reads as on.
+    @MainActor
+    func testASwitchNeverSetReadsAsItsDefault() async throws {
+        let (owned, _) = store(try owner())
+        await owned.load()
+        XCTAssertFalse(owned.isOn("mail_alerts"), "alerts do not mail by default")
+        XCTAssertTrue(owned.isOn("mail_sessions"))
+        XCTAssertTrue(owned.isOn("notify_something_new"))
+    }
+
+    func testAKindWithoutADeviceListReachesEveryDevice() throws {
+        let kind = try JSONDecoder().decode(NotificationKindInfo.self, from: Data(#"{"id":"x","label":"X"}"#.utf8))
+        XCTAssertEqual(kind.everywhereKey, "notify_x")
+        XCTAssertNil(kind.mailKey)
+        XCTAssertTrue(kind.reaches(PushDevice(id: "b", kind: .browser, name: "Firefox")))
     }
 
     @MainActor

@@ -11,28 +11,21 @@ final class PushRegistrationStoreTests: XCTestCase {
 
     private final class Recorder: @unchecked Sendable {
         var tokens: [String] = []
-        var mutedChannels: [[String]] = []
         var shouldThrow = false
         /// Stands in for the backend normalising what it stores. Returning something other than
         /// what was sent is the case that matters: the store must remember the answer, not the
         /// question.
         var normalise: (String) -> String = { $0 }
-        /// What the backend says it holds. `nil` stands in for one that does not answer about
-        /// channels at all, which is not the same as one answering "nothing is muted".
-        var answersMutedChannels: ([String]) -> [String]? = { $0 }
 
         private(set) var sleeps: [DeviceSleepChoice] = []
 
-        func register(_ token: String, _ muted: [String], _ sleep: DeviceSleepChoice = .none) async throws
+        func register(_ token: String, _ sleep: DeviceSleepChoice = .none) async throws
             -> DeviceRegistration
         {
             if shouldThrow { throw URLError(.notConnectedToInternet) }
             tokens.append(token)
             sleeps.append(sleep)
-            mutedChannels.append(muted)
-            return DeviceRegistration(
-                token: normalise(token), registered: true, lastSeenAt: nil,
-                mutedChannels: answersMutedChannels(muted))
+            return DeviceRegistration(token: normalise(token), registered: true, lastSeenAt: nil)
         }
     }
 
@@ -42,7 +35,7 @@ final class PushRegistrationStoreTests: XCTestCase {
         isRegistrationAllowed: @escaping @MainActor () -> Bool = { true }
     ) -> PushRegistrationStore {
         PushRegistrationStore(storage: storage, isRegistrationAllowed: isRegistrationAllowed) {
-            try await recorder.register($0, $1, $2)
+            try await recorder.register($0, $1)
         }
     }
 
@@ -161,98 +154,6 @@ final class PushRegistrationStoreTests: XCTestCase {
         XCTAssertEqual(store.registration.registeredToken, "ABC")
     }
 
-    /// A toggle flipped is a change the backend has to hear about, and the token has not moved —
-    /// so a store that decides purely on the token would record the choice locally, show it as
-    /// set, and never send it.
-    func testFlippingAChannelPostsAgainEvenThoughTheTokenIsUnchanged() async {
-        let recorder = Recorder()
-        let store = makeStore(recorder: recorder)
-        store.recordDeviceToken("abc")
-        await store.registerWithBackendIfNeeded()
-
-        await store.setMuted(true, forChannel: "alarm")
-
-        XCTAssertEqual(recorder.tokens, ["abc", "abc"])
-        XCTAssertEqual(recorder.mutedChannels, [[], ["alarm"]])
-    }
-
-    /// Flipping a channel back to where it already was is not a change, and posting for it would
-    /// put the register call back on every redraw of a settings screen.
-    func testSettingAChannelToWhatItAlreadyIsPostsNothing() async {
-        let recorder = Recorder()
-        let store = makeStore(recorder: recorder)
-        store.recordDeviceToken("abc")
-        await store.registerWithBackendIfNeeded()
-
-        await store.setMuted(false, forChannel: "alarm")
-
-        XCTAssertEqual(recorder.tokens, ["abc"])
-    }
-
-    /// A toggle flipped with no network must stay flipped AND stay owed. Losing either half is a
-    /// setting that silently does not apply.
-    func testAChannelFlippedOfflineIsKeptAndStillOwed() async {
-        let recorder = Recorder()
-        let store = makeStore(recorder: recorder)
-        store.recordDeviceToken("abc")
-        await store.registerWithBackendIfNeeded()
-
-        recorder.shouldThrow = true
-        await store.setMuted(true, forChannel: "alarm")
-        XCTAssertTrue(store.registration.isMuted("alarm"), "the toggle has to stay where it was put")
-        XCTAssertTrue(store.registration.needsBackendRegistration)
-
-        recorder.shouldThrow = false
-        await store.registerWithBackendIfNeeded()
-        XCTAssertEqual(recorder.mutedChannels, [[], ["alarm"]])
-        XCTAssertFalse(store.registration.needsBackendRegistration)
-    }
-
-    /// A backend too old to know about channels stores what it was given and says nothing about
-    /// it. Reading that silence as "nothing is muted" would leave the client believing the two
-    /// disagree, and re-posting on every launch forever.
-    func testABackendThatSaysNothingAboutChannelsIsNotReadAsSayingNoneAreMuted() async {
-        let recorder = Recorder()
-        recorder.answersMutedChannels = { _ in nil }
-        let store = makeStore(recorder: recorder)
-        store.recordDeviceToken("abc")
-        await store.setMuted(true, forChannel: "alarm")
-        XCTAssertFalse(store.registration.needsBackendRegistration)
-
-        await store.registerWithBackendIfNeeded()
-        XCTAssertEqual(recorder.tokens, ["abc"], "one post, not one per call")
-    }
-
-    /// Only the alarm ring is a mute a phone keeps for itself; the server refuses any other id, so
-    /// asking for one changes nothing and posts nothing.
-    func testAMuteForAnyOtherChannelIsIgnored() async {
-        let recorder = Recorder()
-        let store = makeStore(recorder: recorder)
-        store.recordDeviceToken("abc")
-        await store.registerWithBackendIfNeeded()
-
-        await store.setMuted(true, forChannel: "digest")
-        await store.setMuted(true, forChannel: "alerts")
-
-        XCTAssertTrue(store.registration.mutedChannels.isEmpty)
-        XCTAssertEqual(recorder.tokens, ["abc"])
-    }
-
-    /// Channel choices have to outlive the process for the same reason the token does.
-    func testChannelChoicesSurviveARelaunch() async {
-        let storage = SettingsInMemoryKeyValueStore()
-        let first = Recorder()
-        let store = makeStore(storage: storage, recorder: first)
-        store.recordDeviceToken("abc")
-        await store.setMuted(true, forChannel: "alarm")
-
-        let second = Recorder()
-        let relaunched = makeStore(storage: storage, recorder: second)
-        XCTAssertTrue(relaunched.registration.isMuted("alarm"))
-        await relaunched.registerWithBackendIfNeeded()
-        XCTAssertEqual(second.tokens, [], "already acknowledged before the relaunch")
-    }
-
     private let window = DeviceSleepChoice(
         window: .init(start: "22:00", end: "05:00", tz: "Europe/Berlin"), skipUntil: nil)
 
@@ -296,21 +197,18 @@ final class PushRegistrationStoreTests: XCTestCase {
         XCTAssertEqual(recorder.sleeps, [window, window])
     }
 
-    /// A phone that muted Agent messages or Alerts before those became the person's own switches has
-    /// nothing left to undo it with, and the server refuses any mute but the alarm's, so only that
-    /// one is kept.
-    func testEveryMuteButTheAlarmOneIsDroppedOnLaunch() async {
+    /// A registration an older build persisted still holds the mute lists it used to keep. They are
+    /// ignored: the ticks live on the device row, and a launch must not need them to be sent.
+    func testARegistrationPersistedWithMutesStillLoadsAndOwesNothing() async throws {
         let storage = SettingsInMemoryKeyValueStore()
-        storage.setValue(
-            PushRegistration(
-                status: .authorized, deviceToken: "abc", registeredToken: "abc",
-                mutedChannels: ["default", "alerts", "reminders", "digest", "alarm"],
-                registeredMutedChannels: ["default", "alerts", "alarm"]),
-            forKey: "pushRegistration")
+        let legacy =
+            #"{"status":"authorized","deviceToken":"abc","registeredToken":"abc","mutedChannels":["alarm"],"registeredMutedChannels":[],"registeredSleep":{"window":null,"skipUntil":null}}"#
+        let decoded = try JSONDecoder().decode(PushRegistration.self, from: Data(legacy.utf8))
+        storage.setValue(decoded, forKey: "pushRegistration")
         let recorder = Recorder()
         let store = makeStore(storage: storage, recorder: recorder)
-        XCTAssertEqual(store.registration.mutedChannels, ["alarm"])
+        XCTAssertFalse(store.registration.needsBackendRegistration)
         await store.registerWithBackendIfNeeded()
-        XCTAssertEqual(recorder.mutedChannels, [["alarm"]])
+        XCTAssertEqual(recorder.tokens, [], "nothing to send: the mute lists are no part of a registration")
     }
 }

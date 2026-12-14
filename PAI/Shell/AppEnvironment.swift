@@ -557,8 +557,8 @@ final class AppEnvironment {
             push: PushRegistrationStore(
                 storage: defaults,
                 isRegistrationAllowed: { [weak me] in me?.capabilities.canRegisterPush ?? false }
-            ) { token, mutedChannels, sleep in
-                try await client.registerDevice(token: token, mutedChannels: mutedChannels, sleep: sleep)
+            ) { token, sleep in
+                try await client.registerDevice(token: token, sleep: sleep)
             },
             skills: SkillStore(api: client),
             notes: notesStore,

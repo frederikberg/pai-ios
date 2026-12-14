@@ -1826,23 +1826,18 @@ public struct PaiApiClient: Sendable {
     /// device never creates a second row, and the server normalises case and whitespace before
     /// storing — this client sends the token exactly as APNs issued it and lets the server
     /// decide what equality means.
-    /// Registers this device's APNs token and the channels it has switched off.
-    ///
-    /// The muted list is always sent, empty included: the backend reads an absent field as "leave
-    /// whatever this device already chose alone", which is right for a client that does not know
-    /// about channels and wrong for one clearing its last mute. An id the backend does not know
-    /// is a 400.
+    /// Registers this device's APNs token and its sleep window. The notification ticks are not part
+    /// of it: the backend never reads them here, so a registration on every launch cannot reset
+    /// them; they are written through `patchPushDevice`.
     public func registerDevice(
-        token: String, mutedChannels: [String], sleep: DeviceSleepChoice = .none
+        token: String, sleep: DeviceSleepChoice = .none
     ) async throws -> DeviceRegistration {
         struct Body: Encodable {
             let token: String
-            let mutedChannels: [String]
             let sleep: DeviceSleepChoice
 
             enum CodingKeys: String, CodingKey {
                 case token, sleep
-                case mutedChannels = "muted_channels"
                 case sleepSkipUntil = "sleep_skip_until"
             }
 
@@ -1852,7 +1847,6 @@ public struct PaiApiClient: Sendable {
             func encode(to encoder: Encoder) throws {
                 var c = encoder.container(keyedBy: CodingKeys.self)
                 try c.encode(token, forKey: .token)
-                try c.encode(mutedChannels, forKey: .mutedChannels)
                 try c.encode(sleep.window, forKey: .sleep)
                 try c.encode(sleep.skipUntil, forKey: .sleepSkipUntil)
             }
@@ -1860,7 +1854,7 @@ public struct PaiApiClient: Sendable {
         return try await send(
             path: "/api/devices/register",
             method: "POST",
-            body: try Self.jsonBody(Body(token: token, mutedChannels: mutedChannels, sleep: sleep))
+            body: try Self.jsonBody(Body(token: token, sleep: sleep))
         )
     }
 

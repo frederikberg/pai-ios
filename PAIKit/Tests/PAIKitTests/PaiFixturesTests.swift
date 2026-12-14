@@ -127,7 +127,7 @@ final class PaiFixturesTests: XCTestCase {
         XCTAssertEqual(me.displayName, "Owner")
         let settings = try JSONDecoder().decode(
             SettingsResponse.self, from: Data(PaiFixtures.settingsRegistryOwner.utf8))
-        XCTAssertEqual(settings.person["mail_from_agents"], .bool(true))
+        XCTAssertEqual(settings.person["mail_sessions"], .bool(true))
         let guest = try JSONDecoder().decode(MeResponse.self, from: Data(PaiFixtures.meGuest.utf8))
         XCTAssertEqual(guest.role, .guest)
     }
