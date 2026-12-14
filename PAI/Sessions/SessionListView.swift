@@ -98,7 +98,7 @@ struct SessionListView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    environment.router.push(.notifications)
+                    openNotifications()
                 } label: {
                     Image(systemName: notifications.unread > 0 ? "bell.badge" : "bell")
                 }
@@ -262,6 +262,12 @@ struct SessionListView: View {
                 centeredRow { ProgressView() }
             }
         }
+    }
+
+    /// The bell is the shortcut to the Notifications app, opened as picking it in the Apps list does.
+    private func openNotifications() {
+        guard let entry = AppRegistry.all.first(where: { $0.id == AppRegistry.notificationsID }) else { return }
+        environment.open(entry)
     }
 
     @ViewBuilder

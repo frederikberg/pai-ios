@@ -195,18 +195,23 @@ public struct SseProcessingEvent: Codable, Sendable, Equatable {
 public struct SseNotificationEvent: Codable, Sendable, Equatable {
     public let notification: PaiNotification
     public let unread: Int
+    public let unreadByChannel: UnreadByChannel?
     /// The person is using a PAI client right now, so no device was pushed; an older backend
     /// sends nothing, read as false.
     public let inUse: Bool
 
     enum CodingKeys: String, CodingKey {
         case notification, unread
+        case unreadByChannel = "unread_by_channel"
         case inUse = "in_use"
     }
 
-    public init(notification: PaiNotification, unread: Int, inUse: Bool = false) {
+    public init(
+        notification: PaiNotification, unread: Int, inUse: Bool = false, unreadByChannel: UnreadByChannel? = nil
+    ) {
         self.notification = notification
         self.unread = unread
+        self.unreadByChannel = unreadByChannel
         self.inUse = inUse
     }
 
@@ -214,18 +219,27 @@ public struct SseNotificationEvent: Codable, Sendable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         notification = try container.decode(PaiNotification.self, forKey: .notification)
         unread = try container.decode(Int.self, forKey: .unread)
+        unreadByChannel = try container.decodeIfPresent(UnreadByChannel.self, forKey: .unreadByChannel)
         inUse = try container.decodeIfPresent(Bool.self, forKey: .inUse) ?? false
     }
 }
 
-/// The same stream's `read` event — deliberately carries no row: a read change never touches
-/// anything a client does not already hold, only the unread total moves. See
-/// `PaiNotificationStreamClient`'s doc comment for who consumes this and why.
+/// The same stream's `read` event — deliberately carries no row: it says a read change happened
+/// somewhere and carries the counts re-derived, so an open list re-reads its loaded rows
+/// (`NotificationCenterStore.refreshReadState`). See `PaiNotificationStreamClient`'s doc comment for
+/// who consumes this and why.
 public struct SseNotificationReadEvent: Codable, Sendable, Equatable {
     public let unread: Int
+    public let unreadByChannel: UnreadByChannel?
 
-    public init(unread: Int) {
+    enum CodingKeys: String, CodingKey {
+        case unread
+        case unreadByChannel = "unread_by_channel"
+    }
+
+    public init(unread: Int, unreadByChannel: UnreadByChannel? = nil) {
         self.unread = unread
+        self.unreadByChannel = unreadByChannel
     }
 }
 

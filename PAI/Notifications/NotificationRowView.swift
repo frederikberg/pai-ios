@@ -143,6 +143,12 @@ struct NotificationRowView: View {
                     .font(PaiTypography.caption.font)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
             }
+        case .todo:
+            targetFooter(
+                label: notification.title.hasSuffix("nudges") ? "Todos · \(notification.title)" : "Todos · nudge",
+                isGone: notification.url == nil, goneText: "This todo was deleted")
+        case .report:
+            targetFooter(label: "Reports", isGone: notification.url == nil, goneText: "This report was deleted")
         case .reminder:
             if let name = notification.reminderName {
                 HStack(spacing: 4) {
@@ -157,6 +163,13 @@ struct NotificationRowView: View {
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
             }
         }
+    }
+
+    /// The footer of a row that opens another app's object: where it leads, or that it is gone.
+    private func targetFooter(label: String, isGone: Bool, goneText: String) -> some View {
+        Text(isGone ? "\(label) · \(goneText)" : label)
+            .font(PaiTypography.caption.font)
+            .foregroundStyle(PaiPalette.Semantic.textMuted)
     }
 
     /// Only shown once the row is expanded — the alert's key, severity and whether it is still
@@ -181,16 +194,12 @@ struct NotificationRowView: View {
         .padding(.top, 2)
     }
 
-    private var kindIconName: String {
-        switch notification.kind {
-        case .agent: "bell"
-        case .alert: "exclamationmark.triangle.fill"
-        case .reminder: "bell.badge"
-        }
-    }
+    private var kindIconName: String { NotificationKindStyle.icon(forChannel: notification.channelID) }
 
     private var kindIconColor: Color {
-        guard notification.kind == .alert else { return PaiPalette.Semantic.textMuted }
+        guard notification.kind == .alert else {
+            return NotificationKindStyle.color(forChannel: notification.channelID)
+        }
         switch notification.alert?.severity {
         case "critical", "error": return PaiPalette.red500
         case "warning": return PaiPalette.amber500

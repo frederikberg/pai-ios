@@ -149,12 +149,15 @@
             if method == "GET", path == "/api/playback/voices/sample" {
                 return Match(status: 200) { PaiFixtures.silentWav(seconds: 2) }
             }
-            // The feed is filtered by the query the way the server filters it, so a screenshot of the
-            // Scheduled or Not scheduled view shows the rows that view keeps.
+            // The feed is filtered by the query the way the server filters it, so a screenshot of a kind's or
+            // the Scheduled or Not scheduled view shows the rows that view keeps.
             if method == "GET", path == "/api/notifications" {
-                let kind = query.first { $0.name == "kind" }?.value
+                let channel = query.first { $0.name == "channel" }?.value
                 let scheduled = query.first { $0.name == "scheduled" }?.value
-                return Match(status: 200) { PaiFixtures.notificationsPage(kind: kind, scheduled: scheduled) }
+                let unreadOnly = query.first { $0.name == "unread" }?.value == "only"
+                return Match(status: 200) {
+                    PaiFixtures.notificationsPage(channel: channel, scheduled: scheduled, unreadOnly: unreadOnly)
+                }
             }
             // A day's stays, answered for whichever day is asked.
             if method == "GET", path == "/api/location/day",

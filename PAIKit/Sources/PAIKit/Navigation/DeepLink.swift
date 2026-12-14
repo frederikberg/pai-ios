@@ -244,6 +244,17 @@ extension DeepLink {
         guard url.scheme?.lowercased() == "https",
             let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         else { return nil }
+        return from(components: components)
+    }
+
+    /// A web path as the backend names one (a notification row's `url`: `/apps/todos/t/<number>`,
+    /// `/apps/reports/<id>`), read like the same path of a universal link.
+    public static func from(path: String) -> DeepLink? {
+        guard path.hasPrefix("/"), let components = URLComponents(string: path) else { return nil }
+        return from(components: components)
+    }
+
+    private static func from(components: URLComponents) -> DeepLink? {
         let segments = components.percentEncodedPath.split(separator: "/").map(String.init)
         let query = components.queryItems ?? []
         func value(_ name: String) -> String? {

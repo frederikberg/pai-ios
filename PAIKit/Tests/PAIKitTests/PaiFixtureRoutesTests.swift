@@ -80,12 +80,12 @@ final class PaiFixtureRoutesTests: XCTestCase {
 
     func testTheScheduledFilterCombinesWithKind() throws {
         let rows = try feed([
-            URLQueryItem(name: "kind", value: "alert"), URLQueryItem(name: "scheduled", value: "exclude"),
+            URLQueryItem(name: "channel", value: "alerts"), URLQueryItem(name: "scheduled", value: "exclude"),
         ])
         XCTAssertFalse(rows.isEmpty)
         XCTAssertTrue(rows.allSatisfy { $0.kind == .alert && $0.taskName == nil })
         XCTAssertTrue(
-            try feed([URLQueryItem(name: "kind", value: "alert"), URLQueryItem(name: "scheduled", value: "only")])
+            try feed([URLQueryItem(name: "channel", value: "alerts"), URLQueryItem(name: "scheduled", value: "only")])
                 .isEmpty)
     }
 
@@ -142,7 +142,7 @@ final class PaiFixtureRoutesTests: XCTestCase {
     func testAReminderFeedFilterKeepsOnlyTheReminderRow() throws {
         let page = try json(
             PaiFixtureURLProtocol.route(
-                method: "GET", path: "/api/notifications", query: [URLQueryItem(name: "kind", value: "reminder")]))
+                method: "GET", path: "/api/notifications", query: [URLQueryItem(name: "channel", value: "reminders")]))
         let rows = try XCTUnwrap(page["notifications"] as? [[String: Any]])
         XCTAssertEqual(rows.map { $0["kind"] as? String }, ["reminder"])
     }

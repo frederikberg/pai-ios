@@ -1,8 +1,9 @@
 import PAIKit
 import SwiftUI
 
-/// The notification centre: every alert transition and every agent push, newest
-/// first, filterable, with unread state and mark-all-read. A plain `List` rather than the
+/// The notification centre: the person's inbox, newest first — session messages, alerts, todo nudges,
+/// reports and reminders — filtered by one kind at a time plus an Unread toggle (kept on this
+/// device), with read and unread per row and "mark these read" for what the filter shows. A plain `List` rather than the
 /// transcript's `UICollectionView` — rows here are clamped to a few lines of body text and open
 /// only when the reader taps Show more on the row in front of them, so per the scroll-stability
 /// checklist this needs no virtualization or measurement machinery, and `List` gives swipe
@@ -10,6 +11,7 @@ import SwiftUI
 struct NotificationCenterScreen: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(NotificationCenterStore.self) private var store
+    @Environment(SettingsStore.self) private var settings
 
     /// Guards against a second `loadInitialNotifications()` on return from a pushed session —
     /// that call replaces `rows` wholesale, which would silently discard the scroll position
@@ -19,6 +21,7 @@ struct NotificationCenterScreen: View {
     /// Which alert row, if any, is expanded in place. A tap on a session row navigates instead —
     /// see `open(_:)` — so only one of these can ever be non-nil-equivalent per screen.
     @State private var expandedAlertID: String?
+    @State private var showsNotificationSettings = false
 
     var body: some View {
         list
@@ -29,27 +32,35 @@ struct NotificationCenterScreen: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        Task { await store.setUnreadOnly(!store.unreadOnly) }
+                        Task { await markShownRead() }
                     } label: {
-                        Label(
-                            "Unread only",
-                            systemImage: store.unreadOnly
-                                ? "line.3.horizontal.decrease.circle.fill"
-                                : "line.3.horizontal.decrease.circle")
+                        Label("Mark these read", systemImage: "checkmark.circle")
                     }
-                    .accessibilityValue(store.unreadOnly ? "On" : "Off")
-                    .accessibilityIdentifier("notifications-unread-only")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Mark all read") {
-                        Task { await store.markAllRead() }
-                    }
-                    .disabled(store.unread == 0)
+                    .disabled(store.shownUnread == 0)
                     .accessibilityIdentifier("notifications-mark-all-read")
                 }
+                if SettingsCategory.notifications.isAvailable(to: capabilities) {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("Notification settings", systemImage: "gearshape") {
+                                showsNotificationSettings = true
+                            }
+                        } label: {
+                            Label("More", systemImage: "ellipsis.circle")
+                        }
+                        .accessibilityIdentifier("notifications-more")
+                    }
+                }
+            }
+            .navigationDestination(isPresented: $showsNotificationSettings) {
+                SettingsCategoryScreen(category: .notifications)
             }
             .task {
                 guard !hasLoadedInitialNotifications else { return }
+                // The chips come from the served kinds, so they are read before the first page: a
+                // remembered kind this person is not served must not reach the server.
+                if !settings.registry.isLoaded { await settings.registry.load() }
+                configureStore()
                 #if DEBUG
                     if let source = PaiFixtureLaunch.requestedNotificationSource() {
                         await store.setSource(source)
@@ -58,6 +69,16 @@ struct NotificationCenterScreen: View {
                 await store.loadInitialNotifications()
                 hasLoadedInitialNotifications = true
                 await expandPendingFocusIfAny()
+            }
+            .onAppear {
+                store.setAttached(true)
+                // Back from a pushed screen: what was read or arrived meanwhile is taken over without
+                // reloading, which would discard the scroll position.
+                if hasLoadedInitialNotifications { Task { await store.refreshLoadedRows() } }
+            }
+            .onDisappear { store.setAttached(false) }
+            .onChange(of: settings.registry.notificationKinds) { _, _ in
+                if configureStore() { Task { await store.loadInitialNotifications() } }
             }
             // A push tapped while the centre is already on top never runs the `.task` above
             // again — that only fires once, on first mount — so without this the new
@@ -69,19 +90,31 @@ struct NotificationCenterScreen: View {
             }
     }
 
+    /// Hands the store the served kinds and whether this person has scheduled tasks; answers whether
+    /// that changed what the list asks for.
+    @discardableResult
+    private func configureStore() -> Bool {
+        store.configure(kinds: settings.registry.notificationKinds, hasScheduledSource: capabilities.canOpenScheduler)
+    }
+
     // MARK: - List
 
     private var list: some View {
         List {
-            filterRow
+            filterBar
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
-            // Guests have no scheduled tasks, so there is nothing to filter by.
-            if environment.connection?.me.isGuest != true {
+            if store.offersSourceChoice {
                 sourceRow
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+            if store.hiddenUnread > 0 {
+                hintRow
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
                     .listRowBackground(Color.clear)
             }
             content
@@ -93,41 +126,97 @@ struct NotificationCenterScreen: View {
 
     private var capabilities: Capabilities { environment.connection?.me.capabilities ?? .unknown }
 
-    /// All / Sessions / Alerts / Reminders, in the sticky first row rather than a nav-bar accessory — the
-    /// same placement the web's own three-segment control takes in its sticky header.
-    private var filterRow: some View {
-        Picker("Filter", selection: filterBinding) {
-            ForEach(NotificationFilter.available(for: capabilities), id: \.self) { filter in
-                Text(filter.title).tag(filter)
+    /// Unread, then All and one chip per served kind that has rows in the inbox, scrolling sideways.
+    /// Each kind shows its unread count.
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip(
+                    title: "Unread", systemImage: store.unreadOnly ? "checkmark.circle.fill" : "circle", count: nil,
+                    isSelected: store.unreadOnly, identifier: "notifications-unread-only",
+                    color: PaiPalette.primary500
+                ) {
+                    Task { await store.setUnreadOnly(!store.unreadOnly) }
+                }
+                Divider().frame(height: 20)
+                chip(
+                    title: "All", systemImage: "tray.full", count: store.unread,
+                    isSelected: store.kindID == NotificationCenterStore.allKindID,
+                    identifier: "notification-filter-all", color: PaiPalette.Semantic.textMuted
+                ) {
+                    Task { await store.setKind(NotificationCenterStore.allKindID) }
+                }
+                ForEach(store.feedKinds) { kind in
+                    chip(
+                        title: kind.label, systemImage: NotificationKindStyle.icon(forChannel: kind.id),
+                        count: store.unreadByChannel[kind.id], isSelected: store.kindID == kind.id,
+                        identifier: "notification-filter-\(kind.id)",
+                        color: NotificationKindStyle.color(forChannel: kind.id)
+                    ) {
+                        Task { await store.setKind(kind.id) }
+                    }
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
         .accessibilityIdentifier("notification-filter")
     }
 
-    /// Any source / Scheduled / Not scheduled, beside the kind filter: which notifications a
-    /// scheduled task's run raised.
+    private func chip(
+        title: String, systemImage: String, count: Int?, isSelected: Bool, identifier: String, color: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: systemImage).foregroundStyle(color)
+                Text(title)
+                if let count, count > 0 {
+                    Text("\(count)").monospacedDigit().foregroundStyle(PaiPalette.Semantic.textMuted)
+                }
+            }
+            .font(PaiTypography.captionEmphasized.font)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(isSelected ? PaiPalette.Semantic.raisedSurface : Color.clear, in: Capsule())
+            .overlay(
+                Capsule().strokeBorder(isSelected ? PaiPalette.primary500 : PaiPalette.Semantic.textFaint, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// Scheduled runs or not, under Sessions, for the owner.
     private var sourceRow: some View {
-        Picker("Source", selection: sourceBinding) {
+        Picker("Sessions from", selection: sourceBinding) {
             ForEach(NotificationSource.allCases, id: \.self) { source in
                 Text(source.title).tag(source)
             }
         }
         .pickerStyle(.segmented)
         .padding(.horizontal, 16)
-        .padding(.bottom, 10)
+        .padding(.bottom, 8)
         .accessibilityIdentifier("notification-source")
+    }
+
+    /// Names the unread rows the showing kind hides, so the bell's number and the list never disagree
+    /// without saying why.
+    private var hintRow: some View {
+        HStack(spacing: 4) {
+            Text("\(store.hiddenUnread) more unread in other kinds ·")
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+            Button("Show all") { Task { await store.setKind(NotificationCenterStore.allKindID) } }
+                .buttonStyle(.borderless)
+                .foregroundStyle(PaiPalette.Semantic.accentText)
+                .accessibilityIdentifier("notifications-show-all")
+        }
+        .font(PaiTypography.caption.font)
     }
 
     private var sourceBinding: Binding<NotificationSource> {
         Binding(get: { store.source }, set: { newValue in Task { await store.setSource(newValue) } })
-    }
-
-    private var filterBinding: Binding<NotificationFilter> {
-        Binding(get: { store.filter }, set: { newValue in Task { await store.setFilter(newValue) } })
     }
 
     @ViewBuilder
@@ -145,13 +234,14 @@ struct NotificationCenterScreen: View {
             .accessibilityIdentifier("notifications-load-error")
         } else if store.rows.isEmpty {
             centeredRow {
-                ContentUnavailableView(
-                    store.unreadOnly ? "No unread notifications" : "No notifications yet",
-                    systemImage: store.unreadOnly ? "bell.slash" : "bell",
-                    description: Text(
-                        store.unreadOnly
-                            ? "Turn off the unread filter to see everything."
-                            : "Alerts and messages from your sessions will appear here."))
+                VStack(spacing: 8) {
+                    ContentUnavailableView(
+                        emptyTitle, systemImage: store.unreadOnly ? "bell.slash" : "bell",
+                        description: Text(emptyDetail))
+                    if store.hiddenUnread > 0 {
+                        Button("Show all") { Task { await store.setKind(NotificationCenterStore.allKindID) } }
+                    }
+                }
             }
         } else {
             ForEach(store.rows) { notification in
@@ -220,7 +310,51 @@ struct NotificationCenterScreen: View {
             // A reminder deleted since leaves the row as the record; there is nowhere to go.
             guard let reminderId = notification.reminderId else { return }
             environment.router.push(.reminder(id: reminderId))
+        case .todo, .report:
+            // A todo or report that is gone leaves the row as the record: the body opens in place.
+            guard let url = notification.url, let link = DeepLink.from(path: url) else {
+                expandedAlertID = (expandedAlertID == notification.id) ? nil : notification.id
+                return
+            }
+            // The door a tapped push takes, so the target opens in its own app.
+            DeepLinkInbox.shared.receive(link)
         }
+    }
+
+    /// The empty list's words name the filter ("No unread reports").
+    private var emptyTitle: String {
+        let kind = store.kindLabel?.lowercased()
+        switch (store.unreadOnly, kind) {
+        case (true, let kind?): return "No unread \(kind)"
+        case (true, nil): return "No unread notifications"
+        case (false, let kind?): return "No \(kind) yet"
+        case (false, nil): return "No notifications yet"
+        }
+    }
+
+    private var emptyDetail: String {
+        store.unreadOnly ? "Turn off Unread to see everything." : "Alerts, messages and nudges will appear here."
+    }
+
+    /// Marks what the filter shows read and offers Undo for exactly those rows.
+    private func markShownRead() async {
+        guard let toasts = environment.connection?.toasts else { return }
+        guard let result = await store.markShownRead() else {
+            toasts.show("Couldn't mark them read", kind: .error)
+            return
+        }
+        guard result.marked > 0 else { return }
+        let ids = result.ids ?? []
+        let action =
+            ids.isEmpty
+            ? nil
+            : ToastMessage.Action(label: "Undo") { [store] in
+                Task { @MainActor in
+                    let undone = await store.undoMarkRead(ids: ids)
+                    if !undone { toasts.show("Couldn't undo", kind: .error) }
+                }
+            }
+        toasts.show("Marked \(result.marked) read", kind: .info, action: action, lifetimeNanos: 8_000_000_000)
     }
 
     private func clearAlert(_ notification: PaiNotification) async {

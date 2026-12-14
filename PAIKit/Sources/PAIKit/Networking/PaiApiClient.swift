@@ -1900,14 +1900,17 @@ public struct PaiApiClient: Sendable {
     /// The feed, newest first. `beforeId` walks further back for the next page — an opaque
     /// cursor by id, like the rest of this file's paged endpoints, never an offset (rows can
     /// arrive while paging).
+    ///
+    /// `channel` is one kind id (`NotificationKindInfo.id`); absent is every kind. `source` narrows
+    /// `sessions` only, and the server refuses it with another kind.
     public func getNotifications(
-        limit: Int? = nil, beforeId: String? = nil, kind: PaiNotificationKind? = nil,
+        limit: Int? = nil, beforeId: String? = nil, channel: String? = nil,
         source: NotificationSource = .any, unreadOnly: Bool = false
     ) async throws -> NotificationsResponse {
         var query = Self.acceptedKindsQuery
         if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
         if let beforeId { query.append(URLQueryItem(name: "before_id", value: beforeId)) }
-        if let kind { query.append(URLQueryItem(name: "kind", value: kind.rawValue)) }
+        if let channel { query.append(URLQueryItem(name: "channel", value: channel)) }
         if let scheduled = source.queryValue { query.append(URLQueryItem(name: "scheduled", value: scheduled)) }
         if unreadOnly { query.append(URLQueryItem(name: "unread", value: "only")) }
         return try await send(path: "/api/notifications", query: query)
@@ -1937,36 +1940,42 @@ public struct PaiApiClient: Sendable {
         let marked: Int
     }
 
+    private func markNotifications(path: String, ids: [String]) async throws -> Int {
+        struct Body: Encodable { let ids: [String] }
+        let response: MarkNotificationsReadResponse = try await send(
+            path: path, method: "POST", body: try Self.jsonBody(Body(ids: ids)))
+        return response.marked
+    }
+
     /// Marks specific notifications read. Returns how many rows actually changed — fewer than
     /// `ids.count` when some were already read, which is not an error.
     @discardableResult
     public func markNotificationsRead(ids: [String]) async throws -> Int {
-        struct Body: Encodable { let ids: [String] }
-        let response: MarkNotificationsReadResponse = try await send(
-            path: "/api/notifications/read", method: "POST", body: try Self.jsonBody(Body(ids: ids))
-        )
-        return response.marked
+        try await markNotifications(path: "/api/notifications/read", ids: ids)
     }
 
     /// Marks specific read notifications unread again. Returns how many rows actually changed —
     /// fewer than `ids.count` when some were already unread, which is not an error.
     @discardableResult
     public func markNotificationsUnread(ids: [String]) async throws -> Int {
-        struct Body: Encodable { let ids: [String] }
-        let response: MarkNotificationsReadResponse = try await send(
-            path: "/api/notifications/unread", method: "POST", body: try Self.jsonBody(Body(ids: ids))
-        )
-        return response.marked
+        try await markNotifications(path: "/api/notifications/unread", ids: ids)
     }
 
-    /// Marks every unread notification read.
+    /// Marks every unread notification read, narrowed to what a filter shows: one kind id, and for
+    /// `sessions` its scheduled-or-not choice (the server refuses `scheduled` with another kind).
+    /// Answers the ids it changed, which `markNotificationsUnread(ids:)` reverses.
     @discardableResult
-    public func markAllNotificationsRead() async throws -> Int {
-        struct Body: Encodable { let all: Bool }
-        let response: MarkNotificationsReadResponse = try await send(
-            path: "/api/notifications/read", method: "POST", body: try Self.jsonBody(Body(all: true))
-        )
-        return response.marked
+    public func markAllNotificationsRead(
+        channel: String? = nil, source: NotificationSource = .any
+    ) async throws -> NotificationsReadResult {
+        struct Body: Encodable {
+            let all: Bool
+            let channel: String?
+            let scheduled: String?
+        }
+        return try await send(
+            path: "/api/notifications/read", method: "POST",
+            body: try Self.jsonBody(Body(all: true, channel: channel, scheduled: source.queryValue)))
     }
 
     /// Marks every unread notification belonging to one session read — what reaching that

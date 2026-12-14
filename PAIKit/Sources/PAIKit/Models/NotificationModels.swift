@@ -9,12 +9,15 @@ import Foundation
 /// `notify`, and an alert transition. `alert` is non-nil only for `kind == .alert`; `sessionId`/
 /// `sessionTitle`/`anchor` only ever populate for `kind == .agent`.
 
-/// `"agent"`, `"alert"` or `"reminder"` on the wire. A kind this build does not know decodes as
-/// `agent` (a message that may have no session), so one new kind never fails a whole page.
+/// `"agent"`, `"alert"`, `"reminder"`, `"todo"` or `"report"` on the wire. A kind this build does not
+/// know decodes as `agent` (a message that may have no session), so one new kind never fails a whole
+/// page.
 public enum PaiNotificationKind: String, Codable, Sendable, Equatable, CaseIterable {
     case agent
     case alert
     case reminder
+    case todo
+    case report
 
     public init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
@@ -24,7 +27,19 @@ public enum PaiNotificationKind: String, Codable, Sendable, Equatable, CaseItera
     /// The kinds beyond `agent` and `alert` this build decodes, sent as `accept_kinds` on every
     /// read of the feed: the server serves any other kind as a plain `agent` row, so a client adds
     /// a kind to this list in the same build that decodes it.
-    public static let acceptedBeyondDefault = [PaiNotificationKind.reminder]
+    public static let acceptedBeyondDefault = [PaiNotificationKind.reminder, .todo, .report]
+
+    /// The kind id (`NotificationKindInfo.id`, a row's `channel`) a row of this kind rides when the
+    /// server names none.
+    public var defaultChannel: String {
+        switch self {
+        case .agent: "sessions"
+        case .alert: "alerts"
+        case .reminder: "reminders"
+        case .todo: "todos"
+        case .report: "reports"
+        }
+    }
 
     /// The `accept_kinds` query value (a comma list).
     public static var acceptKindsQueryValue: String {
@@ -105,6 +120,18 @@ public struct PaiNotification: Codable, Sendable, Equatable, Identifiable {
     /// deleted; the name stays.
     public let reminderId: String?
     public let reminderName: String?
+    /// The one person a row is for inside its feed (a todo nudge); `nil` is everyone the feed is for.
+    public let userId: String?
+    /// The report a `report` row announces; `nil` once it is deleted.
+    public let reportId: String?
+    /// The todo a `todo` row nudged about; `nil` once it is deleted.
+    public let todoId: String?
+    /// The kind id the row's push rides, true even where `kind` is served as `agent` to a client that
+    /// cannot decode it. The filter chips match on it.
+    public let channel: String?
+    /// The path a tap on a `todo` or `report` row opens (`/apps/todos/t/<number>`,
+    /// `/apps/reports/<id>`); `nil` for every other row and once the target is deleted.
+    public let url: String?
 
     enum CodingKeys: String, CodingKey {
         case id, kind, title, body, anchor, alert
@@ -117,13 +144,18 @@ public struct PaiNotification: Codable, Sendable, Equatable, Identifiable {
         case runSlug = "run_slug"
         case reminderId = "reminder_id"
         case reminderName = "reminder_name"
+        case userId = "user_id"
+        case reportId = "report_id"
+        case todoId = "todo_id"
+        case channel, url
     }
 
     public init(
         id: String, kind: PaiNotificationKind, title: String, body: String, createdAt: String, readAt: String?,
         sessionId: String?, sessionTitle: String?, anchor: PaiNotificationAnchor?, alert: PaiNotificationAlert?,
         taskId: String?, taskName: String?, runSlug: String? = nil, reminderId: String? = nil,
-        reminderName: String? = nil
+        reminderName: String? = nil, userId: String? = nil, reportId: String? = nil, todoId: String? = nil,
+        channel: String? = nil, url: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -140,6 +172,11 @@ public struct PaiNotification: Codable, Sendable, Equatable, Identifiable {
         self.runSlug = runSlug
         self.reminderId = reminderId
         self.reminderName = reminderName
+        self.userId = userId
+        self.reportId = reportId
+        self.todoId = todoId
+        self.channel = channel
+        self.url = url
     }
 
     /// The same row with a different read state or alert — the one place a row is rebuilt from
@@ -148,10 +185,14 @@ public struct PaiNotification: Codable, Sendable, Equatable, Identifiable {
         PaiNotification(
             id: id, kind: kind, title: title, body: body, createdAt: createdAt, readAt: readAt,
             sessionId: sessionId, sessionTitle: sessionTitle, anchor: anchor, alert: alert, taskId: taskId,
-            taskName: taskName, runSlug: runSlug, reminderId: reminderId, reminderName: reminderName)
+            taskName: taskName, runSlug: runSlug, reminderId: reminderId, reminderName: reminderName,
+            userId: userId, reportId: reportId, todoId: todoId, channel: channel, url: url)
     }
 
     public var isUnread: Bool { readAt == nil }
+
+    /// The kind id the filter chips match: the served `channel`, else the one the row's kind rides.
+    public var channelID: String { channel ?? kind.defaultChannel }
 
     /// The title as a list shows it: led by the run's slug when the backend named one.
     public var listTitle: String {
@@ -166,7 +207,7 @@ public struct PaiNotification: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// Which notifications the feed keeps by origin: every one, only those a scheduled task's run
+/// Which of the Sessions notifications the feed keeps by origin: every one, only those a scheduled task's run
 /// raised, or only the rest. `queryValue` is the `scheduled` query parameter, absent for `.any`.
 public enum NotificationSource: String, CaseIterable, Sendable, Equatable {
     case any
@@ -175,8 +216,8 @@ public enum NotificationSource: String, CaseIterable, Sendable, Equatable {
 
     public var title: String {
         switch self {
-        case .any: "Any source"
-        case .scheduled: "Scheduled"
+        case .any: "All"
+        case .scheduled: "Scheduled runs"
         case .notScheduled: "Not scheduled"
         }
     }
@@ -203,18 +244,41 @@ public enum NotificationSource: String, CaseIterable, Sendable, Equatable {
 /// `GET /api/notifications`.
 public struct NotificationsResponse: Codable, Sendable, Equatable {
     public let unread: Int
+    /// Unread rows per kind id, zeros included; `unread` is their sum. `nil` from a server that
+    /// predates it.
+    public let unreadByChannel: UnreadByChannel?
     public let hasMore: Bool
     public let notifications: [PaiNotification]
 
     enum CodingKeys: String, CodingKey {
         case unread, notifications
+        case unreadByChannel = "unread_by_channel"
         case hasMore = "has_more"
     }
 
-    public init(unread: Int, hasMore: Bool, notifications: [PaiNotification]) {
+    public init(
+        unread: Int, hasMore: Bool, notifications: [PaiNotification], unreadByChannel: UnreadByChannel? = nil
+    ) {
         self.unread = unread
+        self.unreadByChannel = unreadByChannel
         self.hasMore = hasMore
         self.notifications = notifications
+    }
+}
+
+/// Unread rows per kind id (`NotificationKindInfo.id`).
+public typealias UnreadByChannel = [String: Int]
+
+/// What `POST /api/notifications/read` answers in every form: how many rows changed and which, the
+/// ids `POST /api/notifications/unread` reverses.
+public struct NotificationsReadResult: Codable, Sendable, Equatable {
+    public let marked: Int
+    /// `nil` from a server that predates it.
+    public let ids: [String]?
+
+    public init(marked: Int, ids: [String]? = nil) {
+        self.marked = marked
+        self.ids = ids
     }
 }
 
@@ -222,15 +286,18 @@ public struct NotificationsResponse: Codable, Sendable, Equatable {
 /// without opening the centre.
 public struct NotificationSummary: Codable, Sendable, Equatable {
     public let unread: Int
+    public let unreadByChannel: UnreadByChannel?
     public let latestId: String?
 
     enum CodingKeys: String, CodingKey {
         case unread
+        case unreadByChannel = "unread_by_channel"
         case latestId = "latest_id"
     }
 
-    public init(unread: Int, latestId: String?) {
+    public init(unread: Int, latestId: String?, unreadByChannel: UnreadByChannel? = nil) {
         self.unread = unread
+        self.unreadByChannel = unreadByChannel
         self.latestId = latestId
     }
 }

@@ -46,17 +46,17 @@ final class NotificationReminderTests: XCTestCase {
         PaiStubURLProtocol.stub = .init(
             statusCode: 200, headers: ["Content-Type": "application/json"],
             body: PaiFixtures.data(PaiFixtures.notifications))
-        _ = try await client.getNotifications(kind: .reminder)
+        _ = try await client.getNotifications(channel: "reminders")
         var query = PaiStubURLProtocol.capturedRequest?.url?.query ?? ""
-        XCTAssertTrue(query.contains("accept_kinds=reminder"), query)
-        XCTAssertTrue(query.contains("kind=reminder"), query)
+        XCTAssertTrue(query.contains("accept_kinds=reminder,todo,report"), query)
+        XCTAssertTrue(query.contains("channel=reminders"), query)
 
         PaiStubURLProtocol.stub = .init(
             statusCode: 200, headers: ["Content-Type": "application/json"],
             body: PaiFixtures.data(PaiFixtures.notificationDetail))
         _ = try await client.getNotification(id: "n1")
         query = PaiStubURLProtocol.capturedRequest?.url?.query ?? ""
-        XCTAssertEqual(query, "accept_kinds=reminder")
+        XCTAssertEqual(query, "accept_kinds=reminder,todo,report")
     }
 
     @MainActor
@@ -88,14 +88,10 @@ final class NotificationReminderTests: XCTestCase {
         XCTAssertEqual(seen.first?.notification.kind, .reminder)
         XCTAssertEqual(seen.first?.notification.reminderId, "r1")
         let query = PaiStubURLProtocol.capturedRequest?.url?.query ?? ""
-        XCTAssertEqual(query, "accept_kinds=reminder")
+        XCTAssertEqual(query, "accept_kinds=reminder,todo,report")
     }
 
-    func testOnlyTheOwnerIsOfferedTheRemindersSegment() {
-        XCTAssertTrue(NotificationFilter.available(for: Capabilities(role: .owner)).contains(.reminder))
-        XCTAssertFalse(NotificationFilter.available(for: Capabilities(role: .guest)).contains(.reminder))
-        XCTAssertFalse(NotificationFilter.available(for: .unknown).contains(.reminder))
-        XCTAssertEqual(NotificationFilter.reminder.kind, .reminder)
+    func testRemindersAreTheOwnersAlone() {
         XCTAssertTrue(Capabilities(role: .owner).canOpenReminders)
         XCTAssertFalse(Capabilities(role: .guest).canOpenReminders)
     }

@@ -92,42 +92,44 @@ final class AppOrderTests: XCTestCase {
 
     // MARK: Which app is open, by every way in
 
-    /// The reported case: Todos open, the arrival banner tapped, the notification centre opens and
-    /// a session from it. Every step is in the Sessions, and Todos keeps its page.
-    func testTheArrivalBannerAndTheSessionOpenedFromItAreInTheSessions() throws {
+    /// Todos open, the arrival banner tapped: Notifications is an app of its own, so the centre and
+    /// a session opened from it are the Notifications app's, and Todos keeps its page.
+    func testTheArrivalBannerOpensTheNotificationsAppAndTodosKeepsItsPage() throws {
         let router = router()
         router.open(try app("todos"), start: .todosPage(.view("today")))
         XCTAssertEqual(router.currentAppID, "todos")
 
         router.surfaceInItsApp(.notifications)
         XCTAssertEqual(router.path, [.notifications])
-        XCTAssertEqual(router.currentAppID, AppRegistry.sessionsID, "the banner opens the centre in the Sessions")
+        XCTAssertEqual(router.currentAppID, AppRegistry.notificationsID)
         router.push(.session(id: "s1"))
-        XCTAssertEqual(router.currentAppID, AppRegistry.sessionsID, "a row of the centre opens its session")
+        XCTAssertEqual(router.currentAppID, AppRegistry.notificationsID, "a row of the centre opens its session")
 
         router.open(try app("todos"))
         XCTAssertEqual(router.path, [.apps, .todosPage(.view("today"))], "Todos is where it was left")
-        router.open(try app("sessions"))
-        XCTAssertEqual(router.path, [.notifications, .session(id: "s1")], "and so are the Sessions")
+        router.open(try app(AppRegistry.notificationsID))
+        XCTAssertEqual(router.path, [.apps, .notifications, .session(id: "s1")], "and so is the centre")
     }
 
-    /// Tapped while a session is on screen, the banner opens the centre over it, so Back returns
-    /// to the session.
-    func testTheArrivalBannerInTheSessionsOpensTheCentreOverWhatIsOnScreen() {
+    /// Tapped while a session is on screen, the banner opens the centre as its own app; the session
+    /// stays where it was for the Sessions.
+    func testTheArrivalBannerInTheSessionsLeavesTheSessionForTheSessionsApp() throws {
         let router = router(at: [.session(id: "s1")])
         router.places.isShowingApps = true
         router.surfaceInItsApp(.notifications)
-        XCTAssertEqual(router.path, [.session(id: "s1"), .notifications])
+        XCTAssertEqual(router.path, [.notifications])
         XCTAssertFalse(router.places.isShowingApps)
         router.surfaceInItsApp(.notifications)
-        XCTAssertEqual(router.path, [.session(id: "s1"), .notifications], "never a second centre")
+        XCTAssertEqual(router.path, [.notifications], "never a second centre")
+        router.open(try app(AppRegistry.sessionsID))
+        XCTAssertEqual(router.path, [.session(id: "s1")])
     }
 
     /// A link, a tapped notification and a launcher tile arrive from outside the app on screen:
     /// the app they open is the one marked, and the app left keeps its screens.
     func testEveryArrivalFromOutsideMarksTheAppItOpens() throws {
         let arrivals: [([Route], String)] = [
-            ([.notifications], AppRegistry.sessionsID),
+            ([.notifications], AppRegistry.notificationsID),
             ([.session(id: "s")], AppRegistry.sessionsID),
             ([.createSession], AppRegistry.sessionsID),
             ([.notes, .note(id: "n")], "notes"),
@@ -234,9 +236,9 @@ final class AppOrderTests: XCTestCase {
         XCTAssertEqual(router.places.appBefore(current: router.currentAppID, in: apps)?.id, "todos")
         // From the start screen it is the app last open.
         router.openStart()
-        XCTAssertEqual(router.places.appBefore(current: router.currentAppID, in: apps)?.id, AppRegistry.sessionsID)
+        XCTAssertEqual(router.places.appBefore(current: router.currentAppID, in: apps)?.id, AppRegistry.notificationsID)
         // Opening the app last open again from the start screen leaves the one before as it was.
-        router.open(try app(AppRegistry.sessionsID))
+        router.open(try app(AppRegistry.notificationsID))
         XCTAssertEqual(router.places.appBefore(current: router.currentAppID, in: apps)?.id, "todos")
     }
 
@@ -275,7 +277,7 @@ final class AppOrderTests: XCTestCase {
         let session = Route.session(id: "s")
         XCTAssertEqual(StackPath.shown(for: [], asleep: false), [.sessions])
         XCTAssertEqual(StackPath.shown(for: [session], asleep: false), [.sessions, session])
-        XCTAssertEqual(StackPath.shown(for: [.notifications], asleep: false), [.sessions, .notifications])
+        XCTAssertEqual(StackPath.shown(for: [.notifications], asleep: false), [.notifications])
         XCTAssertEqual(StackPath.shown(for: [.apps], asleep: false), [])
         XCTAssertEqual(StackPath.shown(for: [.apps, .weather], asleep: false), [.weather])
         // A link into an app carries no start screen; Back from it leads there all the same.
@@ -342,7 +344,7 @@ final class AppOrderTests: XCTestCase {
         XCTAssertEqual(
             AppRegistry.appID(of: [.session(id: "s"), .report(id: "r")], asleep: false), AppRegistry.sessionsID)
         // Drawn over the session list, the screens of no app are in the Sessions.
-        XCTAssertEqual(AppRegistry.appID(of: [.notifications], asleep: false), AppRegistry.sessionsID)
+        XCTAssertEqual(AppRegistry.appID(of: [.notifications], asleep: false), AppRegistry.notificationsID)
         XCTAssertEqual(AppRegistry.appID(of: [.settings], asleep: false), AppRegistry.sessionsID)
         XCTAssertNil(AppRegistry.appID(of: [.settings], asleep: true), "Settings from the sleep screen")
         // Every app's own first screen is recognised as that app, or the Apps list could never
