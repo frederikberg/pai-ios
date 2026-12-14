@@ -37,6 +37,7 @@ public enum AppRegistry {
     public static let openItemsID = "decisions"
     public static let reportsID = "reports"
     public static let sessionsID = "sessions"
+    public static let notificationsID = "notifications"
 
     public static let all: [AppEntry] = [
         AppEntry(id: sessionsID, title: "Sessions", systemImage: "bubble.left.and.bubble.right", route: nil),
@@ -48,6 +49,11 @@ public enum AppRegistry {
             id: "arc", title: "Arc", systemImage: "shippingbox", route: .arcSpecList, isAvailable: { $0.canOpenArc }),
         AppEntry(
             id: "notes", title: "Notes", systemImage: "note.text", route: .notes, isAvailable: { $0.canOpenNotes }),
+        // Open to everyone: a guest's inbox holds their namespaces' session and report rows and their
+        // own todo nudges, and the screen draws only the kinds the server serves them.
+        AppEntry(
+            id: notificationsID, title: "Notifications", systemImage: "bell", route: .notifications,
+            isAvailable: { $0.canOpenNotifications }),
         AppEntry(
             id: "scheduler", title: "Scheduler", systemImage: "clock.badge.checkmark", route: .schedulerList,
             isAvailable: { $0.canOpenScheduler }),

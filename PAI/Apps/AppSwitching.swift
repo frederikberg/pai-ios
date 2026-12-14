@@ -73,7 +73,8 @@ extension View {
     }
 }
 
-/// The numbers an app's tile and row carry: Reports shows unread reports over open decisions.
+/// The numbers an app's tile and row carry: Reports shows unread reports over open decisions,
+/// Notifications its unread rows.
 @MainActor
 enum AppCount {
     private static func reports(in connection: AppEnvironment.Connection) -> (unread: Int, decisions: Int) {
@@ -82,16 +83,30 @@ enum AppCount {
 
     /// The tile's badge, `nil` when nothing waits.
     static func badge(_ entry: AppEntry, in connection: AppEnvironment.Connection?) -> String? {
-        guard let connection, entry.id == AppRegistry.reportsID else { return nil }
-        let counts = reports(in: connection)
-        return ReportsBadge.text(unread: counts.unread, decisions: counts.decisions)
+        guard let connection else { return nil }
+        switch entry.id {
+        case AppRegistry.reportsID:
+            let counts = reports(in: connection)
+            return ReportsBadge.text(unread: counts.unread, decisions: counts.decisions)
+        case AppRegistry.notificationsID:
+            return NotificationsBadge.text(unread: connection.notifications.unread)
+        default:
+            return nil
+        }
     }
 
     /// What stands at the end of the app's row in the Apps sheet; empty when nothing waits.
     static func detail(_ entry: AppEntry, in connection: AppEnvironment.Connection?) -> String {
-        guard let connection, entry.id == AppRegistry.reportsID else { return "" }
-        let counts = reports(in: connection)
-        return ReportsBadge.detail(unread: counts.unread, decisions: counts.decisions)
+        guard let connection else { return "" }
+        switch entry.id {
+        case AppRegistry.reportsID:
+            let counts = reports(in: connection)
+            return ReportsBadge.detail(unread: counts.unread, decisions: counts.decisions)
+        case AppRegistry.notificationsID:
+            return NotificationsBadge.detail(unread: connection.notifications.unread)
+        default:
+            return ""
+        }
     }
 }
 

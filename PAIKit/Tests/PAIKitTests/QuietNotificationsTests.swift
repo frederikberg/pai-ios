@@ -35,9 +35,9 @@ final class QuietNotificationsTests: XCTestCase {
         stubEmptyFeed()
         let api = try client()
 
-        _ = try await api.getNotifications(limit: 50, beforeId: "b1", kind: .agent, source: .scheduled)
+        _ = try await api.getNotifications(limit: 50, beforeId: "b1", channel: "sessions", source: .scheduled)
         XCTAssertEqual(queryItems()["scheduled"], "only")
-        XCTAssertEqual(queryItems()["kind"], "agent")
+        XCTAssertEqual(queryItems()["channel"], "sessions")
         XCTAssertEqual(queryItems()["before_id"], "b1")
 
         _ = try await api.getNotifications(source: .notScheduled)
@@ -66,7 +66,7 @@ final class QuietNotificationsTests: XCTestCase {
 
     func testRowsDecodeTheirTaskAndOlderRowsDecodeWithout() throws {
         let page = try JSONDecoder().decode(
-            NotificationsResponse.self, from: PaiFixtures.notificationsPage(kind: nil, scheduled: nil))
+            NotificationsResponse.self, from: PaiFixtures.notificationsPage(channel: nil, scheduled: nil))
         XCTAssertTrue(page.notifications.contains { $0.taskId != nil && $0.taskName == "Nightly backup" })
 
         let old = #"""

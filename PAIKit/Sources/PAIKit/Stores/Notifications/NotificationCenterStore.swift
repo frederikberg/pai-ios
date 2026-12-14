@@ -1,57 +1,20 @@
 import Foundation
 import Observation
 
-/// Which segment of the feed is showing — mirrors the web's three-segment control (the same filters and unread
-/// semantics as the web).
-public enum NotificationFilter: String, CaseIterable, Sendable, Equatable {
-    case all
-    case agent
-    case alert
-    case reminder
-
-    /// What the segmented control's label reads. "Sessions" rather than "Agent" — this is the
-    /// word the rest of the app already uses for the same concept (`SessionListView`), and
-    /// `agent` only ever names the wire's `kind` value.
-    public var title: String {
-        switch self {
-        case .all: "All"
-        case .agent: "Sessions"
-        case .alert: "Alerts"
-        case .reminder: "Reminders"
-        }
-    }
-
-    /// `nil` for `.all` — the backend's own filter is "absent means every kind", not a third
-    /// value to send.
-    var kind: PaiNotificationKind? {
-        switch self {
-        case .all: nil
-        case .agent: .agent
-        case .alert: .alert
-        case .reminder: .reminder
-        }
-    }
-
-    /// The segments a person may pick: every one for the owner, whose feed holds reminders;
-    /// a guest's does not, and the server refuses a reminder-only read from one.
-    public static func available(for capabilities: Capabilities) -> [NotificationFilter] {
-        capabilities.canOpenReminders ? allCases : allCases.filter { $0 != .reminder }
-    }
-}
-
 /// The narrow slice of `PaiApiClient` this store needs — see `/subagents`' guidance on declaring
 /// a protocol per consumer rather than mirroring the whole client. `PaiApiClient` already
 /// conforms structurally; the conformance is declared here, next to the protocol it satisfies.
 public protocol NotificationCenterApiClient: Sendable {
     func getNotifications(
-        limit: Int?, beforeId: String?, kind: PaiNotificationKind?, source: NotificationSource,
+        limit: Int?, beforeId: String?, channel: String?, source: NotificationSource,
         unreadOnly: Bool
     ) async throws -> NotificationsResponse
     func getNotification(id: String) async throws -> PaiNotification
     func getNotificationsSummary() async throws -> NotificationSummary
     @discardableResult func markNotificationsRead(ids: [String]) async throws -> Int
     @discardableResult func markNotificationsUnread(ids: [String]) async throws -> Int
-    @discardableResult func markAllNotificationsRead() async throws -> Int
+    @discardableResult func markAllNotificationsRead(channel: String?, source: NotificationSource) async throws
+        -> NotificationsReadResult
     @discardableResult func markSessionNotificationsRead(sessionId: String) async throws -> Int
     @discardableResult func clearAlerts(ids: [String]) async throws -> Int
 }
@@ -74,14 +37,35 @@ public final class NotificationCenterStore {
     /// list endpoint always answers with the current total, not a per-page figure, so a filtered
     /// view still shows the true badge count.
     public private(set) var unread: Int = 0
+    /// Unread rows per kind id, from the same answers as `unread`: what each chip counts.
+    public private(set) var unreadByChannel: UnreadByChannel = [:]
     public private(set) var hasMoreRows = false
     public private(set) var isLoadingMoreRows = false
     public private(set) var loadError: String?
-    public private(set) var filter: NotificationFilter = .all
+    /// The kinds with rows in the inbox, in the server's order and words: what the chips are drawn
+    /// from. Empty until `configure` runs, which leaves only All.
+    public private(set) var feedKinds: [NotificationKindInfo] = []
     public private(set) var source: NotificationSource = .any
     /// Whether the feed keeps only unread rows. A row marked read while this is on stays in place
     /// until the next load, so a list never shifts under a thumb mid-swipe or a tap in flight.
     public private(set) var unreadOnly = false
+
+    /// What this device remembers as the kind choice: a kind id or `allKindID`. A remembered id the
+    /// caller is not served (a guest on a phone where the owner chose Alerts, a kind that went away)
+    /// stays remembered and reads as All through `kindID`.
+    private var storedKindID = NotificationCenterStore.allKindID
+    /// Whether this person has scheduled tasks to tell apart (the owner): the Sessions sub-choice is
+    /// theirs alone.
+    private var hasScheduledSource = false
+    /// Whether a first page has been read, so a refresh has something to merge into.
+    private var isListLoaded = false
+    /// Whether the centre is on screen: arrivals and read changes touch the list only then.
+    private var isAttached = false
+    private var isRefreshing = false
+    private var refreshQueued = false
+
+    public static let allKindID = "all"
+    private static let sessionsKindID = "sessions"
 
     /// A row's id, if a push or an in-app tap asked the screen to focus it the moment it opens —
     /// consumed by the screen (marking it read and, for an alert, expanding it), then cleared.
@@ -90,8 +74,9 @@ public final class NotificationCenterStore {
 
     private static let pageLimit = 50
 
-    /// Where the three filter choices are kept across launches. `nil` keeps nothing, which is what
-    /// tests and fixture runs want.
+    /// Where the three filter choices are kept across launches, on this device only: a filter
+    /// hides rows, and one chosen on another device would hide new ones here where nobody chose it.
+    /// `nil` keeps nothing, which is what tests and fixture runs want.
     private let storage: UserDefaults?
     static let filterKey = "notificationsFilter"
     static let sourceKey = "notificationsSource"
@@ -100,8 +85,8 @@ public final class NotificationCenterStore {
     public init(api: NotificationCenterApiClient, storage: UserDefaults? = nil) {
         self.api = api
         self.storage = storage
-        if let raw = storage?.string(forKey: Self.filterKey), let kept = NotificationFilter(rawValue: raw) {
-            filter = kept
+        if let raw = storage?.string(forKey: Self.filterKey) {
+            storedKindID = Self.currentKindID(forStored: raw)
         }
         if let raw = storage?.string(forKey: Self.sourceKey), let kept = NotificationSource(rawValue: raw) {
             source = kept
@@ -109,27 +94,84 @@ public final class NotificationCenterStore {
         unreadOnly = storage?.bool(forKey: Self.unreadOnlyKey) ?? false
     }
 
+    /// The kind id a value stored by an earlier build names: it kept the wire kind (`agent`, `alert`,
+    /// `reminder`), the filter keeps the kind id.
+    static func currentKindID(forStored raw: String) -> String {
+        switch raw {
+        case "agent": "sessions"
+        case "alert": "alerts"
+        case "reminder": "reminders"
+        default: raw
+        }
+    }
+
+    // MARK: - The filter
+
+    /// The kind showing: the remembered one when this person is served it, else All.
+    public var kindID: String {
+        storedKindID == Self.allKindID || feedKinds.contains { $0.id == storedKindID }
+            ? storedKindID : Self.allKindID
+    }
+
+    /// The `channel` the list asks for; `nil` is every kind.
+    private var channel: String? { kindID == Self.allKindID ? nil : kindID }
+
+    /// Whether the Sessions sub-choice (scheduled runs or not) is on offer: the owner's, and under
+    /// Sessions only.
+    public var offersSourceChoice: Bool { hasScheduledSource && kindID == Self.sessionsKindID }
+
+    /// The source the list applies: the remembered one under Sessions for the owner, else none.
+    public var appliedSource: NotificationSource { offersSourceChoice ? source : .any }
+
+    /// The label of the kind showing, for the empty state.
+    public var kindLabel: String? { feedKinds.first { $0.id == kindID }?.label }
+
+    /// Unread rows the showing kind holds; all of them under All.
+    public var shownUnread: Int {
+        kindID == Self.allKindID ? unread : (unreadByChannel[kindID] ?? 0)
+    }
+
+    /// Unread rows the showing kind hides: what the hint line names.
+    public var hiddenUnread: Int { max(0, unread - shownUnread) }
+
+    /// Sets the kinds this person has (`GET /api/settings`'s `notification_kinds`, the chips) and
+    /// whether they have scheduled tasks. Answers whether the list's query changed, so the caller
+    /// reloads — a remembered kind a guest is not served is now All.
+    @discardableResult
+    public func configure(kinds: [NotificationKindInfo], hasScheduledSource: Bool) -> Bool {
+        let before = query
+        feedKinds = kinds.filter(\.inFeed)
+        self.hasScheduledSource = hasScheduledSource
+        return query != before
+    }
+
+    private var query: String { "\(kindID)|\(appliedSource.rawValue)|\(unreadOnly)" }
+
     /// The first page, replacing whatever was loaded. Call this on first entry and when the
     /// filter changes — never on every re-entry to the screen, which is what would discard a
     /// reader's scroll position; see `NotificationCenterScreen`'s own loaded-once guard, which
     /// mirrors `SessionListView`'s for the same reason.
     public func loadInitialNotifications() async {
         loadError = nil
+        let asked = query
         do {
             let response = try await api.getNotifications(
-                limit: Self.pageLimit, beforeId: nil, kind: filter.kind, source: source, unreadOnly: unreadOnly)
+                limit: Self.pageLimit, beforeId: nil, channel: channel, source: appliedSource,
+                unreadOnly: unreadOnly)
+            guard asked == query else { return }
             rows = response.notifications
-            unread = response.unread
+            applyCounts(unread: response.unread, byChannel: response.unreadByChannel)
             hasMoreRows = response.hasMore
+            isListLoaded = true
         } catch {
             loadError = (error as? PaiError)?.userMessage ?? "Couldn't load notifications"
         }
     }
 
-    public func setFilter(_ filter: NotificationFilter) async {
-        guard filter != self.filter else { return }
-        self.filter = filter
-        storage?.set(filter.rawValue, forKey: Self.filterKey)
+    public func setKind(_ kindID: String) async {
+        guard kindID != self.kindID else { return }
+        storedKindID = kindID
+        storage?.set(kindID, forKey: Self.filterKey)
         await loadInitialNotifications()
     }
 
@@ -147,15 +189,31 @@ public final class NotificationCenterStore {
         await loadInitialNotifications()
     }
 
+    /// Takes the counts an answer carries; a server that sends no per-kind counts leaves them.
+    private func applyCounts(unread: Int, byChannel: UnreadByChannel?) {
+        self.unread = unread
+        if let byChannel { unreadByChannel = byChannel }
+    }
+
+    /// Moves one kind's unread count and the total by `delta`, for a change made here before the
+    /// server's counts come back.
+    private func adjustUnread(channel: String, by delta: Int) {
+        unread = max(0, unread + delta)
+        if let count = unreadByChannel[channel] { unreadByChannel[channel] = max(0, count + delta) }
+    }
+
     public func loadMoreRows() async {
         guard hasMoreRows, !isLoadingMoreRows, let lastID = rows.last?.id else { return }
         isLoadingMoreRows = true
         defer { isLoadingMoreRows = false }
         do {
+            let asked = query
             let response = try await api.getNotifications(
-                limit: Self.pageLimit, beforeId: lastID, kind: filter.kind, source: source, unreadOnly: unreadOnly)
+                limit: Self.pageLimit, beforeId: lastID, channel: channel, source: appliedSource,
+                unreadOnly: unreadOnly)
+            guard asked == query else { return }
             rows.append(contentsOf: response.notifications)
-            unread = response.unread
+            applyCounts(unread: response.unread, byChannel: response.unreadByChannel)
             hasMoreRows = response.hasMore
         } catch {
             // Matches `SessionListStore`'s own paging failure: the first page already loaded is
@@ -170,17 +228,94 @@ public final class NotificationCenterStore {
     /// (delivered while backgrounded, or muted). Touches only `unread`, never `rows`.
     public func refreshSummary() async {
         guard let summary = try? await api.getNotificationsSummary() else { return }
-        unread = summary.unread
+        applyCounts(unread: summary.unread, byChannel: summary.unreadByChannel)
     }
 
     /// What `PaiNotificationStreamClient`'s `notification` and `read` events both apply — the
     /// live counterpart to `refreshSummary()`, for whichever session is actually watching the
-    /// stream (see that client's own doc comment for why that is foreground-only). Never touches
-    /// `rows`, same as `refreshSummary()`: a `read` event in particular names no row at all (see
-    /// `SseNotificationReadEvent`'s doc comment), so there is nothing else here to apply.
-    public func applyLiveUnread(_ value: Int) {
-        unread = value
+    /// stream (see that client's own doc comment for why that is foreground-only). Touches only the
+    /// counts; the rows follow through `insertArrival` and `refreshLoadedRows`.
+    public func applyLiveUnread(_ value: Int, byChannel: UnreadByChannel? = nil) {
+        applyCounts(unread: value, byChannel: byChannel)
     }
+
+    // MARK: - Staying true while open
+
+    /// Tells the store whether the centre is on screen. While it is not, arrivals and read changes
+    /// leave the loaded rows alone (the screen refreshes them on coming back).
+    public func setAttached(_ attached: Bool) {
+        isAttached = attached
+    }
+
+    /// Whether `row` belongs in the list as filtered.
+    func matchesFilter(_ row: PaiNotification) -> Bool {
+        if kindID != Self.allKindID, row.channelID != kindID { return false }
+        if unreadOnly, !row.isUnread { return false }
+        switch appliedSource {
+        case .any: return true
+        case .scheduled: return row.taskName != nil
+        case .notScheduled: return row.taskName == nil
+        }
+    }
+
+    /// Puts a row that arrived live at the top when the filter would show it and it is not there
+    /// already. The counts come from the same stream event (`applyLiveUnread`).
+    public func insertArrival(_ row: PaiNotification) {
+        guard isAttached, isListLoaded, matchesFilter(row), !rows.contains(where: { $0.id == row.id }) else {
+            return
+        }
+        rows.insert(row, at: 0)
+    }
+
+    /// Reads the loaded rows again after a read change somewhere else, or on coming back to the
+    /// screen: takes over their read state and alert state without removing any row, puts rows that
+    /// arrived meanwhile at the top, and takes the counts. One request for the loaded window (at
+    /// most 200 rows) with the filter's kind and source, whatever its Unread choice, since a row
+    /// read elsewhere would be missing from an unread-only answer and could not be told from one
+    /// that is simply not in the window.
+    public func refreshLoadedRows() async {
+        guard isAttached, isListLoaded else { return }
+        guard !isRefreshing else {
+            refreshQueued = true
+            return
+        }
+        isRefreshing = true
+        defer { isRefreshing = false }
+        repeat {
+            refreshQueued = false
+            await refreshLoadedRowsOnce()
+        } while refreshQueued
+    }
+
+    private func refreshLoadedRowsOnce() async {
+        let asked = query
+        let window = min(max(rows.count, Self.pageLimit), Self.maxRefreshWindow)
+        guard
+            let response = try? await api.getNotifications(
+                limit: window, beforeId: nil, channel: channel, source: appliedSource, unreadOnly: false),
+            asked == query
+        else { return }
+        applyCounts(unread: response.unread, byChannel: response.unreadByChannel)
+        let fetched = response.notifications
+        let loadedIDs = Set(rows.map(\.id))
+        let fresh = fetched.prefix { !loadedIDs.contains($0.id) }
+        if !rows.isEmpty, fresh.count == fetched.count, !fetched.isEmpty {
+            // The window holds none of what was loaded: more arrived than it covers, so a gap would
+            // sit between the new rows and the old.
+            rows = fetched.filter { !unreadOnly || $0.isUnread }
+            hasMoreRows = response.hasMore
+            return
+        }
+        let fetchedByID = Dictionary(fetched.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for index in rows.indices {
+            guard let current = fetchedByID[rows[index].id] else { continue }
+            rows[index] = rows[index].with(readAt: current.readAt, alert: current.alert)
+        }
+        let arrived = fresh.filter { !unreadOnly || $0.isUnread }
+        if !arrived.isEmpty { rows.insert(contentsOf: arrived, at: 0) }
+    }
+
+    private static let maxRefreshWindow = 200
 
     /// Confirmed read state for a fixed set of ids, fetched independently of `rows`/paging and
     /// mutating neither — this exists only to answer "is this one still worth showing in the
@@ -219,12 +354,12 @@ public final class NotificationCenterStore {
         guard rows[index].isUnread else { return }
         let previous = rows[index]
         setReadAtNow(at: index)
-        unread = max(0, unread - 1)
+        adjustUnread(channel: previous.channelID, by: -1)
         do {
             try await api.markNotificationsRead(ids: [id])
         } catch {
-            rows[index] = previous
-            unread += 1
+            if let back = rows.firstIndex(where: { $0.id == id }) { rows[back] = previous }
+            adjustUnread(channel: previous.channelID, by: 1)
         }
     }
 
@@ -236,12 +371,12 @@ public final class NotificationCenterStore {
         guard let index = rows.firstIndex(where: { $0.id == id }), !rows[index].isUnread else { return }
         let previous = rows[index]
         rows[index] = previous.with(readAt: nil, alert: previous.alert)
-        unread += 1
+        adjustUnread(channel: previous.channelID, by: 1)
         do {
             try await api.markNotificationsUnread(ids: [id])
         } catch {
-            rows[index] = previous
-            unread = max(0, unread - 1)
+            if let back = rows.firstIndex(where: { $0.id == id }) { rows[back] = previous }
+            adjustUnread(channel: previous.channelID, by: -1)
         }
     }
 
@@ -255,21 +390,54 @@ public final class NotificationCenterStore {
         try? await api.markSessionNotificationsRead(sessionId: sessionId)
     }
 
-    public func markAllRead() async {
-        let unreadIDs = rows.filter(\.isUnread).map(\.id)
-        guard !unreadIDs.isEmpty || unread > 0 else { return }
-        let previousRows = rows
-        let previousUnread = unread
+    /// Marks every unread row the showing kind and its sub-choice cover read, loaded or not — what
+    /// the header's mark-these-read does, so marking alerts read never sweeps away unread session
+    /// messages. Answers what the server changed (`ids` are what `undoMarkRead` reverses), or `nil`
+    /// when it was refused and nothing changed.
+    public func markShownRead() async -> NotificationsReadResult? {
+        guard shownUnread > 0 else { return NotificationsReadResult(marked: 0, ids: []) }
+        guard let result = try? await api.markAllNotificationsRead(channel: channel, source: appliedSource) else {
+            return nil
+        }
+        let changed = Set(result.ids ?? [])
         for index in rows.indices where rows[index].isUnread {
-            setReadAtNow(at: index)
+            // An answer without ids (an older server) names no row: take the loaded rows the filter
+            // matches, which are the ones it covered.
+            if changed.contains(rows[index].id) || (result.ids == nil && matchesScope(rows[index])) {
+                setReadAtNow(at: index)
+            }
         }
-        unread = 0
-        do {
-            _ = try await api.markAllNotificationsRead()
-        } catch {
-            rows = previousRows
-            unread = previousUnread
+        unread = max(0, unread - result.marked)
+        if let channel {
+            unreadByChannel[channel] = max(0, (unreadByChannel[channel] ?? 0) - result.marked)
+        } else {
+            unreadByChannel = unreadByChannel.mapValues { _ in 0 }
         }
+        return result
+    }
+
+    /// Whether `row` is among the ones the showing kind and sub-choice cover, whatever its Unread choice.
+    private func matchesScope(_ row: PaiNotification) -> Bool {
+        if kindID != Self.allKindID, row.channelID != kindID { return false }
+        switch appliedSource {
+        case .any: return true
+        case .scheduled: return row.taskName != nil
+        case .notScheduled: return row.taskName == nil
+        }
+    }
+
+    /// Turns the rows `markShownRead` changed unread again. Loaded rows change at once; the counts
+    /// are read from the server, which knows the kinds of the ones not loaded. Answers whether the
+    /// server took it back.
+    @discardableResult
+    public func undoMarkRead(ids: [String]) async -> Bool {
+        guard !ids.isEmpty, (try? await api.markNotificationsUnread(ids: ids)) != nil else { return false }
+        let undone = Set(ids)
+        for index in rows.indices where undone.contains(rows[index].id) && !rows[index].isUnread {
+            rows[index] = rows[index].with(readAt: nil, alert: rows[index].alert)
+        }
+        await refreshSummary()
+        return true
     }
 
     /// Called once, when a push or an in-app tap names a specific row the screen should land on

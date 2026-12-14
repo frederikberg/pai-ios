@@ -183,7 +183,8 @@ extension Route {
         case .todos, .todosBrowse, .todosPage, .todosSearch: "todos"
         case .reports, .report: "reports"
         case .browserList, .browser: "browser"
-        case .settings, .notifications, .apps, .computerCall: nil
+        case .notifications: AppRegistry.notificationsID
+        case .settings, .apps, .computerCall: nil
         }
     }
 }

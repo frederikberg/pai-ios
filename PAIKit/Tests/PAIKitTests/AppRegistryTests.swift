@@ -40,7 +40,7 @@ final class AppRegistryTests: XCTestCase {
             night, ["quick-actions", "me", "todos", "notes", "alarm", "weather", "canteen", "camera-import"])
         XCTAssertEqual(
             Set(listed).subtracting(night),
-            ["sessions", "arc", "scheduler", "usage", "reports", "browser"])
+            ["sessions", "notifications", "arc", "scheduler", "usage", "reports", "browser"])
         XCTAssertTrue(night.contains("quick-actions"))
         XCTAssertTrue(night.contains("camera-import"))
     }
@@ -65,6 +65,8 @@ final class AppRegistryTests: XCTestCase {
         XCTAssertEqual(
             AppRegistry.listedAtNight(for: guest()).map(\.id),
             ["quick-actions", "todos", "alarm", "weather", "camera-import"])
+        XCTAssertTrue(
+            AppRegistry.listed(for: guest()).contains { $0.id == AppRegistry.notificationsID }, "guests have the tile")
         XCTAssertEqual(
             AppRegistry.listed(for: .unknown).map(\.id), ["sessions", "quick-actions", "camera-import", "usage"],
             "until the role is known only what needs none")

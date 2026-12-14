@@ -490,6 +490,7 @@ struct RootView: View {
                 .id(id)
         case .notifications:
             NotificationCenterScreen()
+                .appsButton()
         case .recordings:
             RecordingsRouteScreen()
         case .arcSpec(let specUuid):
@@ -722,6 +723,14 @@ struct RootView: View {
                 return
             }
             environment.router.enter([.schedulerList, .reminder(id: reminderId)])
+        case .todo, .report:
+            // The same door a tapped link takes, so the target opens in its own app; one that is gone
+            // leaves the row in the centre.
+            guard let url = notification.url, let link = DeepLink.from(path: url) else {
+                environment.router.enter([.notifications])
+                return
+            }
+            deepLinks.receive(link)
         case .agent:
             guard let sessionId = notification.sessionId else {
                 // The session is gone — nowhere to land. The centre is the honest fallback: the
@@ -745,16 +754,16 @@ struct RootView: View {
     /// and the silent push actually meet — a read event both corrects the badge count immediately (through
     /// `applyLiveUnread`, which `.onChange(of: connection.notifications.unread)` above already
     /// mirrors into the springboard) and sweeps whatever delivered banners that same change just
-    /// caught up with. `onNotification` only ever updates the count: the row itself is not
-    /// injected into `NotificationCenterStore.rows`, since nothing reads that list outside the
-    /// centre screen, which reloads its own page on entry regardless.
+    /// caught up with, and re-reads the open centre's loaded rows. `onNotification` updates the
+    /// counts and puts the row at the top of an open centre whose filter shows it.
     private func connectNotificationStream(_ connection: AppEnvironment.Connection) {
         let store = connection.notifications
         let client = PaiNotificationStreamClient(
             requestFactory: connection.requestFactory,
             callbacks: PaiNotificationStreamClient.Callbacks(
                 onNotification: { [weak store, arrivals] event in
-                    store?.applyLiveUnread(event.unread)
+                    store?.applyLiveUnread(event.unread, byChannel: event.unreadByChannel)
+                    store?.insertArrival(event.notification)
                     // No banner while the sessions are put away: it would be about them.
                     if !environment.router.isAsleep { arrivals.show(event.notification) }
                     // Arriving for the session already on screen clears it under the same rule as
@@ -767,9 +776,13 @@ struct RootView: View {
                     }
                 },
                 onRead: { [weak store] event in
-                    store?.applyLiveUnread(event.unread)
+                    store?.applyLiveUnread(event.unread, byChannel: event.unreadByChannel)
                     guard let store else { return }
-                    Task { await PushRegistrar.reconcileDeliveredNotifications(against: store) }
+                    Task {
+                        // The open list takes over what was read elsewhere, never removing a row.
+                        await store.refreshLoadedRows()
+                        await PushRegistrar.reconcileDeliveredNotifications(against: store)
+                    }
                 },
                 // The list is an incremental sync; the stream only says when to run it. Connecting
                 // runs one too, since the stream replays nothing from while it was down.

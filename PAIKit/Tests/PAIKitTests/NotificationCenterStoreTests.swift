@@ -8,7 +8,8 @@ private actor FakeNotificationCenterApi: NotificationCenterApiClient {
     var summaryResult: Result<NotificationSummary, PaiError> = .success(NotificationSummary(unread: 0, latestId: nil))
     var markReadResult: Result<Int, PaiError> = .success(1)
     var markUnreadResult: Result<Int, PaiError> = .success(1)
-    var markAllReadResult: Result<Int, PaiError> = .success(0)
+    var markAllReadResult: Result<NotificationsReadResult, PaiError> = .success(
+        NotificationsReadResult(marked: 0, ids: []))
     var markSessionReadResult: Result<Int, PaiError> = .success(0)
     var getNotificationResult: Result<PaiNotification, PaiError> = .failure(.transport("not configured"))
     var clearAlertsResult: Result<Int, PaiError> = .success(1)
@@ -21,17 +22,18 @@ private actor FakeNotificationCenterApi: NotificationCenterApiClient {
     var listPages: [NotificationsResponse] = []
     func setListPages(_ pages: [NotificationsResponse]) { listPages = pages }
     private(set) var listCalls:
-        [(limit: Int?, beforeId: String?, kind: PaiNotificationKind?, source: NotificationSource, unreadOnly: Bool)] =
+        [(limit: Int?, beforeId: String?, channel: String?, source: NotificationSource, unreadOnly: Bool)] =
             []
     private(set) var markReadCalls: [[String]] = []
     private(set) var markUnreadCalls: [[String]] = []
-    private(set) var markAllReadCallCount = 0
+    private(set) var markAllReadCalls: [(channel: String?, source: NotificationSource)] = []
     private(set) var markSessionReadCalls: [String] = []
     private(set) var getNotificationCalls: [String] = []
     private(set) var clearAlertsCalls: [[String]] = []
 
     func setListResult(_ result: Result<NotificationsResponse, PaiError>) { listResult = result }
     func setMarkReadResult(_ result: Result<Int, PaiError>) { markReadResult = result }
+    func setMarkAllReadResult(_ result: Result<NotificationsReadResult, PaiError>) { markAllReadResult = result }
     func setMarkUnreadResult(_ result: Result<Int, PaiError>) { markUnreadResult = result }
     func setGetNotificationResult(_ result: Result<PaiNotification, PaiError>) { getNotificationResult = result }
     func setGetNotificationResult(_ result: Result<PaiNotification, PaiError>, forId id: String) {
@@ -40,10 +42,10 @@ private actor FakeNotificationCenterApi: NotificationCenterApiClient {
     func setClearAlertsResult(_ result: Result<Int, PaiError>) { clearAlertsResult = result }
 
     func getNotifications(
-        limit: Int?, beforeId: String?, kind: PaiNotificationKind?, source: NotificationSource,
+        limit: Int?, beforeId: String?, channel: String?, source: NotificationSource,
         unreadOnly: Bool
     ) async throws -> NotificationsResponse {
-        listCalls.append((limit, beforeId, kind, source, unreadOnly))
+        listCalls.append((limit, beforeId, channel, source, unreadOnly))
         if !listPages.isEmpty { return listPages.removeFirst() }
         switch listResult {
         case let .success(response): return response
@@ -77,8 +79,10 @@ private actor FakeNotificationCenterApi: NotificationCenterApiClient {
     }
 
     @discardableResult
-    func markAllNotificationsRead() async throws -> Int {
-        markAllReadCallCount += 1
+    func markAllNotificationsRead(channel: String?, source: NotificationSource) async throws
+        -> NotificationsReadResult
+    {
+        markAllReadCalls.append((channel, source))
         switch markAllReadResult {
         case let .success(count): return count
         case let .failure(error): throw error
@@ -115,6 +119,31 @@ private actor FakeNotificationCenterApi: NotificationCenterApiClient {
 @MainActor
 final class NotificationCenterStoreTests: XCTestCase {
 
+    private static let ownerKinds = [
+        NotificationKindInfo(id: "sessions", label: "Sessions"),
+        NotificationKindInfo(id: "alerts", label: "Alerts"),
+        NotificationKindInfo(id: "todos", label: "Todos"),
+        NotificationKindInfo(id: "reports", label: "Reports"),
+        NotificationKindInfo(id: "reminders", label: "Reminders"),
+        NotificationKindInfo(id: "alarm", label: "Alarms", inFeed: false),
+    ]
+    private static let guestKinds = [
+        NotificationKindInfo(id: "sessions", label: "Sessions"),
+        NotificationKindInfo(id: "todos", label: "Todos"),
+        NotificationKindInfo(id: "reports", label: "Reports"),
+    ]
+
+    /// A store as the screen configures it: the served kinds are known before the first page.
+    private func configuredStore(
+        _ api: FakeNotificationCenterApi, kinds: [NotificationKindInfo] = ownerKinds, owner: Bool = true,
+        storage: UserDefaults? = nil
+    ) -> NotificationCenterStore {
+        let store = NotificationCenterStore(api: api, storage: storage)
+        store.configure(kinds: kinds, hasScheduledSource: owner)
+        store.setAttached(true)
+        return store
+    }
+
     private func makeNotification(
         id: String, kind: PaiNotificationKind = .agent, readAt: String? = nil, sessionId: String? = "s1",
         anchor: PaiNotificationAnchor? = nil, alert: PaiNotificationAlert? = nil, taskId: String? = nil,
@@ -145,31 +174,31 @@ final class NotificationCenterStoreTests: XCTestCase {
     /// switching segments is a fresh view of the feed, not a continuation of it.
     func testChangingFilterReloadsWithTheNewKind() async {
         let api = FakeNotificationCenterApi()
-        let store = NotificationCenterStore(api: api)
+        let store = configuredStore(api)
         await store.loadInitialNotifications()
 
-        await store.setFilter(.alert)
+        await store.setKind("alerts")
 
         let calls = await api.listCalls
         XCTAssertEqual(calls.count, 2)
-        XCTAssertNil(calls[0].kind)
-        XCTAssertEqual(calls[1].kind, .alert)
-        XCTAssertEqual(store.filter, .alert)
+        XCTAssertNil(calls[0].channel)
+        XCTAssertEqual(calls[1].channel, "alerts")
+        XCTAssertEqual(store.kindID, "alerts")
     }
 
     /// The source filter combines with the kind filter rather than replacing it, and a changed
     /// source requeries from the first page.
     func testChangingSourceReloadsAndKeepsTheKindFilter() async {
         let api = FakeNotificationCenterApi()
-        let store = NotificationCenterStore(api: api)
-        await store.setFilter(.agent)
+        let store = configuredStore(api)
+        await store.setKind("sessions")
 
         await store.setSource(.scheduled)
         await store.setSource(.notScheduled)
 
         let calls = await api.listCalls
         XCTAssertEqual(calls.map(\.source), [.any, .scheduled, .notScheduled])
-        XCTAssertEqual(calls.map(\.kind), [.agent, .agent, .agent])
+        XCTAssertEqual(calls.map(\.channel), ["sessions", "sessions", "sessions"])
         XCTAssertEqual(calls.map(\.beforeId), [nil, nil, nil])
         XCTAssertEqual(store.source, .notScheduled)
     }
@@ -178,7 +207,8 @@ final class NotificationCenterStoreTests: XCTestCase {
         let api = FakeNotificationCenterApi()
         await api.setListResult(
             .success(NotificationsResponse(unread: 0, hasMore: true, notifications: [makeNotification(id: "1")])))
-        let store = NotificationCenterStore(api: api)
+        let store = configuredStore(api)
+        await store.setKind("sessions")
         await store.setSource(.scheduled)
 
         await store.loadMoreRows()
@@ -218,10 +248,10 @@ final class NotificationCenterStoreTests: XCTestCase {
     /// the loaded page and its scroll position untouched.
     func testSettingTheSameFilterIsANoOp() async {
         let api = FakeNotificationCenterApi()
-        let store = NotificationCenterStore(api: api)
+        let store = configuredStore(api)
         await store.loadInitialNotifications()
 
-        await store.setFilter(.all)
+        await store.setKind("all")
 
         let calls = await api.listCalls
         XCTAssertEqual(calls.count, 1)
@@ -357,22 +387,238 @@ final class NotificationCenterStoreTests: XCTestCase {
         XCTAssertEqual(store.unread, 1)
     }
 
-    func testMarkAllReadClearsEveryRowAndTheCount() async {
+    func testMarkShownReadUnderAllMarksEveryUnreadRowAndAnswersTheIdsForUndo() async {
         let api = FakeNotificationCenterApi()
         await api.setListResult(
             .success(
                 NotificationsResponse(
                     unread: 2, hasMore: false,
-                    notifications: [makeNotification(id: "1"), makeNotification(id: "2")])))
-        let store = NotificationCenterStore(api: api)
+                    notifications: [makeNotification(id: "1"), makeNotification(id: "2")],
+                    unreadByChannel: ["sessions": 2, "alerts": 0])))
+        await api.setMarkAllReadResult(.success(NotificationsReadResult(marked: 2, ids: ["1", "2"])))
+        let store = configuredStore(api)
         await store.loadInitialNotifications()
 
-        await store.markAllRead()
+        let result = await store.markShownRead()
 
+        XCTAssertEqual(result?.ids, ["1", "2"])
         XCTAssertTrue(store.rows.allSatisfy { !$0.isUnread })
         XCTAssertEqual(store.unread, 0)
-        let count = await api.markAllReadCallCount
-        XCTAssertEqual(count, 1)
+        XCTAssertEqual(store.unreadByChannel["sessions"], 0)
+        let calls = await api.markAllReadCalls
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertNil(calls[0].channel)
+    }
+
+    /// Marking what one kind shows never touches another kind's unread rows: the request carries the
+    /// kind, and the loaded rows of other kinds stay unread.
+    func testMarkShownReadFollowsTheFilter() async {
+        let api = FakeNotificationCenterApi()
+        await api.setListResult(
+            .success(
+                NotificationsResponse(
+                    unread: 3, hasMore: false,
+                    notifications: [
+                        makeNotification(id: "a", kind: .alert, sessionId: nil),
+                        makeNotification(id: "s"),
+                    ], unreadByChannel: ["sessions": 2, "alerts": 1])))
+        await api.setMarkAllReadResult(.success(NotificationsReadResult(marked: 1, ids: ["a"])))
+        let store = configuredStore(api)
+        await store.loadInitialNotifications()
+        await store.setKind("alerts")
+        XCTAssertEqual(store.shownUnread, 1)
+        XCTAssertEqual(store.hiddenUnread, 2)
+
+        _ = await store.markShownRead()
+
+        let calls = await api.markAllReadCalls
+        XCTAssertEqual(calls.first?.channel, "alerts")
+        XCTAssertEqual(store.unread, 2)
+        XCTAssertEqual(store.unreadByChannel["alerts"], 0)
+        XCTAssertEqual(store.unreadByChannel["sessions"], 2)
+    }
+
+    func testTheSessionsSubChoiceRidesTheMarkRequestOnlyUnderSessionsForTheOwner() async {
+        let api = FakeNotificationCenterApi()
+        await api.setListResult(
+            .success(
+                NotificationsResponse(
+                    unread: 1, hasMore: false, notifications: [makeNotification(id: "s")],
+                    unreadByChannel: ["sessions": 1])))
+        let store = configuredStore(api)
+        await store.setKind("sessions")
+        await store.setSource(.scheduled)
+        XCTAssertTrue(store.offersSourceChoice)
+
+        _ = await store.markShownRead()
+        await store.setKind("alerts")
+        XCTAssertFalse(store.offersSourceChoice)
+        XCTAssertEqual(store.appliedSource, .any, "remembered, not applied, under another kind")
+
+        let marks = await api.markAllReadCalls
+        XCTAssertEqual(marks.first?.source, .scheduled)
+        let lists = await api.listCalls
+        XCTAssertEqual(lists.last?.channel, "alerts")
+        XCTAssertEqual(lists.last?.source, .any)
+    }
+
+    func testAGuestNeverAppliesARememberedSourceNorAKindTheyAreNotServed() async {
+        await withDefaults { defaults in
+            defaults.set("alerts", forKey: NotificationCenterStore.filterKey)
+            defaults.set(NotificationSource.scheduled.rawValue, forKey: NotificationCenterStore.sourceKey)
+            let api = FakeNotificationCenterApi()
+            let store = configuredStore(api, kinds: Self.guestKinds, owner: false, storage: defaults)
+
+            XCTAssertEqual(store.kindID, "all", "Alerts is not served to a guest")
+            await store.setKind("sessions")
+            XCTAssertFalse(store.offersSourceChoice)
+            await store.loadInitialNotifications()
+
+            let calls = await api.listCalls
+            XCTAssertEqual(calls.map(\.channel), ["sessions", "sessions"])
+            XCTAssertEqual(calls.last?.source, NotificationSource.any)
+            XCTAssertFalse(calls.contains { $0.channel == "alerts" })
+        }
+    }
+
+    func testUndoTurnsExactlyThoseRowsUnreadAndReadsTheCountsAgain() async {
+        let api = FakeNotificationCenterApi()
+        await api.setListResult(
+            .success(
+                NotificationsResponse(
+                    unread: 0, hasMore: false,
+                    notifications: [
+                        makeNotification(id: "1", readAt: "2026-01-01T00:00:00Z"),
+                        makeNotification(id: "2", readAt: "2026-01-01T00:00:00Z"),
+                    ])))
+        let store = configuredStore(api)
+        await store.loadInitialNotifications()
+
+        let undone = await store.undoMarkRead(ids: ["1"])
+
+        XCTAssertTrue(undone)
+        XCTAssertEqual(store.rows.map(\.isUnread), [true, false])
+        let calls = await api.markUnreadCalls
+        XCTAssertEqual(calls, [["1"]])
+    }
+
+    func testAFailedMarkChangesNothing() async {
+        let api = FakeNotificationCenterApi()
+        await api.setListResult(
+            .success(
+                NotificationsResponse(
+                    unread: 1, hasMore: false, notifications: [makeNotification(id: "1")],
+                    unreadByChannel: ["sessions": 1])))
+        await api.setMarkAllReadResult(.failure(.transport("offline")))
+        let store = configuredStore(api)
+        await store.loadInitialNotifications()
+
+        let result = await store.markShownRead()
+
+        XCTAssertNil(result)
+        XCTAssertTrue(store.rows[0].isUnread)
+        XCTAssertEqual(store.unread, 1)
+    }
+
+    // MARK: - Staying true while open
+
+    func testALiveArrivalGoesToTheTopWhenTheFilterShowsItAndOnlyOnce() async {
+        let api = FakeNotificationCenterApi()
+        await api.setListResult(
+            .success(NotificationsResponse(unread: 1, hasMore: false, notifications: [makeNotification(id: "old")])))
+        let store = configuredStore(api)
+        await store.setKind("alerts")
+        await store.loadInitialNotifications()
+
+        store.insertArrival(makeNotification(id: "s1"))
+        XCTAssertEqual(store.rows.map(\.id), ["old"], "a session row does not belong under Alerts")
+
+        let alert = PaiNotification(
+            id: "a1", kind: .alert, title: "t", body: "b", createdAt: "2026-01-02T00:00:00Z", readAt: nil,
+            sessionId: nil, sessionTitle: nil, anchor: nil, alert: nil, taskId: nil, taskName: nil, channel: "alerts")
+        store.insertArrival(alert)
+        store.insertArrival(alert)
+        XCTAssertEqual(store.rows.map(\.id), ["a1", "old"])
+    }
+
+    func testArrivalsAreMatchedByChannelEvenWhenTheKindIsServedAsAgent() async {
+        let api = FakeNotificationCenterApi()
+        let store = configuredStore(api)
+        await store.setKind("reports")
+        let row = PaiNotification(
+            id: "r1", kind: .agent, title: "t", body: "b", createdAt: "2026-01-02T00:00:00Z", readAt: nil,
+            sessionId: nil, sessionTitle: nil, anchor: nil, alert: nil, taskId: nil, taskName: nil, channel: "reports")
+        store.insertArrival(row)
+        XCTAssertEqual(store.rows.map(\.id), ["r1"])
+    }
+
+    func testAnArrivalIsIgnoredWhileTheCentreIsNotOnScreen() async {
+        let api = FakeNotificationCenterApi()
+        let store = configuredStore(api)
+        await store.loadInitialNotifications()
+        store.setAttached(false)
+
+        store.insertArrival(makeNotification(id: "s1"))
+
+        XCTAssertTrue(store.rows.isEmpty)
+    }
+
+    /// A row read on another device turns read in place and a row that arrived meanwhile appears at
+    /// the top; no loaded row is removed, also under Unread.
+    func testARefreshTakesOverReadStateAndNewRowsWithoutRemovingAnyRow() async {
+        let api = FakeNotificationCenterApi()
+        await api.setListResult(
+            .success(
+                NotificationsResponse(
+                    unread: 2, hasMore: false,
+                    notifications: [makeNotification(id: "1"), makeNotification(id: "2")],
+                    unreadByChannel: ["sessions": 2])))
+        let store = configuredStore(api)
+        await store.setUnreadOnly(true)
+        await store.loadInitialNotifications()
+        XCTAssertEqual(store.rows.map(\.id), ["1", "2"])
+
+        await api.setListResult(
+            .success(
+                NotificationsResponse(
+                    unread: 2, hasMore: false,
+                    notifications: [
+                        makeNotification(id: "3"), makeNotification(id: "1", readAt: "2026-01-02T00:00:00Z"),
+                        makeNotification(id: "2"),
+                    ], unreadByChannel: ["sessions": 2])))
+        await store.refreshLoadedRows()
+
+        XCTAssertEqual(store.rows.map(\.id), ["3", "1", "2"])
+        XCTAssertEqual(store.rows.map(\.isUnread), [true, false, true])
+        let calls = await api.listCalls
+        XCTAssertEqual(calls.last?.unreadOnly, false, "read-elsewhere rows must appear in the answer")
+    }
+
+    // MARK: - Counts
+
+    func testCountsComeFromEveryAnswerAndASingleReadMovesItsKind() async {
+        let api = FakeNotificationCenterApi()
+        await api.setListResult(
+            .success(
+                NotificationsResponse(
+                    unread: 2, hasMore: false,
+                    notifications: [
+                        makeNotification(id: "1"), makeNotification(id: "a", kind: .alert, sessionId: nil),
+                    ],
+                    unreadByChannel: ["sessions": 1, "alerts": 1])))
+        let store = configuredStore(api)
+        await store.loadInitialNotifications()
+
+        await store.markRead("a")
+        XCTAssertEqual(store.unreadByChannel["alerts"], 0)
+        XCTAssertEqual(store.unreadByChannel["sessions"], 1)
+        XCTAssertEqual(store.unread, 1)
+
+        store.applyLiveUnread(5, byChannel: ["sessions": 5])
+        XCTAssertEqual(store.unreadByChannel["sessions"], 5)
+        store.applyLiveUnread(6)
+        XCTAssertEqual(store.unread, 6)
+        XCTAssertEqual(store.unreadByChannel["sessions"], 5, "an event without per-kind counts keeps them")
     }
 
     /// A cold push tap resolves and opens a session directly, without the centre ever having
@@ -660,29 +906,50 @@ final class NotificationCenterStoreTests: XCTestCase {
 
     func testTheThreeFiltersComeBackInANewStoreAndShapeItsFirstRequest() async {
         await withDefaults { defaults in
-            let first = NotificationCenterStore(api: FakeNotificationCenterApi(), storage: defaults)
-            await first.setFilter(.alert)
+            let first = configuredStore(FakeNotificationCenterApi(), storage: defaults)
+            await first.setKind("sessions")
             await first.setSource(.scheduled)
             await first.setUnreadOnly(true)
 
             let api = FakeNotificationCenterApi()
-            let second = NotificationCenterStore(api: api, storage: defaults)
-            XCTAssertEqual(second.filter, .alert)
+            let second = configuredStore(api, storage: defaults)
+            XCTAssertEqual(second.kindID, "sessions")
             XCTAssertEqual(second.source, .scheduled)
             XCTAssertTrue(second.unreadOnly)
 
             await second.loadInitialNotifications()
             let calls = await api.listCalls
-            XCTAssertEqual(calls.first?.kind, NotificationFilter.alert.kind)
+            XCTAssertEqual(calls.first?.channel, "sessions")
             XCTAssertEqual(calls.first?.source, .scheduled)
             XCTAssertEqual(calls.first?.unreadOnly, true)
         }
     }
 
+    /// An earlier build stored the wire kind; it still opens on the same kind.
+    func testAValueStoredByAnEarlierBuildIsTranslatedToTheKindId() async {
+        await withDefaults { defaults in
+            for (old, new) in [("agent", "sessions"), ("alert", "alerts"), ("reminder", "reminders"), ("all", "all")] {
+                defaults.set(old, forKey: NotificationCenterStore.filterKey)
+                XCTAssertEqual(configuredStore(FakeNotificationCenterApi(), storage: defaults).kindID, new)
+            }
+        }
+    }
+
+    /// The remembered kind survives a stretch where it is not served, and applies again once it is.
+    func testAKindNotServedReadsAsAllWithoutForgettingIt() async {
+        await withDefaults { defaults in
+            defaults.set("alerts", forKey: NotificationCenterStore.filterKey)
+            let store = NotificationCenterStore(api: FakeNotificationCenterApi(), storage: defaults)
+            XCTAssertEqual(store.kindID, "all", "no kinds served yet")
+            store.configure(kinds: Self.ownerKinds, hasScheduledSource: true)
+            XCTAssertEqual(store.kindID, "alerts")
+        }
+    }
+
     func testAFreshStoreStartsUnfilteredAndAStoreWithoutStorageKeepsNothing() async {
         await withDefaults { defaults in
-            let store = NotificationCenterStore(api: FakeNotificationCenterApi(), storage: defaults)
-            XCTAssertEqual(store.filter, .all)
+            let store = configuredStore(FakeNotificationCenterApi(), storage: defaults)
+            XCTAssertEqual(store.kindID, "all")
             XCTAssertEqual(store.source, .any)
             XCTAssertFalse(store.unreadOnly)
 

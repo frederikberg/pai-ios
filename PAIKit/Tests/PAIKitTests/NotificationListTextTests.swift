@@ -21,7 +21,7 @@ final class NotificationListTextTests: XCTestCase {
 
     func testTheSlugDecodesFromTheWireAndSurvivesARebuild() throws {
         let page = try JSONDecoder().decode(
-            NotificationsResponse.self, from: PaiFixtures.notificationsPage(kind: nil, scheduled: nil))
+            NotificationsResponse.self, from: PaiFixtures.notificationsPage(channel: nil, scheduled: nil))
         let slugged = try XCTUnwrap(page.notifications.first { $0.runSlug != nil })
         XCTAssertEqual(slugged.listTitle, "Nightlybackup · ❌ Nightly backup stopped")
         XCTAssertEqual(slugged.with(readAt: "2026-01-02T00:00:00Z", alert: nil).runSlug, "Nightlybackup")

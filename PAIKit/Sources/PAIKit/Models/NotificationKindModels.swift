@@ -15,12 +15,14 @@ public struct NotificationKindInfo: Codable, Sendable, Equatable, Identifiable {
     public let pushedInUse: Bool
     /// Whether its notifications land in the Notifications inbox.
     public let inFeed: Bool
+    /// The `PaiNotification.kind` values its rows carry (`sessions` → `agent`); empty when it has none.
+    public let kinds: [String]
     /// The kinds of device (`iphone`, `android`, `browser`) a push of it can reach; `nil` when the
     /// server names none, which reads as every device.
     public let reaches: [String]?
 
     enum CodingKeys: String, CodingKey {
-        case id, label, help, reaches
+        case id, label, help, kinds, reaches
         case everywhereKey = "everywhere_key"
         case mailKey = "mail_key"
         case pushedInUse = "pushed_in_use"
@@ -29,7 +31,7 @@ public struct NotificationKindInfo: Codable, Sendable, Equatable, Identifiable {
 
     public init(
         id: String, label: String, help: String = "", everywhereKey: String? = nil, mailKey: String? = nil,
-        pushedInUse: Bool = false, inFeed: Bool = true, reaches: [String]? = nil
+        pushedInUse: Bool = false, inFeed: Bool = true, kinds: [String] = [], reaches: [String]? = nil
     ) {
         self.id = id
         self.label = label
@@ -38,6 +40,7 @@ public struct NotificationKindInfo: Codable, Sendable, Equatable, Identifiable {
         self.mailKey = mailKey
         self.pushedInUse = pushedInUse
         self.inFeed = inFeed
+        self.kinds = kinds
         self.reaches = reaches
     }
 
@@ -50,6 +53,7 @@ public struct NotificationKindInfo: Codable, Sendable, Equatable, Identifiable {
         mailKey = try c.decodeIfPresent(String.self, forKey: .mailKey)
         pushedInUse = try c.decodeIfPresent(Bool.self, forKey: .pushedInUse) ?? false
         inFeed = try c.decodeIfPresent(Bool.self, forKey: .inFeed) ?? true
+        kinds = try c.decodeIfPresent([String].self, forKey: .kinds) ?? []
         reaches = try c.decodeIfPresent([String].self, forKey: .reaches)
     }
 
