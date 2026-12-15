@@ -80,6 +80,10 @@ public final class ReportViewerStore {
     /// The furthest share of the page the reader reached since it appeared.
     private var furthestProgress: Double?
     private var markedRead = false
+    /// Whether the read the server took last was sent before the page's block fingerprints
+    /// arrived, so one more read is owed to carry them. A mark unread clears it: the reader's
+    /// choice stands.
+    private var readOwesBlocks = false
 
     /// - Parameter sessionLoads: whether the session with this id can be opened by this reader.
     /// - Parameter pickSaver: the app-wide saver of picks, shared with the cards; one of its own
@@ -132,6 +136,8 @@ public final class ReportViewerStore {
         if let sessionId = current.owner.sessionId { ownerLoads = await sessionLoads(sessionId) }
         if bodyChanged, let html = try? await api.getDynamicReportPage(id: reportID) {
             markedRead = false
+            readOwesBlocks = false
+            blocks = nil
             pageHTML = html
         }
     }
@@ -204,6 +210,9 @@ public final class ReportViewerStore {
             if let share { furthestProgress = max(furthestProgress ?? 0, share) }
         case .blocks(let fingerprints):
             blocks = fingerprints
+            // The fingerprints come once the page has drawn, after the read that opening counted:
+            // a second read keeps them for the change marks of the next version.
+            if readOwesBlocks { Task { await markReadNow() } }
         case .nav(let direction):
             onNav?(direction)
         case .pick(let key, let answer):
@@ -348,8 +357,12 @@ public final class ReportViewerStore {
     private func markRead() async {
         guard !markedRead, let report else { return }
         markedRead = true
-        if let updated = try? await api.markDynamicReportRead(id: reportID, version: report.version, blocks: blocks) {
+        let sentBlocks = blocks
+        if let updated = try? await api.markDynamicReportRead(id: reportID, version: report.version, blocks: sentBlocks) {
+            readOwesBlocks = sentBlocks == nil
             self.report = report.replacing(unread: updated.unread, readAt: updated.readAt, openItems: updated.openItems)
+            // The fingerprints may have arrived while this read was on its way.
+            if readOwesBlocks && blocks != nil { await markReadNow() }
         } else {
             markedRead = false
         }
@@ -366,6 +379,7 @@ public final class ReportViewerStore {
             let updated = try await api.markDynamicReportUnread(id: reportID)
             report = report?.replacing(unread: updated.unread, readAt: .some(updated.readAt))
             markedRead = true
+            readOwesBlocks = false
             return true
         } catch {
             notice = "The report could not be marked unread."
