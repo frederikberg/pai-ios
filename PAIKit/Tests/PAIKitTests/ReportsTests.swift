@@ -276,6 +276,33 @@ final class ReportsTests: XCTestCase {
         XCTAssertEqual(api.reads.count, 1, "marked unread, not read again")
     }
 
+    /// The page posts its block fingerprints after the read that opening counted: a second read of
+    /// the same version carries them, once, and not for a report the reader marked unread.
+    func testBlocksPostedAfterTheFirstReadAreFiledWithASecondRead() async throws {
+        let api = FakeReportsApi()
+        api.detail = report("r1", version: 3)
+        let store = ReportViewerStore(reportID: "r1", api: api, drafts: FakeComposerDrafts())
+        await store.load()
+        store.appeared()
+        await waitUntil { api.reads.count == 1 }
+        XCTAssertNil(api.reads[0].blocks)
+        _ = store.receive(json: message("blocks", #""blocks": ["a1", "b2"]"#))
+        await waitUntil { api.reads.count == 2 }
+        XCTAssertEqual(api.reads[1].version, 3)
+        XCTAssertEqual(api.reads[1].blocks, ["a1", "b2"])
+        await store.leave()
+        XCTAssertEqual(api.reads.count, 2, "no third read")
+
+        let unread = ReportViewerStore(reportID: "r1", api: api, drafts: FakeComposerDrafts())
+        await unread.load()
+        unread.appeared()
+        await waitUntil { api.reads.count == 3 }
+        _ = await unread.markUnread()
+        _ = unread.receive(json: message("blocks", #""blocks": ["a1"]"#))
+        await unread.leave()
+        XCTAssertEqual(api.reads.count, 3, "marked unread stays unread")
+    }
+
     // MARK: List store
 
     func testTheListIsNewestFirstAndItsViewAndTypesAreKeptOnTheDevice() async throws {
