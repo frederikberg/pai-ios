@@ -31,6 +31,12 @@ public struct Capabilities: Sendable, Equatable {
     /// routes (a device token, the alarms, watch keys) are keyed by the caller's own user.
     private var isPerson: Bool { role == .owner || role == .guest }
 
+    /// Whether the server keeps this person's dictation takes (`caps.take_store`, the take
+    /// routes). A guest's are never stored and its take routes answer 404, so a guest dictates
+    /// with the plain semantics. Only a known guest is excluded: the owner's path must not
+    /// change while `/api/me` has not answered.
+    public var storesTakes: Bool { role != .guest }
+
     public var canOpenNotes: Bool { isOwner }
     public var canOpenArc: Bool { isOwner }
     public var canOpenScheduler: Bool { isOwner }

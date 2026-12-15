@@ -358,7 +358,8 @@ public final class ReportViewerStore {
         guard !markedRead, let report else { return }
         markedRead = true
         let sentBlocks = blocks
-        if let updated = try? await api.markDynamicReportRead(id: reportID, version: report.version, blocks: sentBlocks) {
+        if let updated = try? await api.markDynamicReportRead(id: reportID, version: report.version, blocks: sentBlocks)
+        {
             readOwesBlocks = sentBlocks == nil
             self.report = report.replacing(unread: updated.unread, readAt: updated.readAt, openItems: updated.openItems)
             // The fingerprints may have arrived while this read was on its way.

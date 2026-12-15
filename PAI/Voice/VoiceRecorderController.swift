@@ -260,8 +260,10 @@ final class VoiceRecorderController {
 
     init(
         apiClient: PaiApiClient, requestFactory: PaiRequestFactory, authToken: @escaping @Sendable () -> String?,
-        settingsStore: SettingsStore, drafts: DraftStore, toasts: ToastCenter
+        settingsStore: SettingsStore, drafts: DraftStore, toasts: ToastCenter,
+        storesTakes: @escaping @MainActor () -> Bool = { true }
     ) {
+        self.storesTakes = storesTakes
         self.apiClient = apiClient
         self.settingsStore = settingsStore
         self.drafts = drafts
@@ -321,6 +323,11 @@ final class VoiceRecorderController {
         pathObserver.stop()
     }
 
+    /// Whether the server keeps this person's takes: a guest's dictation declares no server take
+    /// and heals its gaps through plain re-transcription, as the server's take routes refuse a
+    /// guest.
+    private let storesTakes: @MainActor () -> Bool
+
     var canStart: Bool { !isStarting && voiceSession.canStart }
 
     // MARK: - Start / stop
@@ -345,6 +352,9 @@ final class VoiceRecorderController {
 
     private func beginTake(draftKey: String?, preText: String, standaloneName: String?, sttMode: VoiceSttMode) async {
         guard !isStarting, voiceSession.canStart else { return }
+        let storesTake = storesTakes()
+        // A batch take needs the take store, which the server refuses a guest's hello for.
+        let sttMode = storesTake ? sttMode : .live
         isStarting = true
         defer { isStarting = false }
         setupFailure = nil
@@ -390,14 +400,16 @@ final class VoiceRecorderController {
         let ledger = TranscriptLedger(
             takeId: takeId, mode: standaloneName == nil ? .microphone : .offline, sampleRate: Self.sampleRate,
             draftKey: draftKey, preText: preText,
-            serverTake: PendingServerTake(
-                mode: sttMode, standalone: standaloneName != nil, standaloneName: standaloneName))
+            serverTake: storesTake
+                ? PendingServerTake(mode: sttMode, standalone: standaloneName != nil, standaloneName: standaloneName)
+                : nil)
         activeLedger = ledger
         try? LedgerFile.write(ledger, to: audioStorage.ledgerURL(id: takeId))
 
         let startTask = Task {
             await voiceSession.start(
-                draftKey: draftKey, takeId: takeId, sttMode: sttMode, standalone: standaloneName != nil)
+                draftKey: draftKey, takeId: takeId, sttMode: sttMode, standalone: standaloneName != nil,
+                storesTake: storesTake)
         }
         // `VoiceUplinkSession.start()` flips `state` to `.connecting` synchronously, before its
         // first `await` — waiting for that to become observable (rather than a fixed delay) is
