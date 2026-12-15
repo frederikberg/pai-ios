@@ -58,6 +58,60 @@ struct NoteListScreen: View {
         SearchTrigger(query: filterText, mode: mode, window: mode == .filter ? nil : timeWindow)
     }
 
+    /// Plus means new note directly: a chooser offering "New container" beside it pushed to the
+    /// screen the actions menu's own "Containers" item opens, which has its own plus.
+    private var newNoteButton: some View {
+        Button {
+            Task { await createNote() }
+        } label: {
+            Image(systemName: "plus")
+        }
+        .accessibilityLabel("New note")
+    }
+
+    private var listActionsMenu: some View {
+        Menu {
+            Menu("Sort by") {
+                ForEach(NoteSortOrder.allCases) { order in
+                    Button {
+                        browse.setSortOrder(order)
+                    } label: {
+                        if browse.sortOrder == order {
+                            Label(order.label, systemImage: "checkmark")
+                        } else {
+                            Text(order.label)
+                        }
+                    }
+                }
+            }
+            Divider()
+            Toggle(
+                isOn: Binding(
+                    get: { settings.showsNoteLineNumbers },
+                    set: { settings.setShowsNoteLineNumbers($0) }
+                )
+            ) {
+                Label("Line numbers", systemImage: "list.number")
+            }
+            Divider()
+            Button {
+                showToolbarSettings = true
+            } label: {
+                Label("Formatting bar", systemImage: "keyboard")
+            }
+            .accessibilityIdentifier("open-note-toolbar-settings")
+            Button {
+                environment.router.push(.noteContainers)
+            } label: {
+                Label("Containers", systemImage: "folder")
+            }
+            .accessibilityIdentifier("open-note-containers")
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("Note list actions")
+    }
+
     var body: some View {
         list
             // 🚨 No scroll view in this inset. The navigation bar treats a horizontal one here as
@@ -87,61 +141,10 @@ struct NoteListScreen: View {
             .onChange(of: browse.requestedTag, initial: true) { _, _ in
                 if let key = browse.takeRequestedTag() { selectedTags = [key] }
             }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Menu("Sort by") {
-                            ForEach(NoteSortOrder.allCases) { order in
-                                Button {
-                                    browse.setSortOrder(order)
-                                } label: {
-                                    if browse.sortOrder == order {
-                                        Label(order.label, systemImage: "checkmark")
-                                    } else {
-                                        Text(order.label)
-                                    }
-                                }
-                            }
-                        }
-                        Divider()
-                        Toggle(
-                            isOn: Binding(
-                                get: { settings.showsNoteLineNumbers },
-                                set: { settings.setShowsNoteLineNumbers($0) }
-                            )
-                        ) {
-                            Label("Line numbers", systemImage: "list.number")
-                        }
-                        Divider()
-                        Button {
-                            showToolbarSettings = true
-                        } label: {
-                            Label("Formatting bar", systemImage: "keyboard")
-                        }
-                        .accessibilityIdentifier("open-note-toolbar-settings")
-                        Button {
-                            environment.router.push(.noteContainers)
-                        } label: {
-                            Label("Containers", systemImage: "folder")
-                        }
-                        .accessibilityIdentifier("open-note-containers")
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                    .accessibilityLabel("Note list actions")
-                }
-                // A chooser here used to offer "New note" beside "New container" — the second of
-                // those pushes to exactly the screen the "…" menu's own "Containers" item does,
-                // and that screen has its own plus for making one. Plus means new note directly.
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await createNote() }
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("New note")
-                }
-            }
+            .appHeader(
+                before: { newNoteButton },
+                after: { listActionsMenu }
+            )
             .task {
                 #if DEBUG
                     if PaiFixtureLaunch.isEnabled(), PaiFixtureLaunch.focusesNotesFilter() {

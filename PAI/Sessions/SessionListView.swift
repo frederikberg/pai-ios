@@ -12,7 +12,6 @@ struct SessionListView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(SessionListStore.self) private var sessions
     @Environment(MachineStore.self) private var machines
-    @Environment(NotificationCenterStore.self) private var notifications
     @Environment(ToastCenter.self) private var toasts
 
     /// The synced list (source A) has no loading state of its own in the store — it starts life
@@ -64,51 +63,10 @@ struct SessionListView: View {
             Text("Meaning").tag(SessionSearchScope.meaning)
         }
         .onSubmit(of: .search) { sessions.commitFilterTextNow() }
-        .toolbar {
-            // Declared in this order — plus, apps, settings, notifications — so the rendered
-            // trailing group reads right-to-left as notifications, settings, apps, plus, the
-            // intended order and the same declaration convention this file already used
-            // (the "+" was always declared first, and always renders as the outermost icon).
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    isPresentingCreateSession = true
-                } label: {
-                    // A take on the new-session screen has no row of its own, so its way back is
-                    // this button, which shows it for as long as the microphone is held.
-                    if newSessionIsRecording {
-                        Image(systemName: "mic.fill")
-                            .foregroundStyle(PaiPalette.Semantic.errorText)
-                            .accessibilityLabel("New session, recording")
-                    } else {
-                        Image(systemName: "plus")
-                    }
-                }
-                .accessibilityIdentifier("new-session")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                AppsButton()
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    environment.router.push(.settings)
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .accessibilityIdentifier("open-settings")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    openNotifications()
-                } label: {
-                    Image(systemName: notifications.unread > 0 ? "bell.badge" : "bell")
-                }
-                .accessibilityLabel(
-                    notifications.unread > 0
-                        ? "Notifications, \(notifications.unread) unread" : "Notifications"
-                )
-                .accessibilityIdentifier("open-notifications")
-            }
-        }
+        .appHeader(
+            before: { newSessionButton },
+            after: { settingsButton }
+        )
         .task {
             // Guarded, because pushing a session and coming back re-runs this: a second
             // `loadInitialSessions` replaces the list wholesale and resets the paging cursor, so
@@ -135,6 +93,32 @@ struct SessionListView: View {
         .sheet(item: $actionsSheetTarget) { target in
             SessionActionsSheet(sessionId: target.id)
         }
+    }
+
+    /// A take on the new-session screen has no row of its own, so its way back is this button,
+    /// which shows it for as long as the microphone is held.
+    private var newSessionButton: some View {
+        Button {
+            isPresentingCreateSession = true
+        } label: {
+            if newSessionIsRecording {
+                Image(systemName: "mic.fill")
+                    .foregroundStyle(PaiPalette.Semantic.errorText)
+                    .accessibilityLabel("New session, recording")
+            } else {
+                Image(systemName: "plus")
+            }
+        }
+        .accessibilityIdentifier("new-session")
+    }
+
+    private var settingsButton: some View {
+        Button {
+            environment.router.push(.settings)
+        } label: {
+            Image(systemName: "gearshape")
+        }
+        .accessibilityIdentifier("open-settings")
     }
 
     // MARK: - The list
@@ -262,12 +246,6 @@ struct SessionListView: View {
                 centeredRow { ProgressView() }
             }
         }
-    }
-
-    /// The bell is the shortcut to the Notifications app, opened as picking it in the Apps list does.
-    private func openNotifications() {
-        guard let entry = AppRegistry.all.first(where: { $0.id == AppRegistry.notificationsID }) else { return }
-        environment.open(entry)
     }
 
     @ViewBuilder

@@ -19,6 +19,26 @@ struct AlarmView: View {
         @State private var fixtureEntryMode: AlarmEntryMode?
     #endif
 
+    private var addButton: some View {
+        Button {
+            isAdding = true
+        } label: {
+            Image(systemName: "plus")
+        }
+        .accessibilityLabel("New alarm")
+        .accessibilityIdentifier("alarm-add")
+    }
+
+    private var ringSettingsButton: some View {
+        Button {
+            isConfiguring = true
+        } label: {
+            Image(systemName: "gearshape")
+        }
+        .accessibilityLabel("Ring settings")
+        .accessibilityIdentifier("alarm-settings")
+    }
+
     var body: some View {
         Group {
             if let store {
@@ -29,26 +49,10 @@ struct AlarmView: View {
         }
         .navigationTitle("Alarm")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    isConfiguring = true
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .accessibilityLabel("Ring settings")
-                .accessibilityIdentifier("alarm-settings")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    isAdding = true
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("New alarm")
-                .accessibilityIdentifier("alarm-add")
-            }
-        }
+        .appHeader(
+            before: { addButton },
+            after: { ringSettingsButton }
+        )
         .sheet(isPresented: $isAdding) {
             if let store { NewAlarmSheet(store: store, initialMode: initialEntryMode) }
         }

@@ -64,15 +64,6 @@ struct AppsButton: View {
     }
 }
 
-extension View {
-    /// Puts the Apps button into this screen's top bar.
-    func appsButton() -> some View {
-        toolbar {
-            ToolbarItem(placement: .topBarTrailing) { AppsButton() }
-        }
-    }
-}
-
 /// The numbers an app's tile and row carry: Reports shows unread reports over open decisions,
 /// Notifications its unread rows.
 @MainActor

@@ -34,7 +34,7 @@ struct ReportListScreen: View {
         .paiScreenBackground()
         .navigationTitle("Reports")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { toolbar }
+        .appHeader(after: { listActionsMenu })
         .accessibilityIdentifier("reports-list-screen")
     }
 
@@ -71,17 +71,15 @@ struct ReportListScreen: View {
         }
     }
 
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            if tab == .reports, let store = environment.connection?.reports {
-                Menu {
-                    Button("Mark all read", systemImage: "checkmark.circle") { Task { await store.markAllRead() } }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .accessibilityLabel("List actions")
+    @ViewBuilder
+    private var listActionsMenu: some View {
+        if tab == .reports, let store = environment.connection?.reports {
+            Menu {
+                Button("Mark all read", systemImage: "checkmark.circle") { Task { await store.markAllRead() } }
+            } label: {
+                Image(systemName: "ellipsis.circle")
             }
+            .accessibilityLabel("List actions")
         }
     }
 }

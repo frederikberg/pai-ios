@@ -423,7 +423,8 @@ struct RootView: View {
         }
     }
 
-    // Every app's first screen carries the Apps button in its top bar.
+    // Every app's first screen wears the shared header (`appHeader`): Apps button, bell, and what the
+    // app adds around them. Screens with controls of their own call it themselves.
     @ViewBuilder
     private func destination(for route: Route) -> some View {
         switch route {
@@ -456,7 +457,6 @@ struct RootView: View {
             SubagentListScreen(parentSessionId: parentID)
         case .notes:
             NoteListScreen()
-                .appsButton()
         case .note(let id):
             // Same reasoning and the same fix as `.session` above — `Router.openNote(id:)` is the
             // one path that replaces a `.note(id:)` destination for a *different* note at the same
@@ -490,7 +490,6 @@ struct RootView: View {
                 .id(id)
         case .notifications:
             NotificationCenterScreen()
-                .appsButton()
         case .recordings:
             RecordingsRouteScreen()
         case .arcSpec(let specUuid):
@@ -509,57 +508,51 @@ struct RootView: View {
             SessionListView()
         case .arcSpecList:
             ArcSpecListView()
-                .appsButton()
+                .appHeader()
         case .arcReport(let specUuid, let reportUuid):
             ArcReportScreen(specUuid: specUuid, reportUuid: reportUuid)
         case .arcOverview(let specUuid):
             ArcOverviewRouteScreen(specUuid: specUuid)
         case .schedulerList:
             SchedulerListView()
-                .appsButton()
         case .schedulerTask(let id):
             TaskEditorView(taskId: id)
         case .reminder(let id):
             ReminderDetailView(reminderId: id)
         case .quickActions:
             QuickActionsScreen()
-                .appsButton()
         case .computerCall:
             ComputerCallView()
         case .canteen:
             CanteenView()
-                .appsButton()
+                .appHeader()
         case .alarm:
             AlarmView()
-                .appsButton()
         case .weather:
             WeatherView()
-                .appsButton()
+                .appHeader()
         case .me:
             MeView()
-                .appsButton()
+                .appHeader()
         case .todos:
             TodoPageScreen(page: nil)
-                .appsButton()
         case .todosBrowse:
             TodoBrowseScreen()
         case .todosPage(let page):
             TodoPageScreen(page: page)
-                .appsButton()
         case .todosSearch:
             TodoSearchScreen()
         case .cameraImport:
             CameraImportView()
-                .appsButton()
+                .appHeader()
         case .usage:
             UsageView()
-                .appsButton()
+                .appHeader()
         case .openItems:
             OpenItemsScreen()
-                .appsButton()
+                .appHeader()
         case .reports:
             ReportListScreen()
-                .appsButton()
         case .report(let id):
             // Keyed on the report, like `.browser`: a link to another report replaces this
             // destination in place, and the page and its answers belong to one report each.
@@ -567,7 +560,7 @@ struct RootView: View {
                 .id(id)
         case .browserList:
             BrowserListScreen()
-                .appsButton()
+                .appHeader()
         case .browser(let name):
             // Keyed on the session, like `.session`: a link to another session replaces this
             // destination in place, and the stream and zoom belong to one session each.

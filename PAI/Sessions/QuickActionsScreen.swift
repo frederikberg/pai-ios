@@ -74,12 +74,10 @@ struct QuickActionsScreen: View {
         .paiScreenBackground()
         .navigationTitle("Quick Actions")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Edit") { showingLibrary = true }
-                    .accessibilityIdentifier("quick-edit")
-            }
-        }
+        .appHeader(after: {
+            Button("Edit") { showingLibrary = true }
+                .accessibilityIdentifier("quick-edit")
+        })
         .accessibilityIdentifier("quick-actions-screen")
         .fixtureFact("quickActionsGrid", gridSummary)
         .fixtureFact("quickActionsPutAway", putAwaySummary)
