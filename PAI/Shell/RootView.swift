@@ -23,6 +23,8 @@ struct RootView: View {
     @State private var arrivals = RootView.makeArrivals()
     /// Tells the server while the app is in front, so no device of this person is pushed meanwhile.
     @State private var presence: PresenceReporter?
+    /// Shows an arrival's banner again when the app returns within the server's push-hold window.
+    @State private var missedArrivals: MissedArrivalReplay?
     /// The New todo sheet, opened by the control and the Home Screen quick actions, in the mode
     /// the way in asked for.
     @State private var addingTodo = false
@@ -329,6 +331,8 @@ struct RootView: View {
                         syncSleepToServer()
                         attention.setAppActive(true)
                         presenceReporter(connection).setActive(true)
+                        let replay = missedArrivalReplay(connection)
+                        Task { await replay.returned() }
                         UserActivityRecognizer.installOnAllWindows()
                         AppVoiceDiagnosticsLog.shared.log(.info, .lifecycle, "app active")
                         connectNotificationStream(connection)
@@ -364,6 +368,7 @@ struct RootView: View {
                         environment.todos.flushCache()
                         attention.setAppActive(false)
                         presence?.setActive(false)
+                        missedArrivals?.left()
                         // The one place a backgrounding is guaranteed to be observed — flushed here
                         // rather than trusting the periodic loop alone, since a device suspended
                         // for hours right after this could otherwise lose everything since its
@@ -375,6 +380,7 @@ struct RootView: View {
                     case .inactive:
                         attention.setAppActive(false)
                         presence?.setActive(false)
+                        missedArrivals?.left()
                     @unknown default:
                         break
                     }
@@ -757,6 +763,7 @@ struct RootView: View {
                 onNotification: { [weak store, arrivals] event in
                     store?.applyLiveUnread(event.unread, byChannel: event.unreadByChannel)
                     store?.insertArrival(event.notification)
+                    missedArrivalReplay(connection).setWindow(event.returnWindowS)
                     // No banner while the sessions are put away: it would be about them.
                     if !environment.router.isAsleep { arrivals.show(event.notification) }
                     // Arriving for the session already on screen clears it under the same rule as
@@ -836,6 +843,23 @@ struct RootView: View {
         })
         presence = reporter
         return reporter
+    }
+
+    /// Built on first use from the connection, then kept for the app's life. No banner while the
+    /// sessions are put away, or on the Notifications screen, which already shows the row.
+    private func missedArrivalReplay(_ connection: AppEnvironment.Connection) -> MissedArrivalReplay {
+        if let missedArrivals { return missedArrivals }
+        let client = connection.apiClient
+        let replay = MissedArrivalReplay(
+            fetchUnread: {
+                (try? await client.getNotifications(limit: 10, unreadOnly: true))?.notifications ?? []
+            },
+            show: { [arrivals, environment] notification in
+                guard !environment.router.isAsleep, !environment.router.path.contains(.notifications) else { return }
+                arrivals.show(notification)
+            })
+        missedArrivals = replay
+        return replay
     }
 
     /// `nil` is "follow the system", which is what an absent override means to SwiftUI too.

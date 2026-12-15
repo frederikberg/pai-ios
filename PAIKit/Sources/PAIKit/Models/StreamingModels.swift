@@ -93,6 +93,10 @@ public struct SseStatusEvent: Codable, Sendable, Equatable {
     public let noMemory: Bool?
     /// See `Session.closedUnexpectedly`.
     public let closedUnexpectedly: Bool?
+    /// See `Session.closedAt`.
+    public let closedAt: String?
+    /// See `Session.closeReason`.
+    public let closeReason: String?
     /// See `Session.transferredToSessionId`.
     public let transferredToSessionId: String?
     /// See `Session.transferredAt`.
@@ -125,6 +129,8 @@ public struct SseStatusEvent: Codable, Sendable, Equatable {
         case thinking
         case noMemory = "no_memory"
         case closedUnexpectedly = "closed_unexpectedly"
+        case closedAt = "closed_at"
+        case closeReason = "close_reason"
         case transferredToSessionId = "transferred_to_session_id"
         case transferredAt = "transferred_at"
         case queuedTexts = "queued_texts"
@@ -148,6 +154,8 @@ public struct SseStatusEvent: Codable, Sendable, Equatable {
         thinking: String? = nil,
         noMemory: Bool? = nil,
         closedUnexpectedly: Bool? = nil,
+        closedAt: String? = nil,
+        closeReason: String? = nil,
         transferredToSessionId: String? = nil,
         transferredAt: String? = nil,
         queued: Int?,
@@ -170,6 +178,8 @@ public struct SseStatusEvent: Codable, Sendable, Equatable {
         self.thinking = thinking
         self.noMemory = noMemory
         self.closedUnexpectedly = closedUnexpectedly
+        self.closedAt = closedAt
+        self.closeReason = closeReason
         self.transferredToSessionId = transferredToSessionId
         self.transferredAt = transferredAt
         self.queued = queued
@@ -199,20 +209,28 @@ public struct SseNotificationEvent: Codable, Sendable, Equatable {
     /// The person is using a PAI client right now, so no device was pushed; an older backend
     /// sends nothing, read as false.
     public let inUse: Bool
+    /// Seconds the server holds the push of an arrival the person was away for: coming back
+    /// within it shows the arrival again as the banner (``MissedArrivalReplay``). A number with a
+    /// fraction on the wire (`30.0`), so a `Double`; an older backend sends nothing and `nil`
+    /// means no replay.
+    public let returnWindowS: Double?
 
     enum CodingKeys: String, CodingKey {
         case notification, unread
         case unreadByChannel = "unread_by_channel"
         case inUse = "in_use"
+        case returnWindowS = "return_window_s"
     }
 
     public init(
-        notification: PaiNotification, unread: Int, inUse: Bool = false, unreadByChannel: UnreadByChannel? = nil
+        notification: PaiNotification, unread: Int, inUse: Bool = false, unreadByChannel: UnreadByChannel? = nil,
+        returnWindowS: Double? = nil
     ) {
         self.notification = notification
         self.unread = unread
         self.unreadByChannel = unreadByChannel
         self.inUse = inUse
+        self.returnWindowS = returnWindowS
     }
 
     public init(from decoder: Decoder) throws {
@@ -221,6 +239,7 @@ public struct SseNotificationEvent: Codable, Sendable, Equatable {
         unread = try container.decode(Int.self, forKey: .unread)
         unreadByChannel = try container.decodeIfPresent(UnreadByChannel.self, forKey: .unreadByChannel)
         inUse = try container.decodeIfPresent(Bool.self, forKey: .inUse) ?? false
+        returnWindowS = try container.decodeIfPresent(Double.self, forKey: .returnWindowS)
     }
 }
 

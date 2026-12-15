@@ -474,6 +474,12 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
     /// which Resume still works. `nil` from a backend that predates the field, read as `false`.
     public let closedUnexpectedly: Bool?
     public var wasClosedUnexpectedly: Bool { closedUnexpectedly ?? false }
+    /// When the session last closed (an ISO-8601 timestamp) and why. `closeReason` is a plain string
+    /// of the backend's `CloseReason` values (``CloseNote``), never an enum: a value this build does
+    /// not know is still a close at `closedAt`. Both `nil` while the session is open, for a close
+    /// nobody recorded and from a backend that predates them.
+    public let closedAt: String?
+    public let closeReason: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -526,6 +532,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         case namespace
         case noMemory = "no_memory"
         case closedUnexpectedly = "closed_unexpectedly"
+        case closedAt = "closed_at"
+        case closeReason = "close_reason"
     }
 
     public init(
@@ -583,7 +591,9 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         transferredAt: String? = nil,
         namespace: String? = nil,
         noMemory: Bool? = nil,
-        closedUnexpectedly: Bool? = nil
+        closedUnexpectedly: Bool? = nil,
+        closedAt: String? = nil,
+        closeReason: String? = nil
     ) {
         self.id = id
         self.sessionType = sessionType
@@ -640,6 +650,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         self.namespace = namespace
         self.noMemory = noMemory
         self.closedUnexpectedly = closedUnexpectedly
+        self.closedAt = closedAt
+        self.closeReason = closeReason
     }
 
     /// A copy with the session-level fields of a live SSE `status` event applied — the same
@@ -660,7 +672,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         activityCounts: ActivityCounts?, secretGrantable: Bool?, secretPrompt: SecretPrompt?,
         liveModel: String?, model: String?, pendingModel: String?, transfer: SessionMoved.Mark? = nil,
         ultrafastModel: String? = nil, thinking: String? = nil, noMemory: Bool? = nil,
-        closedUnexpectedly: Bool? = nil
+        closedUnexpectedly: Bool? = nil, closedAt: String? = nil, closeReason: String? = nil
     ) -> Session {
         // A supplied mark replaces both fields, nil members included; without one they carry over.
         let movedTo = transfer == nil ? transferredToSessionId : transfer?.toSessionId
@@ -687,7 +699,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             taskId: taskId,
             activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
             transferredToSessionId: movedTo, transferredAt: movedAt, namespace: namespace,
-            noMemory: noMemory ?? self.noMemory, closedUnexpectedly: closedUnexpectedly ?? self.closedUnexpectedly
+            noMemory: noMemory ?? self.noMemory, closedUnexpectedly: closedUnexpectedly ?? self.closedUnexpectedly,
+            closedAt: closedAt ?? self.closedAt, closeReason: closeReason ?? self.closeReason
         )
     }
 
@@ -717,7 +730,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             taskId: taskId,
             activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
             transferredToSessionId: transferredToSessionId, transferredAt: transferredAt,
-            namespace: namespace, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly
+            namespace: namespace, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
+            closedAt: closedAt, closeReason: closeReason
         )
     }
 
@@ -746,7 +760,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             taskId: taskId,
             activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
             transferredToSessionId: transferredToSessionId, transferredAt: transferredAt,
-            namespace: namespace, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly
+            namespace: namespace, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
+            closedAt: closedAt, closeReason: closeReason
         )
     }
 }

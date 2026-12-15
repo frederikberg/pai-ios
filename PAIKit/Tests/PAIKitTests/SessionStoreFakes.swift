@@ -445,7 +445,9 @@ enum SessionFixture {
         model: String? = nil,
         pendingModel: String? = nil,
         noMemory: Bool? = nil,
-        closedUnexpectedly: Bool? = nil
+        closedUnexpectedly: Bool? = nil,
+        closedAt: String? = nil,
+        closeReason: String? = nil
     ) -> Session {
         Session(
             id: id,
@@ -487,7 +489,9 @@ enum SessionFixture {
             activityCounts: activityCounts,
             secretGrantable: secretGrantable,
             noMemory: noMemory,
-            closedUnexpectedly: closedUnexpectedly
+            closedUnexpectedly: closedUnexpectedly,
+            closedAt: closedAt,
+            closeReason: closeReason
         )
     }
 }

@@ -394,7 +394,8 @@ public final class SessionListStore {
         displayState: DisplayState?, activityCounts: ActivityCounts?, secretGrantable: Bool?,
         secretPrompt: SecretPrompt?, liveModel: String?, model: String?, pendingModel: String?,
         transfer: SessionMoved.Mark? = nil, ultrafastModel: String? = nil, thinking: String? = nil,
-        noMemory: Bool? = nil, closedUnexpectedly: Bool? = nil
+        noMemory: Bool? = nil, closedUnexpectedly: Bool? = nil, closedAt: String? = nil,
+        closeReason: String? = nil
     ) {
         if let index = syncedSessions.firstIndex(where: { $0.id == sessionId }) {
             syncedSessions[index] = syncedSessions[index].withLiveStatus(
@@ -402,7 +403,7 @@ public final class SessionListStore {
                 activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
                 liveModel: liveModel, model: model, pendingModel: pendingModel, transfer: transfer,
                 ultrafastModel: ultrafastModel, thinking: thinking, noMemory: noMemory,
-                closedUnexpectedly: closedUnexpectedly
+                closedUnexpectedly: closedUnexpectedly, closedAt: closedAt, closeReason: closeReason
             )
         }
         if let index = serverFilteredResults.firstIndex(where: { $0.session.id == sessionId }) {
@@ -411,7 +412,7 @@ public final class SessionListStore {
                 activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
                 liveModel: liveModel, model: model, pendingModel: pendingModel, transfer: transfer,
                 ultrafastModel: ultrafastModel, thinking: thinking, noMemory: noMemory,
-                closedUnexpectedly: closedUnexpectedly
+                closedUnexpectedly: closedUnexpectedly, closedAt: closedAt, closeReason: closeReason
             )
             serverFilteredResults[index] = SessionSearchResult(
                 session: updated, score: serverFilteredResults[index].score, tier: serverFilteredResults[index].tier

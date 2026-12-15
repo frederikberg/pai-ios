@@ -266,7 +266,8 @@ struct SessionDetailView: View {
                 secretGrantable: newValue.secretGrantable, secretPrompt: newValue.secretPrompt,
                 liveModel: newValue.liveModel, model: newValue.model, pendingModel: newValue.pendingModel,
                 transfer: newValue.transfer, ultrafastModel: newValue.ultrafastModel, thinking: newValue.thinking,
-                noMemory: newValue.noMemory, closedUnexpectedly: newValue.closedUnexpectedly
+                noMemory: newValue.noMemory, closedUnexpectedly: newValue.closedUnexpectedly,
+                closedAt: newValue.closedAt, closeReason: newValue.closeReason
             )
         }
         .task {
