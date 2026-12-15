@@ -61,7 +61,7 @@ struct NonDrivableComposerBar: View {
                     .disabled(true)
 
             case .collideConfirm:
-                Text("This session isn't being driven by PAI right now.")
+                Text(CloseNote.text(for: session) ?? "This session isn't being driven by PAI right now.")
                     .font(PaiTypography.body.font)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
                 if showsCollideConfirm {
@@ -79,7 +79,7 @@ struct NonDrivableComposerBar: View {
                 }
 
             case .plainResume:
-                Text("This session isn't being driven by PAI right now.")
+                Text(CloseNote.text(for: session) ?? "This session isn't being driven by PAI right now.")
                     .font(PaiTypography.body.font)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
                 Button(isResuming ? "Resuming…" : "Resume here") { Task { await resume() } }
