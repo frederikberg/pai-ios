@@ -503,6 +503,28 @@ final class VoiceUplinkSessionTests: XCTestCase {
         _ = await startTask.value
     }
 
+    /// A guest's dictation is not stored by the server, so it must not declare a stored take: the
+    /// hello carries no `take_store`, and gaps heal through plain re-transcription.
+    func testAHelloForATakeTheServerDoesNotStoreDeclaresNoTakeStore() async throws {
+        let transport = FakeVoiceSocketTransport()
+        let session = makeSession(transport: transport)
+        let startTask = Task { await session.start(draftKey: "session-1", takeId: "take-1", storesTake: false) }
+        await waitUntil { await !transport.sentFrames.isEmpty }
+        let frames = await transport.sentFrames
+        let hello = try XCTUnwrap(frames.first).encoded()
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(hello.utf8)) as? [String: Any])
+        let caps = try XCTUnwrap(object["caps"] as? [String: Any])
+        XCTAssertNil(caps["take_store"])
+        await transport.enqueue(
+            .control(
+                .ready(
+                    resumeToken: "r1", busOwner: .transcription, resumed: false, sessionId: nil, silenceAllowed: false))
+        )
+        await waitUntil { await transport.sentFrames.count >= 2 }
+        await stopAfterTakeDone(session, transport: transport, takeId: "take-1")
+        _ = await startTask.value
+    }
+
     /// A batch take says so on `hello`, and its stop waits for the seal to be stored
     /// (`take_state` past `open`), never for a `take_done` that may be minutes away.
     func testABatchTakeAnnouncesItselfAndItsStopWaitsForTheStoredSeal() async {

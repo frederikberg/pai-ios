@@ -221,6 +221,7 @@ public final class VoiceUplinkSession {
     /// every reconnect within the take addresses the same server-side take
     /// (`docs/VOICE_PROTOCOL.md` "Addressing a take").
     private var currentTakeId: String?
+    private var takeIsStored = false
     private var recordingStart: Date?
     private var mutedMs = 0
     private var lastMuteToggle: Date?
@@ -260,9 +261,12 @@ public final class VoiceUplinkSession {
     // MARK: - Start
 
     /// `draftKey` names the draft a dictation is typed into; `standalone` is a recording with no
-    /// draft. A take carries exactly one of the two.
+    /// draft. A take carries exactly one of the two. `storesTake` is whether the server holds the
+    /// take (`caps.take_store`); a person whose takes it never stores (a guest) passes `false`
+    /// and gets the plain dictation semantics, healed through plain re-transcription.
     public func start(
-        draftKey: String?, takeId: String? = nil, sttMode: VoiceSttMode = .live, standalone: Bool = false
+        draftKey: String?, takeId: String? = nil, sttMode: VoiceSttMode = .live, standalone: Bool = false,
+        storesTake: Bool = true
     ) async {
         guard state == .idle else { return }
         lastStartFailure = nil
@@ -279,6 +283,7 @@ public final class VoiceUplinkSession {
         currentDraftKey = draftKey
         isStandalone = standalone
         currentTakeId = takeId
+        takeIsStored = storesTake && takeId != nil
         self.sttMode = sttMode
         recordingStart = dependencies.now()
         reconnectAttempt = 0
@@ -323,7 +328,7 @@ public final class VoiceUplinkSession {
                     transport: VoiceSocketProtocol.transportName,
                     caps: VoiceSocketCapabilities(
                         audioDownlink: true, silenceGate: gate?.settings.enabled == true,
-                        takeStore: currentTakeId != nil),
+                        takeStore: takeIsStored),
                     auth: token,
                     resumeToken: resumeToken,
                     draftKey: isStandalone ? nil : currentDraftKey,

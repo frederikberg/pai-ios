@@ -511,9 +511,11 @@ final class AppEnvironment {
         // A send names the newest message its session's view held, so replies it had not seen
         // are pointed out to the session.
         outbox.seenMessageIdAtSend = { [weak transcript] sessionId in transcript?.maxMessageId(for: sessionId) }
+        let me = MeStore(api: client)
         let voice = VoiceRecorderController(
             apiClient: client, requestFactory: factory, authToken: { [tokens] in tokens.read() },
-            settingsStore: settingsStore, drafts: draftStore, toasts: toasts)
+            settingsStore: settingsStore, drafts: draftStore, toasts: toasts,
+            storesTakes: { [weak me] in me?.capabilities.storesTakes ?? true })
         let computerCall = ComputerCallController(
             requestFactory: factory, authToken: { [tokens] in tokens.read() }, settingsStore: settingsStore,
             voice: voice, drafts: draftStore, toasts: toasts)
@@ -535,7 +537,6 @@ final class AppEnvironment {
         }
 
         let notesBrowse = NotesBrowseStore(api: client, storage: defaults)
-        let me = MeStore(api: client)
         let secretGrants = SecretGrantRunStore { sessionId, passphrase, ttlSeconds, scope in
             try await client.grantSecretAccess(
                 sessionId: sessionId, passphrase: passphrase, ttlSeconds: ttlSeconds, scope: scope)
