@@ -115,6 +115,24 @@ struct TodoPageScreen: View {
     /// app back from the background) as well as after a change, so it is never left stale.
     private var loadKey: String { "\(resolved?.key ?? "")#\(store.readTick)#\(fronts)" }
 
+    private var searchButton: some View {
+        Button {
+            environment.router.push(.todosSearch)
+        } label: {
+            Image(systemName: "magnifyingglass")
+        }
+        .accessibilityLabel("Search")
+    }
+
+    private var browseButton: some View {
+        Button {
+            environment.router.push(.todosBrowse)
+        } label: {
+            Image(systemName: "sidebar.left")
+        }
+        .accessibilityLabel("Views and lists")
+    }
+
     var body: some View {
         TodoDeskPanel(
             todos: store, mode: $deskMode, listTitle: title, listCount: count, rowModel: rowModel,
@@ -139,24 +157,10 @@ struct TodoPageScreen: View {
         // is scrolled away or folded under the desk.
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    environment.router.push(.todosSearch)
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-                .accessibilityLabel("Search")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    environment.router.push(.todosBrowse)
-                } label: {
-                    Image(systemName: "sidebar.left")
-                }
-                .accessibilityLabel("Views and lists")
-            }
-        }
+        .appHeader(after: {
+            searchButton
+            browseButton
+        })
         .sheet(isPresented: $switching) {
             TodoSwitcherSheet(onPick: go, initialQuery: switchQuery ?? fixtureSwitch ?? "")
         }

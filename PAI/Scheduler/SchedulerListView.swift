@@ -19,6 +19,18 @@ struct SchedulerListView: View {
 
     private var offersReminders: Bool { environment.connection?.me.capabilities.canOpenReminders == true }
 
+    /// Plus makes a task, so it is on the Tasks section only.
+    @ViewBuilder private var newTaskButton: some View {
+        if section == .tasks {
+            Button {
+                environment.router.push(.schedulerTask(id: nil))
+            } label: {
+                Image(systemName: "plus")
+            }
+            .accessibilityIdentifier("new-scheduled-task")
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if offersReminders {
@@ -47,18 +59,7 @@ struct SchedulerListView: View {
         }
         .navigationTitle("Scheduler")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if section == .tasks {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        environment.router.push(.schedulerTask(id: nil))
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityIdentifier("new-scheduled-task")
-                }
-            }
-        }
+        .appHeader(before: { newTaskButton })
         .task {
             guard store == nil, let client = environment.connection?.apiClient else { return }
             #if DEBUG

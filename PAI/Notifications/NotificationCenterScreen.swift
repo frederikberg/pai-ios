@@ -30,6 +30,7 @@ struct NotificationCenterScreen: View {
             .accessibilityIdentifier("notification-center")
             .fixtureFact("notificationKinds", store.rows.map(\.kind.rawValue).joined(separator: ","))
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { AppsButton() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { await markShownRead() }
