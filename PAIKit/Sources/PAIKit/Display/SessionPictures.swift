@@ -8,19 +8,31 @@ public enum PictureStepDirection: Sendable {
     case next
 }
 
+/// One picture where the transcript draws it: a path in one message. A path shown by several
+/// messages is several pictures, so a step always lands beside the picture it left.
+public struct SessionPicture: Equatable, Sendable {
+    public let messageID: Int
+    public let path: String
+
+    public init(messageID: Int, path: String) {
+        self.messageID = messageID
+        self.path = path
+    }
+}
+
 /// The pictures of a session's loaded messages, in the order a reader meets them, for stepping
 /// from one to the next in the full-screen viewer.
 public enum SessionPictures {
 
-    /// The image paths the messages show: files a user attached and images a reply's `pai-file:`
-    /// lines name, in transcript order, each path once (its first appearance). Only what is in
+    /// Every picture the messages draw: files a user attached and images a reply's `pai-file:`
+    /// lines name, in transcript order, once per message that shows them. Only what is in
     /// `messages` counts, so a picture in older history that was never loaded is not reachable.
-    public static func paths(in messages: [Message]) -> [String] {
-        var seen = Set<String>()
-        var result: [String] = []
+    public static func pictures(in messages: [Message]) -> [SessionPicture] {
+        var result: [SessionPicture] = []
         for message in messages {
+            var seen = Set<String>()
             for path in imagePaths(of: message) where seen.insert(path).inserted {
-                result.append(path)
+                result.append(SessionPicture(messageID: message.id, path: path))
             }
         }
         return result
@@ -43,14 +55,14 @@ public enum SessionPictures {
         "\(sessionID)\n\(path)\n\(version.map(String.init) ?? "")"
     }
 
-    /// The paths a step from `path` can land on, nearest first: everything older for
-    /// ``PictureStepDirection/previous``, everything newer for ``PictureStepDirection/next``. Empty
-    /// when `path` is not in `paths`. A caller whose nearest picture fails to load tries the next.
-    public static func neighbours(of path: String, in paths: [String], direction: PictureStepDirection) -> [String] {
-        guard let index = paths.firstIndex(of: path) else { return [] }
+    /// The indices a step from the picture at `index` can land on among `count` pictures, nearest
+    /// first: everything older for ``PictureStepDirection/previous``, everything newer for
+    /// ``PictureStepDirection/next``. A caller whose nearest picture fails to load tries the next.
+    public static func neighbours(of index: Int, count: Int, direction: PictureStepDirection) -> [Int] {
+        guard index >= 0, index < count else { return [] }
         switch direction {
-        case .previous: return Array(paths[..<index].reversed())
-        case .next: return Array(paths[(index + 1)...])
+        case .previous: return Array((0..<index).reversed())
+        case .next: return Array((index + 1)..<count)
         }
     }
 

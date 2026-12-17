@@ -162,6 +162,8 @@ struct TranscriptRowContent: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Tells a picture in this row which message draws it, so the viewer steps from there.
+        .environment(\.transcriptMessageID, message.id)
     }
 
     /// Groups this card's own hits by which block they fall in — the shape every rendering

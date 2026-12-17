@@ -23,37 +23,40 @@ final class SessionPicturesTests: XCTestCase {
             message(3, type: .user, content: attached("e.jpg")),
         ]
         XCTAssertEqual(
-            SessionPictures.paths(in: messages),
+            SessionPictures.pictures(in: messages).map(\.path),
             [
                 ".claude/attachments/u1/a.png", ".claude/attachments/u1/b.heic", "/tmp/c.png",
                 ".claude/attachments/u1/e.jpg",
             ])
     }
 
-    func testAPathShownTwiceIsListedOnceAtItsFirstPlace() {
+    func testAPathShownByTwoMessagesIsAPictureInEach() {
         let messages = [
-            message(1, type: .assistant, content: "pai-file: /tmp/x.png\npai-file: /tmp/y.png"),
+            message(1, type: .assistant, content: "pai-file: /tmp/x.png\npai-file: /tmp/y.png\npai-file: /tmp/x.png"),
             message(2, type: .assistant, content: "pai-file: /tmp/x.png"),
         ]
-        XCTAssertEqual(SessionPictures.paths(in: messages), ["/tmp/x.png", "/tmp/y.png"])
+        XCTAssertEqual(
+            SessionPictures.pictures(in: messages),
+            [
+                SessionPicture(messageID: 1, path: "/tmp/x.png"), SessionPicture(messageID: 1, path: "/tmp/y.png"),
+                SessionPicture(messageID: 2, path: "/tmp/x.png"),
+            ])
     }
 
     func testAMarkerInsideACodeFenceIsNotAPicture() {
         let text = "```\npai-file: /tmp/shown-as-code.png\n```"
-        XCTAssertEqual(SessionPictures.paths(in: [message(1, type: .assistant, content: text)]), [])
+        XCTAssertEqual(SessionPictures.pictures(in: [message(1, type: .assistant, content: text)]), [])
     }
 
     func testNeighboursRunNearestFirstAwayFromThePicture() {
-        let all = ["a", "b", "c", "d"]
-        XCTAssertEqual(SessionPictures.neighbours(of: "c", in: all, direction: .previous), ["b", "a"])
-        XCTAssertEqual(SessionPictures.neighbours(of: "b", in: all, direction: .next), ["c", "d"])
+        XCTAssertEqual(SessionPictures.neighbours(of: 2, count: 4, direction: .previous), [1, 0])
+        XCTAssertEqual(SessionPictures.neighbours(of: 1, count: 4, direction: .next), [2, 3])
     }
 
-    func testNeighboursAtTheEndsAndForAnUnknownPathAreEmpty() {
-        let all = ["a", "b"]
-        XCTAssertEqual(SessionPictures.neighbours(of: "a", in: all, direction: .previous), [])
-        XCTAssertEqual(SessionPictures.neighbours(of: "b", in: all, direction: .next), [])
-        XCTAssertEqual(SessionPictures.neighbours(of: "zzz", in: all, direction: .next), [])
+    func testNeighboursAtTheEndsAndOutsideTheListAreEmpty() {
+        XCTAssertEqual(SessionPictures.neighbours(of: 0, count: 2, direction: .previous), [])
+        XCTAssertEqual(SessionPictures.neighbours(of: 1, count: 2, direction: .next), [])
+        XCTAssertEqual(SessionPictures.neighbours(of: -1, count: 2, direction: .next), [])
     }
 
     func testAPathSentAgainIsVersionedByItsLatestMessage() {

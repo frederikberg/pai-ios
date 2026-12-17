@@ -68,7 +68,7 @@ struct FilePreviewViewer: View {
                     guard allowsSwipeDismiss else { return }
                     let width = value.translation.width
                     let height = value.translation.height
-                    if shown.step != nil && abs(width) > abs(height) {
+                    if shown.stepping != nil && abs(width) > abs(height) {
                         if abs(width) > 80 { stepPicture(width > 0 ? .previous : .next) }
                     } else if height > 80 {
                         dismiss()
@@ -80,7 +80,7 @@ struct FilePreviewViewer: View {
     /// Swiping right shows the previous (older) picture, as in Photos. One step at a time: a swipe
     /// while the neighbour is still loading is ignored.
     private func stepPicture(_ direction: PictureStepDirection) {
-        guard let step = shown.step, !isStepping else { return }
+        guard let step = shown.stepping?.step, !isStepping else { return }
         isStepping = true
         Task {
             defer { isStepping = false }
@@ -144,21 +144,34 @@ struct FilePreviewViewer: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// "3 of 12" for a picture that steps, beside its name.
+    private var positionText: String? {
+        guard let position = shown.stepping?.position else { return nil }
+        return "\(position.index + 1) of \(position.count)"
+    }
+
     private var header: some View {
         HStack(spacing: 12) {
-            Text(shown.filename)
-                .font(PaiTypography.captionEmphasized.font)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                // A plain icon or title straight over the content is illegible against a light or
-                // busy region of it — the same class of "foreground content with nothing behind it
-                // to guarantee contrast" as the sign-in card's own bug, just with the roles of
-                // foreground and background swapped. A material scrim guarantees legibility
-                // regardless of what is under it, the way Photos' own toolbar does, without
-                // needing a fixed opaque colour that would look wrong in light mode.
-                .background(.thinMaterial, in: Capsule())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(shown.filename)
+                    .font(PaiTypography.captionEmphasized.font)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let positionText {
+                    Text(positionText)
+                        .font(PaiTypography.caption.font)
+                        .opacity(0.7)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            // A plain icon or title straight over the content is illegible against a light or
+            // busy region of it — the same class of "foreground content with nothing behind it
+            // to guarantee contrast" as the sign-in card's own bug, just with the roles of
+            // foreground and background swapped. A material scrim guarantees legibility
+            // regardless of what is under it, the way Photos' own toolbar does, without
+            // needing a fixed opaque colour that would look wrong in light mode.
+            .background(.thinMaterial, in: Capsule())
             Spacer(minLength: 0)
             HStack(spacing: 16) {
                 if shown.data != nil {
@@ -240,17 +253,29 @@ struct FilePreviewTarget: Identifiable {
     /// tap on the chip never saves anything.
     let load: (@MainActor () async -> Fetch)?
 
-    /// Produces the picture next to this one, or `nil` when there is none to show. Set only by the
-    /// transcript's pictures; every other caller leaves it `nil` and gets a viewer that does not step.
+    /// Produces the picture next to this one, or `nil` when there is none to show.
     typealias Step = @MainActor (PictureStepDirection) async -> FilePreviewTarget?
-    let step: Step?
+
+    /// Where a picture stands among the ones a step walks, `index` from 0.
+    struct Position {
+        let index: Int
+        let count: Int
+    }
+
+    /// Set only by the transcript's pictures (``PictureStepper``); every other caller leaves it
+    /// `nil` and gets a viewer that does not step.
+    struct Stepping {
+        let position: Position
+        let step: Step
+    }
+    let stepping: Stepping?
 
     /// - Parameter kind: the file's kind when the filename does not say (a canteen PDF whose mail
     ///   name has no extension); defaults to what the filename's extension says.
-    init(data: Data, filename: String, kind: AttachmentPreviewKind? = nil, step: Step? = nil) {
+    init(data: Data, filename: String, kind: AttachmentPreviewKind? = nil, stepping: Stepping? = nil) {
         self.data = data
         self.filename = filename
-        self.step = step
+        self.stepping = stepping
         load = nil
         switch kind ?? AttachmentPreviewKind(path: filename) {
         case .image:
@@ -269,7 +294,7 @@ extension FilePreviewTarget {
         data = nil
         self.filename = filename
         self.load = load
-        step = nil
+        stepping = nil
         content = .unavailable
     }
 }

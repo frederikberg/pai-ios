@@ -33,6 +33,7 @@ struct SessionAttachmentChipView: View {
     }
 
     @Environment(TranscriptStore.self) private var transcript
+    @Environment(\.transcriptMessageID) private var messageID
     @State private var state: LoadState = .idle
     @State private var errorDetail: String?
     @State private var previewTarget: FilePreviewTarget?
@@ -157,8 +158,8 @@ struct SessionAttachmentChipView: View {
     private func present(_ data: Data) {
         previewTarget = FilePreviewTarget(
             data: data, filename: filename,
-            step: PictureStepper.step(
-                from: path, sessionID: sessionID, messages: transcript.messages[sessionID] ?? [],
-                apiClient: apiClient))
+            stepping: PictureStepper.stepping(
+                from: path, messageID: messageID, sessionID: sessionID,
+                messages: transcript.messages[sessionID] ?? [], apiClient: apiClient))
     }
 }

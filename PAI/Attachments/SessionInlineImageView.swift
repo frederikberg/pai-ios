@@ -25,6 +25,7 @@ struct SessionInlineImageView: View {
     }
 
     @Environment(TranscriptStore.self) private var transcript
+    @Environment(\.transcriptMessageID) private var messageID
     @State private var state: LoadState = .loading
     @State private var previewTarget: FilePreviewTarget?
 
@@ -50,9 +51,9 @@ struct SessionInlineImageView: View {
             Button {
                 previewTarget = FilePreviewTarget(
                     data: entry.data, filename: filename,
-                    step: PictureStepper.step(
-                        from: path, sessionID: sessionID, messages: transcript.messages[sessionID] ?? [],
-                        apiClient: apiClient))
+                    stepping: PictureStepper.stepping(
+                        from: path, messageID: messageID, sessionID: sessionID,
+                        messages: transcript.messages[sessionID] ?? [], apiClient: apiClient))
             } label: {
                 Image(uiImage: entry.image)
                     .resizable()
