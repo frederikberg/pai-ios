@@ -906,6 +906,8 @@ public final class TodosStore {
             storage.saveRefused(refused)
         }
         serverErrors[head.changeId] = nil
+        // A refused tick's row is drawn as the todo is again, while the grace goes on.
+        ticked = ticked.filter { $0.value.changeId != head.changeId }
         remove(head)
         releaseBlobs(of: head)
         let told = isAwaited(head.changeId)
