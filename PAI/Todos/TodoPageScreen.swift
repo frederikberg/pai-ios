@@ -104,7 +104,8 @@ struct TodoPageScreen: View {
     private func rowModel(_ todo: Todo) -> TodoRowModel {
         let ownList = spansLists ? store.lists.first { $0.id == todo.listId } : nil
         return TodoRowModel.make(
-            todo, today: store.day, clock: store.personsClock, tagColor: tagColor, list: ownList)
+            todo, today: store.day, clock: store.personsClock, tagColor: tagColor, list: ownList,
+            ticked: store.ticked[todo.id])
     }
 
     private var place: TodoCreatePlace {
@@ -192,6 +193,8 @@ struct TodoPageScreen: View {
         .task(id: resolved?.key) { if let resolved { environment.todosPlace.shown(resolved) } }
         .onChange(of: deskMode) { _, mode in environment.todoDeskModes.set(mode, for: deskKind) }
         .task(id: loadKey) { await load() }
+        // Leaving the page ends the tick grace: its ticked rows go at once.
+        .onDisappear { store.endTickGrace() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { fronts += 1 } }
         .task { openFixtureState() }
         .task(id: rows.count) { tickForFixture() }
@@ -233,6 +236,8 @@ struct TodoPageScreen: View {
                 }
             }
             .listStyle(.plain)
+            // When the tick grace ends, the ticked rows leave and the rest move up together.
+            .animation(.easeOut(duration: 0.25), value: store.tickGraceEnds)
             .refreshable { await load() }
             // Upcoming opens on the first day ahead; today and the days behind are a scroll up.
             .task(id: upcomingStart) {
@@ -365,7 +370,7 @@ struct TodoPageScreen: View {
                 Button {
                     tick(id)
                 } label: {
-                    Label(todo.status == .open ? "Done" : "Reopen", systemImage: "checkmark")
+                    Label(rowModel(todo).done ? "Reopen" : "Done", systemImage: "checkmark")
                 }
                 .tint(PaiPalette.green500)
             }
@@ -594,7 +599,7 @@ struct TodoPageScreen: View {
             toasts.show(blocked, kind: .error)
             return
         }
-        TodoUndoToast.toggleDone(todo, store: store, toasts: toasts)
+        TodoUndoToast.press(todo, store: store, toasts: toasts)
         ticks += 1
     }
 

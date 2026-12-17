@@ -206,6 +206,10 @@ public final class TodosStore {
         cursor = 0
         cacheWrite?.cancel()
         cacheWrite = nil
+        tickGraceTask?.cancel()
+        tickGraceTask = nil
+        heldReads = [:]
+        ticked = [:]
         storage.saveCache(nil)
         recompute()
     }
@@ -476,6 +480,84 @@ public final class TodosStore {
     public func toggleDone(todoId: String) -> String? {
         guard let todo = todos[todoId] else { return nil }
         return submit([todo.status == .open ? .complete(todo: todoId) : .reopen(todo: todoId)])
+    }
+
+    /// What a press on a todo's circle does, wherever the circle is (a row, a desk card, the todo's
+    /// sheet, a subtask), the web's `pressTick`: an open todo is ticked and stays drawn done where it
+    /// is for the tick grace, a closed one is reopened. A second press during the grace takes the
+    /// tick back: a reopen, or for a repeating todo, which the tick moved to its next day, the
+    /// tick's undo, which the caller runs (`.undo`) so it can say how that went.
+    @discardableResult
+    public func pressTick(todoId: String) -> TodoTickPress? {
+        guard let todo = todos[todoId] else { return nil }
+        if let held = ticked[todoId] {
+            ticked[todoId] = nil
+            restartTickGrace()
+            if todo.repeat != nil && todo.status == .open { return .undo(changeId: held.changeId) }
+        }
+        guard todo.status == .open else {
+            return toggleDone(todoId: todoId).map { TodoTickPress.reopened(changeId: $0) }
+        }
+        guard let changeId = toggleDone(todoId: todoId) else { return nil }
+        ticked[todoId] = TodoTickedRow(changeId: changeId, day: todo.when?.date)
+        restartTickGrace()
+        return .done(changeId: changeId)
+    }
+
+    // MARK: - The tick grace
+
+    /// How long the rows on screen hold still after the last tick, the web's `TICK_GRACE_MS`: a
+    /// ticked todo stays where it was, drawn done, so the next tap lands on the row it was aimed
+    /// at. Every further press starts the wait again; when it ends, every ticked row leaves at once.
+    public static let tickGraceSeconds: TimeInterval = 3
+
+    /// The todos ticked during the running grace, drawn done in place until it ends.
+    public private(set) var ticked: [String: TodoTickedRow] = [:]
+    /// Counts the graces that ended: a page animates its rows into their new places on it.
+    public private(set) var tickGraceEnds = 0
+    /// Reads that arrived during the grace and would move rows on screen, by source, the newest
+    /// per source: shown when it ends. The todos they carry are merged at once, so a row's words
+    /// and dates are current while its place is not.
+    @ObservationIgnored private var heldReads: [String: () -> Void] = [:]
+    @ObservationIgnored private var tickGraceTask: Task<Void, Never>?
+    @ObservationIgnored private var tickGraceToken = UUID()
+
+    private func restartTickGrace() {
+        tickGraceTask?.cancel()
+        let token = UUID()
+        tickGraceToken = token
+        tickGraceTask = Task { [weak self, scheduler] in
+            do { try await scheduler.sleep(seconds: Self.tickGraceSeconds) } catch { return }
+            guard let self, self.tickGraceToken == token else { return }
+            self.endTickGrace()
+        }
+    }
+
+    /// Shows what the grace held back and lets the ticked rows go: when it runs out, and at once
+    /// when the page it was on is left.
+    public func endTickGrace() {
+        guard let task = tickGraceTask else { return }
+        task.cancel()
+        tickGraceTask = nil
+        tickGraceToken = UUID()
+        let reads = Array(heldReads.values)
+        heldReads = [:]
+        ticked = [:]
+        for show in reads { show() }
+        recompute()
+        tickGraceEnds += 1
+    }
+
+    /// Shows a source's answer now, or when the grace ends if it would change rows already on
+    /// screen (`shown`).
+    private func showAfterGrace(_ source: String, shown: Bool, _ show: @escaping () -> Void) {
+        if shown, tickGraceTask != nil {
+            heldReads[source] = show
+            return
+        }
+        // A read shown now is newer than any the grace holds for the same source.
+        heldReads[source] = nil
+        show()
     }
 
     /// Put a todo on the desk, or take it off.
@@ -1092,13 +1174,16 @@ public final class TodosStore {
     @ObservationIgnored private var lastToday: TodosTodayAnswer?
 
     private func applyToday(_ answer: TodosTodayAnswer) {
-        lastToday = answer
         merge(Array(answer.todos.values) + answer.due)
-        serverDesk = answer.desk
-        dueIds = answer.due.map(\.id)
-        day = answer.day
         cursor = max(cursor, answer.seq)
-        settling.removeAll { $0.seq <= answer.seq }
+        showAfterGrace("today", shown: lastToday != nil) { [weak self] in
+            guard let self else { return }
+            self.lastToday = answer
+            self.serverDesk = answer.desk
+            self.dueIds = answer.due.map(\.id)
+            self.day = answer.day
+            self.settling.removeAll { $0.seq <= answer.seq }
+        }
     }
 
     /// Every open todo, page by page. Afterwards the cache holds these, the desk's and the due
@@ -1179,12 +1264,15 @@ public final class TodosStore {
             let answer = try await fetch(page, cursor: nil, backend: backend)
             merge(answer.todos)
             if let held = results[page.key], held.seq > answer.seq { return }
-            results[page.key] = TodoPageResult(
-                groups: TodoPageResult.groups(of: answer), total: answer.total, nextCursor: answer.nextCursor,
-                seq: answer.seq)
-            resultErrors[page.key] = nil
-            heldCreates.removeAll { $0.page == page.key && $0.seq <= answer.seq }
-            scheduleCacheWrite()
+            showAfterGrace("page:\(page.key)", shown: results[page.key] != nil) { [weak self] in
+                guard let self else { return }
+                self.results[page.key] = TodoPageResult(
+                    groups: TodoPageResult.groups(of: answer), total: answer.total, nextCursor: answer.nextCursor,
+                    seq: answer.seq)
+                self.resultErrors[page.key] = nil
+                self.heldCreates.removeAll { $0.page == page.key && $0.seq <= answer.seq }
+                self.scheduleCacheWrite()
+            }
         } catch {
             resultErrors[page.key] = Self.readFailure(error)
             note(error)
@@ -1226,9 +1314,12 @@ public final class TodosStore {
             let answer = try await backend.todosDetail(ref: todoId)
             let children = answer.children ?? []
             merge([answer.todo] + children)
-            childIds[todoId] = children.map(\.id)
-            heldChildren.removeAll { $0.parent == todoId && $0.applied < started }
-            scheduleCacheWrite()
+            showAfterGrace("children:\(todoId)", shown: childIds[todoId] != nil) { [weak self] in
+                guard let self else { return }
+                self.childIds[todoId] = children.map(\.id)
+                self.heldChildren.removeAll { $0.parent == todoId && $0.applied < started }
+                self.scheduleCacheWrite()
+            }
         } catch {
             note(error)
         }
@@ -1258,9 +1349,13 @@ public final class TodosStore {
             let answer = try await backend.todosSheet(ref: todoId)
             let children = answer.children ?? []
             merge([answer.todo] + children)
-            details[todoId] = answer
-            childIds[todoId] = children.filter { $0.status == .open }.map(\.id)
-            heldChildren.removeAll { $0.parent == todoId && $0.applied < started }
+            // The subtasks are a list too: one ticked in the sheet keeps its place during the grace.
+            showAfterGrace("sheet:\(todoId)", shown: details[todoId] != nil) { [weak self] in
+                guard let self else { return }
+                self.details[todoId] = answer
+                self.childIds[todoId] = children.filter { $0.status == .open }.map(\.id)
+                self.heldChildren.removeAll { $0.parent == todoId && $0.applied < started }
+            }
         } catch {
             note(error)
         }
@@ -1295,12 +1390,13 @@ public final class TodosStore {
     /// The days ahead (the server's ceiling is 92) and the days behind covered so far. Says
     /// whether the server answered.
     @discardableResult
-    public func loadUpcoming(days: Int = 30) async -> Bool {
+    /// `more`: a read that covers more days, which the tick grace never holds back.
+    public func loadUpcoming(days: Int = 30, more: Bool = false) async -> Bool {
         guard let backend else { return false }
         do {
             let answer = try await backend.todosUpcoming(days: days, before: upcomingBack)
             merge(Array(answer.todos.values))
-            upcoming = answer
+            showAfterGrace("upcoming", shown: upcoming != nil && !more) { [weak self] in self?.upcoming = answer }
             return true
         } catch {
             note(error)
@@ -1315,7 +1411,7 @@ public final class TodosStore {
         let target = min(Self.upcomingMaxBack, upcomingBack + Self.upcomingStepBack)
         let oldest = upcoming?.earlier.first?.date
         upcomingBack = target
-        let answered = await loadUpcoming()
+        let answered = await loadUpcoming(more: true)
         if target >= Self.upcomingMaxBack || (answered && upcoming?.earlier.first?.date == oldest) {
             upcomingBackDone = true
         }
@@ -1491,6 +1587,22 @@ public enum TodosUndoOutcome: Equatable, Sendable {
         case .failed: "Could not undo; try again."
         }
     }
+}
+
+/// What a press on a todo's circle did (`TodosStore.pressTick`).
+public enum TodoTickPress: Equatable, Sendable {
+    /// Ticked: the change, which a toast offers to undo.
+    case done(changeId: String)
+    case reopened(changeId: String)
+    /// A repeating todo's tick taken back during the grace: the caller undoes this change.
+    case undo(changeId: String)
+}
+
+/// A todo ticked during the tick grace: the change that ticked it, and the day it had then, so a
+/// repeating todo can say its new day is the next one.
+public struct TodoTickedRow: Equatable, Sendable {
+    public let changeId: String
+    public let day: String?
 }
 
 /// Why plain words did not become todos. Nothing was queued either way; the words stay with

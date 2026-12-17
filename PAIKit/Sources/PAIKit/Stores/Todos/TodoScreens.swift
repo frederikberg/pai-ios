@@ -129,25 +129,33 @@ public struct TodoRowModel: Equatable, Sendable {
     public let done: Bool
     public let onDesk: Bool
     public let horizon: TodoHorizonMark
+    /// Ticked by the person during the tick grace: the circle springs in once and a haptic says so.
+    public var justTicked = false
 
     /// How many tags a row names before it counts the rest.
     public static let visibleTags = 1
 
-    /// `clock` is the person's time of day, by which a time of today counts as passed.
+    /// `clock` is the person's time of day, by which a time of today counts as passed. `ticked`:
+    /// the todo was ticked during the tick grace, so it is drawn done, and a repeating one the tick
+    /// moved on says its day is the next one.
     public static func make(
-        _ todo: Todo, today: String?, clock: String? = nil, tagColor: (String) -> TodoColor, list: TodoList?
+        _ todo: Todo, today: String?, clock: String? = nil, tagColor: (String) -> TodoColor, list: TodoList?,
+        ticked: TodoTickedRow? = nil
     ) -> TodoRowModel {
         let tags = todo.tags.prefix(visibleTags).map { Tag(name: $0, color: tagColor($0)) }
+        let movedOn = ticked != nil && todo.repeat != nil && todo.status == .open && todo.when?.date != ticked?.day
+        var day = today.flatMap { TodoDates.dayMark(todo.when, today: $0, clock: clock) }
+        if movedOn, let mark = day { day = TodoDates.Mark(label: "next: \(mark.label)", light: mark.light) }
         return TodoRowModel(
             title: todo.title, preview: todo.bodyPreview.isEmpty ? nil : todo.bodyPreview,
             subtasks: todo.childrenTotal > 0 ? "\(todo.childrenTotal - todo.childrenOpen)/\(todo.childrenTotal)" : nil,
             checklist: todo.checklist.map { "\($0.done)/\($0.total)" },
             tags: Array(tags), moreTags: max(0, todo.tags.count - visibleTags), listName: list?.name,
             listColor: list.map { TodoIdentity.of(list: $0).color },
-            day: today.flatMap { TodoDates.dayMark(todo.when, today: $0, clock: clock) },
+            day: day,
             deadline: today.flatMap { TodoDates.deadlineMark(todo.deadline, today: $0) },
-            repeats: todo.repeat != nil, hasNudge: todo.hasNudge, done: todo.status != .open, onDesk: todo.onDesk,
-            horizon: TodoHorizonMark.of(todo.horizon))
+            repeats: todo.repeat != nil, hasNudge: todo.hasNudge, done: todo.status != .open || ticked != nil,
+            onDesk: todo.onDesk, horizon: TodoHorizonMark.of(todo.horizon), justTicked: ticked != nil)
     }
 }
 

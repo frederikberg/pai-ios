@@ -75,6 +75,8 @@ struct TodoScreen: View {
     @State private var showsAllChanges = false
     /// The toast of the last change made here, which the next change's toast replaces.
     @State private var undoToast: UUID?
+    /// Counts ticks made here, for the haptic that confirms each.
+    @State private var ticks = 0
 
     private var store: TodosStore { environment.todos }
 
@@ -87,6 +89,9 @@ struct TodoScreen: View {
 
     private var today: String { store.personsToday }
 
+    /// Done, or ticked during the tick grace.
+    private func drawnDone(_ todo: Todo) -> Bool { todo.status != .open || store.ticked[todo.id] != nil }
+
     var body: some View {
         Group {
             if let todo {
@@ -96,6 +101,7 @@ struct TodoScreen: View {
             }
         }
         .background(PaiPalette.Semantic.screenBackground)
+        .sensoryFeedback(.success, trigger: ticks)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let close {
@@ -361,16 +367,21 @@ struct TodoScreen: View {
                         toasts.show(blocked, kind: .error)
                         return
                     }
-                    TodoUndoToast.toggleDone(todo, store: store, toasts: toasts)
+                    // A tick closes the todo's screen, back to the list, where its row stays
+                    // drawn done for the tick grace.
+                    if case .done = TodoUndoToast.press(todo, store: store, toasts: toasts) {
+                        ticks += 1
+                        if let close { close() } else { dismiss() }
+                    }
                 } label: {
                     TodoTickCircle(
-                        mark: TodoHorizonMark.of(todo.horizon), done: todo.status != .open, onDesk: todo.onDesk,
+                        mark: TodoHorizonMark.of(todo.horizon), done: drawnDone(todo), onDesk: todo.onDesk,
                         size: 26
                     )
                     .padding(.top, 5)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(todo.status == .open ? "Complete" : "Reopen")
+                .accessibilityLabel(drawnDone(todo) ? "Reopen" : "Complete")
                 TodoTitleField(
                     text: $title, placeholder: "Title", dimmed: TodoTitles.overflow(of: title),
                     isFocused: titleFocused, isEditable: fields.canEdit, maxLines: 8, returnKey: .done,
@@ -553,22 +564,22 @@ struct TodoScreen: View {
                     toasts.show(blocked, kind: .error)
                     return
                 }
-                TodoUndoToast.toggleDone(child, store: store, toasts: toasts)
+                if case .done = TodoUndoToast.press(child, store: store, toasts: toasts) { ticks += 1 }
             } label: {
                 TodoTickCircle(
-                    mark: TodoHorizonMark.of(child.horizon), done: child.status != .open, onDesk: child.onDesk)
+                    mark: TodoHorizonMark.of(child.horizon), done: drawnDone(child), onDesk: child.onDesk)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(child.status == .open ? "Complete \(child.title)" : "Reopen \(child.title)")
+            .accessibilityLabel(drawnDone(child) ? "Reopen \(child.title)" : "Complete \(child.title)")
             Button {
                 open(child.id)
             } label: {
                 HStack(spacing: 8) {
                     Text(child.title)
                         .font(.body)
-                        .strikethrough(child.status != .open)
+                        .strikethrough(drawnDone(child))
                         .foregroundStyle(
-                            child.status == .open ? PaiPalette.Semantic.textStrong : PaiPalette.Semantic.textFaint
+                            drawnDone(child) ? PaiPalette.Semantic.textFaint : PaiPalette.Semantic.textStrong
                         )
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
