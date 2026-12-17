@@ -40,19 +40,26 @@ struct TodoTickCircle: View {
     var onDesk = false
     var size: CGFloat = 22
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         ZStack {
             if done {
-                Circle().fill(PaiPalette.surface400)
-                Image(systemName: "checkmark")
-                    .font(.system(size: size * 0.5, weight: .bold))
-                    .foregroundStyle(.white)
+                ZStack {
+                    Circle().fill(PaiPalette.surface400)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: size * 0.5, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .transition(.scale(scale: 0.6))
             } else {
                 Circle().strokeBorder(mark.color.swatch, lineWidth: 2)
                 if onDesk { Circle().fill(mark.color.swatch).frame(width: size * 0.38, height: size * 0.38) }
             }
         }
         .frame(width: size, height: size)
+        // A tick springs the check in once; nothing here repeats.
+        .animation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.45), value: done)
         .accessibilityHidden(true)
     }
 }
