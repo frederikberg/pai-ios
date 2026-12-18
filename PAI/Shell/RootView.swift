@@ -256,6 +256,8 @@ struct RootView: View {
                         onComposed: { composed in openComposedTodo(composed, toasts: connection.toasts) })
                 }
                 .sheet(item: $openedTodo) { target in TodoSheetView(todoId: target.id) }
+                .sheet(isPresented: guideBinding(connection)) { welcomeGuide(connection) }
+                .task(id: connection.me.me?.identity) { await offerWelcomeGuide(connection) }
                 .task { showFixtureArrival() }
                 .environment(environment)
                 .environment(connection.sessions)
@@ -588,6 +590,32 @@ struct RootView: View {
     private var appsListBinding: Binding<Bool> {
         Binding(
             get: { environment.appPlaces.isShowingApps }, set: { environment.appPlaces.isShowingApps = $0 })
+    }
+
+    private func guideBinding(_ connection: AppEnvironment.Connection) -> Binding<Bool> {
+        Binding(get: { connection.help.isGuideShowing }, set: { connection.help.isGuideShowing = $0 })
+    }
+
+    /// The welcome guide's steps for this person: an entry about an app they lack here is left out.
+    private func welcomeGuide(_ connection: AppEnvironment.Connection) -> some View {
+        let capabilities: Capabilities = connection.me.capabilities
+        let steps: [HelpGuideStep] = (connection.help.document?.guide ?? []).map { step in
+            HelpGuideStep(
+                id: step.id, title: step.title, text: step.text, symbol: step.symbol,
+                entries: HelpStore.entries(step.entries, for: capabilities))
+        }
+        let identity: String? = connection.me.me?.identity
+        return WelcomeGuideView(steps: steps) { connection.help.dismissGuide(identity: identity) }
+    }
+
+    /// Opens the welcome guide once for a person signing in on this phone. A fixture run shows it
+    /// only when asked to, or it would stand over every screenshot.
+    private func offerWelcomeGuide(_ connection: AppEnvironment.Connection) async {
+        guard let identity = connection.me.me?.identity else { return }
+        #if DEBUG
+            if PaiFixtureLaunch.isEnabled(), !PaiFixtureLaunch.showsWelcomeGuide() { return }
+        #endif
+        await connection.help.offerGuide(to: identity)
     }
 
     /// A start of the app that nothing else steers stays on the start screen, the apps as tiles

@@ -53,6 +53,7 @@ struct SettingsCategoryScreen: View {
             if let ownSignIns { DevicesSections(presenter: watchKeys, signIns: ownSignIns) } else { loading }
         case .history: HistorySections(settings: settings)
         case .thisPhone: ThisPhoneSections(settings: settings)
+        case .help: HelpSections()
         case .system: SystemSections(settings: settings)
         case .alerts: AlertsAndRoutingSections(settings: settings)
         case .mail: MailServerSections(settings: settings)

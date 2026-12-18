@@ -174,6 +174,12 @@
             arguments.contains("-PaiFixtureArrivalBanner")
         }
 
+        /// `-PaiFixtureWelcomeGuide`: the welcome guide opens on launch, as for a person signing in
+        /// here for the first time. Without it a fixture run never shows the guide.
+        public static func showsWelcomeGuide(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains("-PaiFixtureWelcomeGuide")
+        }
+
         public static func opensPdfAutomatically(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
             arguments.contains(openPdfFlag)
         }
