@@ -15,6 +15,7 @@ struct SecretField: View {
 
     @State private var pendingValue = ""
     @State private var isReplacing = false
+    @State private var confirmingClear = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -58,11 +59,16 @@ struct SecretField: View {
             }
             .accessibilityIdentifier("\(identifier)-replace")
 
-            Button("Clear", role: .destructive) {
-                Task { await field.clear() }
-            }
-            .disabled(field.isSaving)
-            .accessibilityIdentifier("\(identifier)-clear")
+            Button("Clear", role: .destructive) { confirmingClear = true }
+                .disabled(field.isSaving)
+                .accessibilityIdentifier("\(identifier)-clear")
+        }
+        // The value cannot be read back, so a cleared one has to be found and entered again.
+        .confirmationDialog("Clear \(title)?", isPresented: $confirmingClear, titleVisibility: .visible) {
+            Button("Clear", role: .destructive) { Task { await field.clear() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It is removed from the server and cannot be shown again; using it again means entering it again.")
         }
     }
 
