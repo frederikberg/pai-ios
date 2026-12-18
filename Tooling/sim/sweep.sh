@@ -978,13 +978,13 @@ settings_pages() {
 if want apps; then
   screenshot apps-start -PaiFixtureRoute apps
   fact_assert apps-start appsPinned "sessions,notes,todos,me"
-  fact_assert apps-start appsMore "quick-actions,arc,notifications,scheduler,alarm,weather,canteen,camera-import,usage,decisions,reports,browser,trainer"
+  fact_assert apps-start appsMore "quick-actions,arc,notifications,scheduler,alarm,weather,canteen,camera-import,usage,reports,browser,trainer"
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot apps-start-guest -PaiFixtureRoute apps -PaiFixtureRole guest
   fact_assert apps-start-guest appsPinned "sessions,todos"
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot app-order -PaiFixtureRoute settings -PaiFixtureSettingsCategory appearance -PaiFixtureAppOrder
-  fact_assert app-order appOrder "sessions,notes,todos,me,---,quick-actions,arc,notifications,scheduler,alarm,weather,canteen,camera-import,usage,decisions,reports,browser,trainer"
+  fact_assert app-order appOrder "sessions,notes,todos,me,---,quick-actions,arc,notifications,scheduler,alarm,weather,canteen,camera-import,usage,reports,browser,trainer"
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
