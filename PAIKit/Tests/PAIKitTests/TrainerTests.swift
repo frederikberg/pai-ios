@@ -100,6 +100,10 @@ final class TrainerReplyTests: XCTestCase {
         let reading = TrainerReply.read(rows, answering: 501)
         XCTAssertEqual(reading.text, "B, `nmap -sS`.\n\nA SYN scan never completes the handshake.")
         XCTAssertTrue(reading.isComplete)
+
+        // A turn that left no closing row ends where the next message landed.
+        let unclosed = rows.filter { $0.type != .system }
+        XCTAssertEqual(TrainerReply.read(unclosed, answering: 501), reading)
     }
 
     func testATurnStillRunningIsNotAnAnswerYet() {
