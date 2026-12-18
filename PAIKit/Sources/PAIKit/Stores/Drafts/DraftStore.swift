@@ -33,10 +33,10 @@ public final class DraftStore {
     public internal(set) var drafts: [String: DraftEntry] = [:] {
         didSet { localPersistence?.setValue(drafts, forKey: Keys.localDrafts) }
     }
-    /// One-shot signal: bumped whenever a New Session launch choice is made by tapping something
-    /// that would otherwise steal focus from the composer, so a view can reclaim it. Never reset
-    /// — a consumer reacts to the bump itself, not to a boolean.
-    public internal(set) var composerFocusNonce = 0
+    /// One-shot signal per draft key: bumped when something wrote into that key's draft for the
+    /// reader to go on typing there. Never reset — a composer reacts to the bump itself, and one
+    /// built later starts from the count it finds.
+    public internal(set) var composerFocusNonces: [String: Int] = [:]
 
     /// Forgets the drafts this device kept, for a run that must start from none (a screenshot
     /// run launches the app once per section against one installation).
@@ -139,8 +139,13 @@ public final class DraftStore {
         drafts[key] ?? .empty
     }
 
-    public func requestComposerFocus() {
-        composerFocusNonce += 1
+    public func composerFocusNonce(for key: String) -> Int {
+        composerFocusNonces[key, default: 0]
+    }
+
+    /// Puts the keyboard in the composer of `key`, caret at the end, if that composer is on screen.
+    public func requestComposerFocus(key: String) {
+        composerFocusNonces[key, default: 0] += 1
     }
 
     // MARK: - Editing
