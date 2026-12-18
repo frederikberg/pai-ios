@@ -339,7 +339,12 @@ final class AppEnvironment {
     /// unsigned simulator build could not write to the Keychain anyway.
     private static func makeEncryption() -> EncryptionStore {
         #if DEBUG
-            if PaiFixtureLaunch.isEnabled() { return EncryptionStore(vault: InMemoryE2EKeyVault()) }
+            if PaiFixtureLaunch.isEnabled() {
+                let seeded =
+                    PaiFixtureLaunch.requestedEncryption() == "key"
+                    ? EncryptionStore.vaultRecord(of: PaiFixtures.e2eKey, person: nil) : nil
+                return EncryptionStore(vault: InMemoryE2EKeyVault(seeded))
+            }
         #endif
         return EncryptionStore(vault: KeychainE2EKeyVault())
     }

@@ -139,7 +139,7 @@ extension PaiFixtures {
         return String(decoding: encoded, as: UTF8.self)
     }
 
-    private static func smallNote(id: String, name: String, summary: String?, tags: [String], body: String) -> String {
+    static func smallNote(id: String, name: String, summary: String?, tags: [String], body: String) -> String {
         let summaryJson = summary.map { "\"\($0)\"" } ?? "null"
         let tagsJson = tags.map { "\"\($0)\"" }.joined(separator: ",")
         return """
