@@ -6,7 +6,8 @@ extension PaiFixtures {
 
     /// The states a screenshot run can ask for with `-PaiFixtureMe`.
     /// `tasksDown` is the default with the Todos read failing, which the Today card says in its footer.
-    public static let meStates = ["default", "noGarmin", "empty", "tasksDown"]
+    /// `encrypted` is the default with its private entries encrypted (`PaiFixtures+E2E`).
+    public static let meStates = ["default", "noGarmin", "empty", "tasksDown", "encrypted"]
 
     /// The id every created entry answers under, whatever the client sent.
     public static let meCreatedEntryID = "7d1a0c22-4f6b-4a43-8a0e-5b9c1f2e3d40"
@@ -57,7 +58,9 @@ extension PaiFixtures {
             isPrivate: false, source: "ios", activity: nil, session: nil),
     ]
 
-    private static func meReport(_ spec: MeEntrySpec, presenter: MePresenter, now: Date) -> [String: Any] {
+    private static func meReport(
+        _ spec: MeEntrySpec, presenter: MePresenter, now: Date, encrypted: Bool = false
+    ) -> [String: Any] {
         let day = presenter.calendar.date(byAdding: .day, value: -spec.daysAgo, to: now) ?? now
         let moment =
             presenter.calendar.date(bySettingHour: spec.hour, minute: spec.minute, second: 0, of: day) ?? day
@@ -69,6 +72,11 @@ extension PaiFixtures {
             "session_id": spec.session == nil ? NSNull() : "305df4d3-1554-4fc3-be04-39a354a9e619",
             "session_title": spec.session ?? NSNull(),
         ]
+        if encrypted, spec.isPrivate {
+            row["text"] = NSNull()
+            row["encrypted"] = true
+            row["sealed"] = spec.source == "watch" ? e2eEntryOnArrival : e2eEntryEndToEnd
+        }
         if let activity = spec.activity {
             row["context"] = [
                 "activity": [
@@ -95,7 +103,7 @@ extension PaiFixtures {
     private static func meEntries(state: String?, now: Date) -> [[String: Any]] {
         guard state != "empty" else { return [] }
         let presenter = MePresenter()
-        return meEntrySpecs.map { meReport($0, presenter: presenter, now: now) }
+        return meEntrySpecs.map { meReport($0, presenter: presenter, now: now, encrypted: state == "encrypted") }
     }
 
     private static func meJSON(_ value: Any) -> Data {

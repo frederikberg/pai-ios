@@ -63,6 +63,7 @@
         static let todosSwitchFlag = "-PaiFixtureTodosSwitch"
         static let todosSettingsFlag = "-PaiFixtureTodosSettings"
         static let feedbackFlag = "-PaiFixtureFeedback"
+        static let encryptionFlag = "-PaiFixtureEncryption"
 
         /// What the debug bridge can change while the app runs: the offline switch, and whether
         /// the one-shot conflict has been served.
@@ -346,6 +347,12 @@
         /// already written as the draft.
         public static func requestedFeedback(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
             value(for: feedbackFlag, in: arguments)
+        }
+
+        /// `-PaiFixtureEncryption locked|key`: the person has an encryption key and the rich note is
+        /// encrypted; `key` also puts the key on this phone, `locked` leaves it off.
+        public static func requestedEncryption(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
+            value(for: encryptionFlag, in: arguments)
         }
 
         /// `-PaiFixtureMe <state>`: which of `PaiFixtures.meStates` the Me routes answer. Absent is the full one.

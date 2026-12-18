@@ -34,6 +34,8 @@ extension PaiFixtures {
         var desk = false
         var checklist: (Int, Int)?
         var nudge = false
+        /// An encrypted todo's title envelope; its `title` is then the placeholder.
+        var sealed: String?
 
         var id: String { String(format: "0190f000-0000-7000-8000-00000000c%03d", n) }
 
@@ -57,6 +59,7 @@ extension PaiFixtures {
                 ],
                 "updated_at": "2026-11-25T09:00:00.000001+00:00", "updated_seq": 100 + n, "version": 1, "asleep": false,
                 "in_band": when == todosDay, "on_desk": desk, "has_nudge": nudge, "context": null, "folded_ids": null,
+                "sealed_title": sealed ?? null,
             ]
         }
     }
@@ -95,6 +98,8 @@ extension PaiFixtures {
         FixtureTodo(n: 24, title: "Dish soap", list: todosGroceriesList),
         FixtureTodo(n: 30, title: "Buy a new shower curtain", list: todosFlatList, horizon: "week", tags: ["home"]),
         FixtureTodo(n: 31, title: "Take the bottles back", list: todosFlatList, horizon: "soon"),
+        // Last, so the corpus's indexes stay where screens find them.
+        FixtureTodo(n: 15, title: Todo.encryptedTitle, sealed: e2eTodoTitle),
     ]
 
     private static func todosJSON(_ value: Any) -> Data {

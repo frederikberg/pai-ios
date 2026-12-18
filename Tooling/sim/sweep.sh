@@ -22,7 +22,8 @@ new-session-landing notes-filtering notifications-filter scheduler-task-push set
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
 camera-import-result me-screens session-filters new-session-usage usage-guest feedback quick-actions apps settings-owner settings-guest sleep-mode
-reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions app-switch arrival-banner"
+reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions app-switch arrival-banner
+encryption"
 
 mkdir -p artifacts
 udid="${SIM_UDID:?SIM_UDID is required}"
@@ -651,6 +652,28 @@ if want reminders-scheduler; then
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
+# Encryption: Settings with a key on the server but not on this phone and with it here (the page
+# without any key is the settings sweep's), then the same encrypted corpus locked and opened: the
+# personal list's encrypted todo, the diary's private entries (one sealed on the phone, one by the
+# server as it arrived from the watch) and the rich note. Read the pictures for a lock in place of
+# words where the key is missing, and the words with a lock beside them where it is here.
+if want encryption; then
+  for state in locked key; do
+    screenshot "encryption-settings-$state" -PaiFixtureRoute settings -PaiFixtureSettingsCategory encryption \
+      -PaiFixtureEncryption "$state"
+    fact_assert "encryption-settings-$state" settingsCategory encryption
+    xcrun simctl terminate "$udid" "$bundle" || true
+    screenshot "encryption-todos-$state" -PaiFixtureRoute todosList -PaiFixtureEncryption "$state"
+    xcrun simctl terminate "$udid" "$bundle" || true
+    screenshot "encryption-diary-$state" -PaiFixtureRoute me -PaiFixtureMeTab diary -PaiFixtureMe encrypted \
+      -PaiFixtureEncryption "$state"
+    fact_assert "encryption-diary-$state" meTab diary
+    xcrun simctl terminate "$udid" "$bundle" || true
+    screenshot "encryption-note-$state" -PaiFixtureRoute note -PaiFixtureEncryption "$state"
+    xcrun simctl terminate "$udid" "$bundle" || true
+  done
+fi
+
 if want me-where; then
   # The day detail's Where line over invented places: four stays, no gaps.
   screenshot me-where -PaiFixtureRoute me -PaiFixtureMeTab days -PaiFixtureScrollTo meDayDetail
@@ -1039,11 +1062,11 @@ if want feedback; then
 fi
 
 if want settings-owner; then
-  settings_pages owner "microphone,notifications,voices,appearance,location,devices,history,thisPhone,system,alerts,mail,providers,models,integrations,voiceSound,agents,people,diagnostics"
+  settings_pages owner "microphone,notifications,voices,appearance,location,devices,history,thisPhone,system,alerts,mail,providers,models,integrations,voiceSound,agents,people,diagnostics,encryption"
 fi
 
 if want settings-guest; then
-  settings_pages guest "microphone,notifications,voices,appearance,location,devices,history,thisPhone"
+  settings_pages guest "microphone,notifications,voices,appearance,location,devices,history,thisPhone,encryption"
 fi
 
 # The arrival banner stands under the navigation bar, never on it: over the session list (large

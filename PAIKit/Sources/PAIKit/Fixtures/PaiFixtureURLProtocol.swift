@@ -168,6 +168,21 @@
             // The notes of the corpus answer under their own ids and nothing else does, so a screen
             // that asks for the wrong note gets that note's body (or a 404) rather than the one it
             // expected. `containers` and `config` are not note ids; the table below answers them.
+            // The person's encryption key, and the rich note encrypted, once the launch says there is
+            // one; without it no key exists and a new one is taken.
+            if path == "/api/e2e/key", method == "PUT" {
+                return Match(status: 201) { body ?? Data() }
+            }
+            if PaiFixtureLaunch.requestedEncryption(arguments: arguments) != nil {
+                if method == "GET", path == "/api/e2e/key" {
+                    return Match(status: 200) { PaiFixtures.data(PaiFixtures.e2eServerKey) }
+                }
+                if method == "GET", let note = noteRequest(path: path), note.id == PaiFixtures.noteID,
+                    note.suffix == nil
+                {
+                    return Match(status: 200) { PaiFixtures.data(PaiFixtures.noteDetailEncrypted) }
+                }
+            }
             if method == "GET", let note = noteRequest(path: path), let json = note.answer() {
                 return Match(status: 200) { PaiFixtures.data(json) }
             }
