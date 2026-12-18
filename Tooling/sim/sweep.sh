@@ -643,9 +643,9 @@ if want usage-guest; then
 fi
 
 if want reminders-feed; then
-  # The feed with its reminder row (name chip, "open reminder"),.
+  # The feed with its reminder row (name chip, "open reminder") and its todo and report rows.
   screenshot reminders-feed -PaiFixtureRoute notifications
-  fact_assert reminders-feed notificationKinds "agent,reminder,agent,alert,agent,agent,alert"
+  fact_assert reminders-feed notificationKinds "agent,reminder,todo,report,agent,alert,agent,agent,alert"
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
@@ -978,13 +978,13 @@ settings_pages() {
 if want apps; then
   screenshot apps-start -PaiFixtureRoute apps
   fact_assert apps-start appsPinned "sessions,notes,todos,me"
-  fact_assert apps-start appsMore "quick-actions,arc,scheduler,alarm,weather,canteen,camera-import,usage,decisions,reports,browser,trainer"
+  fact_assert apps-start appsMore "quick-actions,arc,notifications,scheduler,alarm,weather,canteen,camera-import,usage,decisions,reports,browser,trainer"
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot apps-start-guest -PaiFixtureRoute apps -PaiFixtureRole guest
   fact_assert apps-start-guest appsPinned "sessions,todos"
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot app-order -PaiFixtureRoute settings -PaiFixtureSettingsCategory appearance -PaiFixtureAppOrder
-  fact_assert app-order appOrder "sessions,notes,todos,me,---,quick-actions,arc,scheduler,alarm,weather,canteen,camera-import,usage,decisions,reports,browser,trainer"
+  fact_assert app-order appOrder "sessions,notes,todos,me,---,quick-actions,arc,notifications,scheduler,alarm,weather,canteen,camera-import,usage,decisions,reports,browser,trainer"
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
@@ -1001,7 +1001,7 @@ fi
 
 # Which app the Apps list marks after arriving from outside: Todos opened from the start screen,
 # the arrival banner tapped, a session opened from the notification centre, then the list, which
-# must mark the Sessions; then the double tap's second tap, back to Todos. Owner and guest. Then a
+# must mark the Notifications (a screen pushed inside an app stays that app's); then the double tap's second tap, back to Todos. Owner and guest. Then a
 # switch between the Sessions and Todos, timed through the Apps list's own call.
 app_switch_steps() {
   local who=$1; shift
@@ -1013,7 +1013,7 @@ app_switch_steps() {
   done
   sleep 2
   sim_screenshot "$udid" "artifacts/screen-app-switch-$who-marked.png" || true
-  fact_assert "app-switch-$who-marked" appsSheetHere sessions
+  fact_assert "app-switch-$who-marked" appsSheetHere notifications
   curl -sS --max-time 5 -X POST "http://127.0.0.1:8765/apps/step?do=before" \
     -o "artifacts/app-switch-$who-before.json" || true
   python3 - "artifacts/app-switch-$who-before.json" <<'PY' || { echo "::error::app-switch-$who: the second tap did not land in Todos, see app-switch-$who-before.json"; fail=1; }
