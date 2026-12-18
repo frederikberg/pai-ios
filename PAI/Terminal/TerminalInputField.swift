@@ -25,11 +25,11 @@ struct TerminalInputField: UIViewRepresentable {
     /// The soft keyboard's own Return — a line break in the pane's prompt, not a submit. Carries
     /// the field's whole draft, since nothing has reached the pane yet; needs the `literal` flag
     /// on the request, which `TerminalScreen` owns, so the field hands up the text rather than
-    /// the byte.
-    let onSendLineBreak: (String) -> Void
+    /// the byte. The second argument puts the draft back when the request fails.
+    let onSendLineBreak: (String, @escaping @MainActor () -> Void) -> Void
     /// A real, submitting Enter, sent when the bar's own Enter button is tapped. Also carries the
     /// draft — buffering means a submit with no text would just press Enter on an empty prompt.
-    let onSubmit: (String) -> Void
+    let onSubmit: (String, @escaping @MainActor () -> Void) -> Void
     let onFocus: () -> Void
 
     func makeUIView(context: Context) -> UITextField {
@@ -92,9 +92,20 @@ struct TerminalInputField: UIViewRepresentable {
         /// field asks this instead, so the soft keyboard's Return key is intercepted here rather
         /// than as a `"\n"` case below, which would simply never fire.
         func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-            parent.onSendLineBreak(textField.text ?? "")
-            textField.text = ""
+            send(through: parent.onSendLineBreak)
             return false
+        }
+
+        /// Empties the field as the draft leaves; a draft the pane never got comes back, unless
+        /// something new was typed meanwhile.
+        private func send(through send: (String, @escaping @MainActor () -> Void) -> Void) {
+            guard let field = textField else { return }
+            let draft = field.text ?? ""
+            field.text = ""
+            send(draft) { [weak field] in
+                guard let field, (field.text ?? "").isEmpty else { return }
+                field.text = draft
+            }
         }
 
         /// Intercepts only the letter that would complete an armed Control chord — every other
@@ -124,9 +135,7 @@ struct TerminalInputField: UIViewRepresentable {
             case .controlToggle:
                 controlArmed.toggle()
             case .enter:
-                let draft = textField?.text ?? ""
-                textField?.text = ""
-                parent.onSubmit(draft)
+                send(through: parent.onSubmit)
             }
         }
     }

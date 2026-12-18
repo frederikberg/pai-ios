@@ -212,18 +212,27 @@ struct TerminalScreen: View {
         TerminalInputField(
             isFocused: isInputFocused,
             onSendImmediate: { sendRawInput($0) },
-            onSendLineBreak: { draft in sendRawInput(draft + TerminalKeyBytes.submit, literal: true) },
-            onSubmit: { draft in sendRawInput(draft + TerminalKeyBytes.submit) },
+            onSendLineBreak: { draft, putBack in
+                sendRawInput(draft + TerminalKeyBytes.submit, literal: true, onFailure: putBack)
+            },
+            onSubmit: { draft, putBack in sendRawInput(draft + TerminalKeyBytes.submit, onFailure: putBack) },
             onFocus: { isInputFocused = true }
         )
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
     }
 
-    private func sendRawInput(_ data: String, literal: Bool = false) {
-        guard let apiClient = environment.connection?.apiClient else { return }
+    private func sendRawInput(_ data: String, literal: Bool = false, onFailure: (@MainActor () -> Void)? = nil) {
+        guard let apiClient = environment.connection?.apiClient else {
+            onFailure?()
+            return
+        }
         Task {
-            try? await apiClient.sendTerminalInput(sessionId: sessionID, data: data, literal: literal)
+            do {
+                try await apiClient.sendTerminalInput(sessionId: sessionID, data: data, literal: literal)
+            } catch {
+                onFailure?()
+            }
         }
     }
 
