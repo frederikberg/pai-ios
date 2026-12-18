@@ -128,7 +128,7 @@ struct TodoSearchScreen: View {
     /// The view the search was saved as, one tap away.
     private func viewSaved(id: String, name: String) {
         let open = ToastMessage.Action(label: "Open") { [environment = self.environment] in
-            environment.router.push(.todosPage(.view(id)))
+            environment.router.showTodosPage(.view(id))
         }
         toasts.show(
             "Saved the view \u{201C}\(name)\u{201D}", kind: .info, action: open,
@@ -161,20 +161,20 @@ struct TodoSearchScreen: View {
                 guard let view = store.me?.views.first(where: { $0.id == target }) else { continue }
                 rows.append(
                     RecentRow(id: id, title: view.name, identity: TodoIdentity.of(view: view, tagColor: tagColor)) {
-                        environment.router.push(.todosPage(.view(target)))
+                        environment.router.showTodosPage(.view(target))
                     })
             case .list:
                 guard let list = store.lists.first(where: { $0.id == target }) else { continue }
                 rows.append(
                     RecentRow(id: id, title: list.name, identity: TodoIdentity.of(list: list)) {
-                        environment.router.push(.todosPage(.list(target)))
+                        environment.router.showTodosPage(.list(target))
                     })
             case .tag:
                 let name = recent.tagName
                 guard !name.isEmpty else { continue }
                 rows.append(
                     RecentRow(id: id, title: "#\(name)", identity: TodoIdentity(icon: .hash, color: tagColor(name))) {
-                        environment.router.push(.todosPage(.tag(name)))
+                        environment.router.showTodosPage(.tag(name))
                     })
             case .query:
                 rows.append(RecentRow(id: id, title: target, identity: nil) { text = target })
@@ -279,7 +279,7 @@ struct TodoSearchScreen: View {
     private func jumpRow(_ title: String, _ identity: TodoIdentity, _ page: TodoPage) -> some View {
         Button {
             remember(page)
-            environment.router.push(.todosPage(page))
+            environment.router.showTodosPage(page)
         } label: {
             HStack(spacing: 10) {
                 TodoIdentityIcon(identity: identity)

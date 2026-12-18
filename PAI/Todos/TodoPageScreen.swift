@@ -552,7 +552,7 @@ struct TodoPageScreen: View {
 
     /// A pick in the switcher: its page, or Todos' settings.
     private func go(_ page: TodoPage?) {
-        if let page { environment.router.push(.todosPage(page)) } else { showsSettings = true }
+        if let page { environment.router.showTodosPage(page) } else { showsSettings = true }
     }
 
     /// The switcher's query a fixture launch asks for, read from the launch arguments each time,
@@ -743,7 +743,7 @@ struct TodoBrowseScreen: View {
 
     /// A pick in the switcher: its page, or Todos' settings.
     private func go(_ page: TodoPage?) {
-        if let page { environment.router.push(.todosPage(page)) } else { showsSettings = true }
+        if let page { environment.router.showTodosPage(page) } else { showsSettings = true }
     }
 
     /// The name, and under it why a saved view no longer reads.
@@ -763,7 +763,7 @@ struct TodoBrowseScreen: View {
         Section(title) {
             ForEach(entries) { entry in
                 Button {
-                    if let page = entry.page { environment.router.push(.todosPage(page)) }
+                    if let page = entry.page { environment.router.showTodosPage(page) }
                 } label: {
                     HStack(spacing: 10) {
                         TodoIdentityIcon(identity: entry.identity)

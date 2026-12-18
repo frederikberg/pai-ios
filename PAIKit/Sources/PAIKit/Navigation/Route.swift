@@ -633,6 +633,20 @@ public final class Router {
         replace(with: places.path(switchingTo: entry, start: start, from: path, asleep: isAsleep))
     }
 
+    /// Show one Todos page from the flyout, the switcher or the search: it takes the place of the
+    /// page those were opened from, so Back goes to what was before Todos and never through the
+    /// flyout to a page that was only where Todos started.
+    public func showTodosPage(_ page: TodoPage) {
+        var next = path
+        while let last = next.last, last == .todosBrowse || last == .todosSearch { next.removeLast() }
+        switch next.last {
+        case .todos?, .todosPage?: next.removeLast()
+        default: break
+        }
+        next.append(.todosPage(page))
+        replace(with: next)
+    }
+
     /// The start screen, the app left keeping its screens.
     public func openStart() {
         replace(with: [.apps])

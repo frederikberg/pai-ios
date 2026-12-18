@@ -342,4 +342,31 @@ extension RouterTests {
 
         XCTAssertEqual(router.path, [.settings, .apps])
     }
+
+    /// A pick in the flyout, the switcher or the search takes the place of the page Todos was on,
+    /// so Back leaves Todos instead of walking through the flyout to a page that only started it.
+    @MainActor
+    func testAPickFromTheFlyoutReplacesThePageItWasOpenedFrom() async {
+        let router = Router(gate: .ready)
+        router.enter([.apps, .todos, .todosBrowse])
+
+        router.showTodosPage(.list("L1"))
+        XCTAssertEqual(router.path, [.apps, .todosPage(.list("L1"))])
+
+        router.push(.todosSearch)
+        router.showTodosPage(.tag("home"))
+        XCTAssertEqual(router.path, [.apps, .todosPage(.tag("home"))])
+
+        router.showTodosPage(.view("V1"))
+        XCTAssertEqual(router.path, [.apps, .todosPage(.view("V1"))], "the switcher sheet has no flyout under it")
+    }
+
+    /// Screens before Todos stay under the page, and a page opened from nowhere is just pushed.
+    @MainActor
+    func testAPickFromTheFlyoutKeepsWhatLiesBeforeTodos() async {
+        let router = Router(gate: .ready)
+        router.push(.notes)
+        router.showTodosPage(.view("V1"))
+        XCTAssertEqual(router.path, [.notes, .todosPage(.view("V1"))])
+    }
 }

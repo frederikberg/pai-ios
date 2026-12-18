@@ -237,6 +237,22 @@ final class DeepLinkTests: XCTestCase {
 }
 
 /// The inbox exists for one reason: a link can arrive before anything is ready to act on it.
+final class DeepLinkTodosHomeTests: XCTestCase {
+
+    /// Links that name no Todos page open on the page Todos was on last; a named page is kept.
+    func testALinkWithoutAPageOpensOnTheLastOne() {
+        let last = TodoPage.list("L1")
+        XCTAssertEqual(DeepLink.todosHome.resolvingTodosHome(lastPage: last), .todos(page: last, todo: nil))
+        XCTAssertEqual(
+            DeepLink.todos(page: nil, todo: 12).resolvingTodosHome(lastPage: last), .todos(page: last, todo: 12))
+        XCTAssertEqual(
+            DeepLink.todos(page: .view("V"), todo: nil).resolvingTodosHome(lastPage: last),
+            .todos(page: .view("V"), todo: nil))
+        XCTAssertEqual(DeepLink.todosHome.resolvingTodosHome(lastPage: nil), .todosHome, "none yet: Todos' home")
+        XCTAssertEqual(DeepLink.weather.resolvingTodosHome(lastPage: last), .weather)
+    }
+}
+
 @MainActor
 final class DeepLinkInboxTests: XCTestCase {
 
