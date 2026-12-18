@@ -99,6 +99,16 @@ public enum DeepLink: Equatable, Sendable, Hashable {
 
 extension DeepLink {
 
+    /// A link to Todos that names no page (`pai://todos`, a todo's number, a nudge's push) opens
+    /// on the page Todos was on last, as the Shortcuts actions do; one that names a page keeps it.
+    public func resolvingTodosHome(lastPage: TodoPage?) -> DeepLink {
+        guard case .todos(nil, let number) = self, let lastPage else { return self }
+        return .todos(page: lastPage, todo: number)
+    }
+}
+
+extension DeepLink {
+
     /// The APNs payload keys the backend sends alongside the alert.
     ///
     /// Prefixed because the payload is a flat dictionary shared with Apple's own reserved keys,

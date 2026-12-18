@@ -601,7 +601,8 @@ struct RootView: View {
     /// exactly the case this whole mechanism exists for.
     private func consumeDeepLink() {
         guard environment.router.gate == .ready, let connection = environment.connection else { return }
-        guard let link = deepLinks.consume() else { return }
+        guard let received = deepLinks.consume() else { return }
+        let link = received.resolvingTodosHome(lastPage: TodosEntry.lastPage(environment))
         // A link the reader followed from outside the app (a tapped banner, a widget, a shortcut)
         // is a deliberate open with no touch inside the app to show for it.
         attention.noteActivity()

@@ -50,6 +50,6 @@ enum TodosEntry {
     }
 
     static func search(_ environment: AppEnvironment) {
-        environment.router.enter([.todos, .todosSearch])
+        environment.router.enter([route(environment), .todosSearch])
     }
 }
