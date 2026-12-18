@@ -346,6 +346,9 @@ final class AppOrderTests: XCTestCase {
             AppRegistry.appID(of: [.session(id: "s"), .report(id: "r")], asleep: false), AppRegistry.sessionsID)
         // Drawn over the session list, the screens of no app are in the Sessions.
         XCTAssertEqual(AppRegistry.appID(of: [.notifications], asleep: false), AppRegistry.notificationsID)
+        // A session pushed from a row of the centre stays in the Notifications, as one pushed in Todos does.
+        XCTAssertEqual(
+            AppRegistry.appID(of: [.notifications, .session(id: "s")], asleep: false), AppRegistry.notificationsID)
         XCTAssertEqual(AppRegistry.appID(of: [.settings], asleep: false), AppRegistry.sessionsID)
         XCTAssertNil(AppRegistry.appID(of: [.settings], asleep: true), "Settings from the sleep screen")
         // Every app's own first screen is recognised as that app, or the Apps list could never
