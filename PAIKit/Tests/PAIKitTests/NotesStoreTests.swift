@@ -195,8 +195,14 @@ private final class FakeNotesApi: NotesApiClient, @unchecked Sendable {
         return getNoteLinksResult
     }
     func listNoteRevisions(id: String) async throws -> [NoteRevisionSummary] { [] }
+    /// Versions a test scripts by id; asking for another is a failure of the test, or of the
+    /// code under test when it must not ask at all.
+    var revisionDetails: [String: NoteRevisionDetail] = [:]
+    private(set) var getRevisionCalls: [String] = []
     func getNoteRevision(noteId: String, revisionId: String) async throws -> NoteRevisionDetail {
-        fatalError("not scripted")
+        getRevisionCalls.append(revisionId)
+        guard let found = revisionDetails[revisionId] else { fatalError("not scripted") }
+        return found
     }
     func restoreNoteRevision(noteId: String, revisionId: String) async throws -> NoteDetail {
         restoreRevisionResult ?? NoteFixture.detail(id: noteId, name: "Restored version")
@@ -320,6 +326,74 @@ final class NotesStoreTests: XCTestCase {
         let encrypted = await store.encrypt(id: "n")
         XCTAssertTrue(encrypted)
         XCTAssertEqual(api.patchNoteDecrypts.last, false)
+    }
+
+    private func version(_ id: String, body: String, encrypted: Bool?) -> NoteRevisionDetail {
+        NoteRevisionDetail(
+            id: id, createdAtMs: 1, source: "ui", contentHash: id, sizeBytes: body.utf8.count,
+            encrypted: encrypted, frontmatter: nil, body: body)
+    }
+
+    /// A previous version of an encrypted note shows its words where the phone holds the key and
+    /// says it is encrypted where it does not; the fence is never what a reader gets.
+    func testAnEncryptedVersionOpensWithTheKeyAndIsNeverShownAsCiphertext() async throws {
+        let key = E2EKey.generate()
+        let sealed = version("r", body: E2ENoteBody.sealed("Secret plan", with: key), encrypted: true)
+        let plain = version("p", body: "Before it was encrypted", encrypted: false)
+        let store = NotesStore(api: FakeNotesApi())
+
+        XCTAssertEqual(store.words(of: sealed), .locked)
+        store.key = E2EKey.generate()
+        XCTAssertEqual(store.words(of: sealed), .locked)
+        store.key = key
+        XCTAssertEqual(store.words(of: sealed), .words("Secret plan"))
+        XCTAssertEqual(store.words(of: plain), .words("Before it was encrypted"))
+    }
+
+    /// Restoring a version in the clear over a note that is encrypted now asks first, whichever
+    /// way the server reported the version: a server that predates the field is read from the
+    /// version's body.
+    func testRestoringAReadableVersionOverAnEncryptedNoteAsksFirst() async throws {
+        let api = FakeNotesApi()
+        let key = E2EKey.generate()
+        let sealedBody = E2ENoteBody.sealed("Secret plan", with: key)
+        api.getNoteResult = NoteFixture.detail(id: "n", body: sealedBody)
+        api.revisionDetails["old-plain"] = version("old-plain", body: "Readable", encrypted: nil)
+        api.revisionDetails["old-sealed"] = version("old-sealed", body: sealedBody, encrypted: nil)
+        let store = NotesStore(api: api)
+        store.key = key
+        await store.loadNote(id: "n")
+
+        func summary(_ id: String, _ encrypted: Bool?) -> NoteRevisionSummary {
+            NoteRevisionSummary(
+                id: id, createdAtMs: 1, source: "ui", contentHash: id, sizeBytes: 1, encrypted: encrypted)
+        }
+        let readable = await store.restoreNeedsConfirmation(noteId: "n", revision: summary("r1", false))
+        let sealed = await store.restoreNeedsConfirmation(noteId: "n", revision: summary("r2", true))
+        XCTAssertTrue(readable)
+        XCTAssertFalse(sealed)
+        XCTAssertEqual(api.getRevisionCalls, [], "an answered kind is not fetched for")
+
+        let legacyReadable = await store.restoreNeedsConfirmation(noteId: "n", revision: summary("old-plain", nil))
+        let legacySealed = await store.restoreNeedsConfirmation(noteId: "n", revision: summary("old-sealed", nil))
+        XCTAssertTrue(legacyReadable)
+        XCTAssertFalse(legacySealed)
+
+        // A note in the clear has nothing to give away.
+        api.getNoteResult = NoteFixture.detail(id: "m", body: "Readable note")
+        await store.loadNote(id: "m")
+        let overClear = await store.restoreNeedsConfirmation(noteId: "m", revision: summary("r1", false))
+        XCTAssertFalse(overClear)
+    }
+
+    /// A server before the release sends no `encrypted`; the list still decodes.
+    func testAVersionListWithoutTheEncryptedFlagStillDecodes() throws {
+        let json = #"{"id":"r","created_at_ms":1,"source":"ui","content_hash":"h","size_bytes":3}"#
+        let decoded = try JSONDecoder().decode(NoteRevisionSummary.self, from: Data(json.utf8))
+        XCTAssertNil(decoded.encrypted)
+        XCTAssertFalse(decoded.isEncrypted(detail: nil))
+        let sealed = version("r", body: E2ENoteBody.sealed("x", with: E2EKey.generate()), encrypted: nil)
+        XCTAssertTrue(decoded.isEncrypted(detail: sealed))
     }
 
     func testAFetchedAttachmentIsServedFromMemoryUntilItIsDeleted() async throws {
