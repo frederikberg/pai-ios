@@ -1062,11 +1062,11 @@ if want feedback; then
 fi
 
 if want settings-owner; then
-  settings_pages owner "microphone,notifications,voices,appearance,location,devices,history,thisPhone,system,alerts,mail,providers,models,integrations,voiceSound,agents,people,diagnostics,encryption"
+  settings_pages owner "microphone,notifications,voices,appearance,location,devices,history,thisPhone,help,system,alerts,mail,providers,models,integrations,voiceSound,agents,people,diagnostics,encryption"
 fi
 
 if want settings-guest; then
-  settings_pages guest "microphone,notifications,voices,appearance,location,devices,history,thisPhone,encryption"
+  settings_pages guest "microphone,notifications,voices,appearance,location,devices,history,thisPhone,help,encryption"
 fi
 
 # The arrival banner stands under the navigation bar, never on it: over the session list (large
