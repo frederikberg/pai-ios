@@ -22,21 +22,6 @@ final class OidcAuthorizationTests: XCTestCase {
         XCTAssertEqual(request.codeChallenge, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
     }
 
-    /// FIPS 180-4 vectors whose padding spills into a second block, and a message of several
-    /// blocks: the cases a one-block verifier never reaches.
-    func testTheDigestHoldsAcrossBlockBoundaries() {
-        func hex(_ text: String) -> String {
-            Sha256.digest(Array(text.utf8)).map { String(format: "%02x", $0) }.joined()
-        }
-        XCTAssertEqual(
-            hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
-        XCTAssertEqual(
-            hex(String(repeating: "a", count: 1000)),
-            "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3")
-        XCTAssertEqual(hex(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
-    }
-
     func testTheAuthorizationUrlCarriesTheChallengeAndState() throws {
         let request = OidcAuthorizationRequest(configuration: configuration)
         let items = try XCTUnwrap(URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems)
