@@ -681,24 +681,6 @@ public final class Router {
         return nil
     }
 
-    /// The note whose editor is on screen, if one is. Read from the path for the same reason
-    /// `openSessionID` is — a second record of the same fact is the one that goes wrong quietly.
-    public var openNoteID: String? {
-        for route in path.reversed() {
-            switch route {
-            case .note(let id), .notePreview(let id, _): return id
-            case .session, .terminal, .settings, .createSession, .subagents, .notes, .noteContainers,
-                .notifications, .recordings, .arcSpec, .apps, .arcSpecList, .arcReport, .arcOverview,
-                .schedulerList, .schedulerTask, .reminder, .quickActions, .computerCall, .canteen, .usage,
-                .openItems, .browserList, .browser, .reports, .report, .alarm, .weather, .cameraImport, .me, .todos,
-                .todosBrowse,
-                .todosPage, .todosSearch, .sessions:
-                continue
-            }
-        }
-        return nil
-    }
-
     /// Open a note from outside the navigation stack — a home-screen shortcut, or a notification.
     ///
     /// Replaces the path rather than pushing onto it: a deep link arrives with no knowledge of

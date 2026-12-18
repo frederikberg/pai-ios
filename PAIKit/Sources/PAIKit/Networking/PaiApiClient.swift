@@ -79,14 +79,6 @@ public struct PaiSupervisionDetachResult: Codable, Sendable, Equatable {
     public let detached: Bool
 }
 
-public struct PaiVmShellHandle: Codable, Sendable, Equatable {
-    public let sessionId: String
-
-    enum CodingKeys: String, CodingKey {
-        case sessionId = "session_id"
-    }
-}
-
 public enum PaiTerminalScrollDirection: String, Sendable, Equatable {
     case up, down, live
 }
@@ -1138,12 +1130,6 @@ public struct PaiApiClient: Sendable {
         try await sendDiscardingResponse(path: "/api/scheduler/tasks/\(taskId)", method: "DELETE")
     }
 
-    /// There is no dedicated enable/disable route — `enabled` is an ordinary writable field on
-    /// the same PATCH every other edit uses.
-    public func setSchedulerTaskEnabled(taskId: String, fields: TaskWriteFields) async throws -> ScheduledTaskDetail {
-        try await updateSchedulerTask(taskId: taskId, fields: fields)
-    }
-
     /// Runs the task right now, bypassing `enabled` (but not `stopped`) — for exercising a task
     /// before it is ever armed. The gate script, if any, still runs and can still decline.
     public func runSchedulerTaskNow(taskId: String, skipGate: Bool = false) async throws -> TaskRun {
@@ -1696,17 +1682,6 @@ public struct PaiApiClient: Sendable {
     }
 
     // MARK: VM shell / terminal
-
-    /// Start the VM's debug shell, or adopt the one already running. Asking again is harmless —
-    /// the shell on screen is never replaced by re-opening the view.
-    public func openVmShell() async throws -> PaiVmShellHandle {
-        try await send(path: "/api/shell", method: "POST", body: nil, contentType: nil)
-    }
-
-    /// Kill the VM's debug shell, losing whatever was running in it.
-    public func closeVmShell() async throws {
-        try await sendDiscardingResponse(path: "/api/shell", method: "DELETE", body: nil, contentType: nil)
-    }
 
     /// Raw key data from the terminal view's input handler: plain characters, control sequences.
     ///

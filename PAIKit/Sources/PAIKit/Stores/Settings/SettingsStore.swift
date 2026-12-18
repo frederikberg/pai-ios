@@ -162,13 +162,6 @@ public final class SettingsStore {
         defaultRecordingMode == .live ? .batch : .live
     }
 
-    /// Only `live` and `batch` are modes a take can be started in; anything else is ignored.
-    /// Saved to the person's settings; a refused write puts the old mode back.
-    public func setDefaultRecordingMode(_ mode: VoiceSttMode) async {
-        guard mode == .live || mode == .batch else { return }
-        await registry.updatePerson(["recording_mode": .string(mode.wireValue)])
-    }
-
     public func setShowsNoteLineNumbers(_ enabled: Bool) {
         showsNoteLineNumbers = enabled
         storage.setValue(enabled, forKey: Keys.showsNoteLineNumbers)

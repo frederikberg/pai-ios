@@ -27,13 +27,6 @@ extension Shape where Self == UnevenRoundedRectangle {
         UnevenRoundedRectangle(
             topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 6, topTrailingRadius: 16)
     }
-
-    /// The mirror of ``ownBubbleTail`` for a bubble addressed from the left, matching the web's
-    /// `rounded-2xl rounded-bl-md`.
-    static var replyBubbleTail: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(
-            topLeadingRadius: 16, bottomLeadingRadius: 6, bottomTrailingRadius: 16, topTrailingRadius: 16)
-    }
 }
 
 /// The web pairs a raw-scale colour with a specific step per appearance at every call site
