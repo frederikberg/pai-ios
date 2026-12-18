@@ -410,7 +410,7 @@ public final class SessionListStore {
         secretPrompt: SecretPrompt?, liveModel: String?, model: String?, pendingModel: String?,
         transfer: SessionMoved.Mark? = nil, ultrafastModel: String? = nil, thinking: String? = nil,
         noMemory: Bool? = nil, closedUnexpectedly: Bool? = nil, closedAt: String? = nil,
-        closeReason: String? = nil
+        closeReason: String? = nil, imagesAsText: Bool? = nil
     ) {
         if let index = syncedSessions.firstIndex(where: { $0.id == sessionId }) {
             syncedSessions[index] = syncedSessions[index].withLiveStatus(
@@ -418,7 +418,8 @@ public final class SessionListStore {
                 activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
                 liveModel: liveModel, model: model, pendingModel: pendingModel, transfer: transfer,
                 ultrafastModel: ultrafastModel, thinking: thinking, noMemory: noMemory,
-                closedUnexpectedly: closedUnexpectedly, closedAt: closedAt, closeReason: closeReason
+                closedUnexpectedly: closedUnexpectedly, closedAt: closedAt, closeReason: closeReason,
+                imagesAsText: imagesAsText
             )
         }
         if let index = serverFilteredResults.firstIndex(where: { $0.session.id == sessionId }) {
@@ -427,7 +428,8 @@ public final class SessionListStore {
                 activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
                 liveModel: liveModel, model: model, pendingModel: pendingModel, transfer: transfer,
                 ultrafastModel: ultrafastModel, thinking: thinking, noMemory: noMemory,
-                closedUnexpectedly: closedUnexpectedly, closedAt: closedAt, closeReason: closeReason
+                closedUnexpectedly: closedUnexpectedly, closedAt: closedAt, closeReason: closeReason,
+                imagesAsText: imagesAsText
             )
             serverFilteredResults[index] = SessionSearchResult(
                 session: updated, score: serverFilteredResults[index].score, tier: serverFilteredResults[index].tier

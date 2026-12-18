@@ -32,6 +32,37 @@ final class SessionStoreActionsTests: XCTestCase {
         XCTAssertNil(store.errorMessage)
     }
 
+    func testPicturesAsTextWritesTheServersSessionBackIntoTheList() async {
+        let (listStore, _) = await makeListStore(session: SessionFixture.make(id: "s1"))
+        await listStore.loadInitialSessions()
+        let actionsApi = FakeSessionActionsApi()
+        await actionsApi.setSessionResult(.success(SessionFixture.make(id: "s1", imagesAsText: true)))
+        let store = SessionActionsStore(sessionId: "s1", sessionList: listStore, api: actionsApi)
+
+        let ok = await store.setImagesAsText(true)
+
+        XCTAssertTrue(ok)
+        let calls = await actionsApi.setImagesAsTextCalls.map(\.on)
+        XCTAssertEqual(calls, [true])
+        XCTAssertEqual(listStore.session(withId: "s1")?.sendsPicturesAsText, true)
+    }
+
+    /// The status event carries the default too, and a row it says nothing about keeps its own:
+    /// the rebuild a live update does must pass the field through.
+    func testLiveStatusKeepsTheDefaultAndTakesAChangedOne() {
+        let row = SessionFixture.make(id: "s1", imagesAsText: true)
+        func live(imagesAsText: Bool?) -> Session {
+            row.withLiveStatus(
+                state: .ready, blocker: nil, turnState: nil, displayState: nil, activityCounts: nil,
+                secretGrantable: nil, secretPrompt: nil, liveModel: nil, model: nil, pendingModel: nil,
+                imagesAsText: imagesAsText)
+        }
+        XCTAssertEqual(live(imagesAsText: nil).imagesAsText, true)
+        XCTAssertEqual(live(imagesAsText: false).imagesAsText, false)
+        XCTAssertEqual(row.withPinnedAt("t").imagesAsText, true)
+        XCTAssertEqual(row.withLastActivityAt("t").imagesAsText, true)
+    }
+
     func testRenameIsANoOpForBlankText() async {
         let (listStore, _) = await makeListStore(session: SessionFixture.make(id: "s1"))
         let actionsApi = FakeSessionActionsApi()

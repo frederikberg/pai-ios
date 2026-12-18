@@ -99,8 +99,19 @@ struct SessionAttachmentChipView: View {
         switch state {
         case .notFound: return "No longer available"
         case .error: return errorDetail ?? "Could not load attachment"
-        default: return filename
+        default: return sentAsText.map { "\(filename) · \($0)" } ?? filename
         }
+    }
+
+    /// What this picture's message says became of it when it was to go as text. Said on the chip's
+    /// own line: the transcript's row heights are measured before a cell is drawn, so nothing may
+    /// be added beneath it.
+    private var sentAsText: String? {
+        guard let messageID,
+            let message = transcript.messages[sessionID]?.first(where: { $0.id == messageID }),
+            let reading = MessageRouting.imageTexts(of: message)[path]
+        else { return nil }
+        return ImageTextDisplay.sentLabel(state: reading.state)
     }
 
     /// `.idle`/`.notFound`/`.error` all retry on tap — the same allowance web's `load()` gives a
@@ -156,10 +167,12 @@ struct SessionAttachmentChipView: View {
     /// Called both right after a fresh load and on a repeat tap of an already-loaded chip, so a
     /// second tap never re-fetches.
     private func present(_ data: Data) {
-        previewTarget = FilePreviewTarget(
+        var target = FilePreviewTarget(
             data: data, filename: filename,
             stepping: PictureStepper.stepping(
                 from: path, messageID: messageID, sessionID: sessionID,
                 messages: transcript.messages[sessionID] ?? [], apiClient: apiClient))
+        target.textPanel = ImageTextPanelTarget.forSentPicture(sessionID: sessionID, messageID: messageID, path: path)
+        previewTarget = target
     }
 }

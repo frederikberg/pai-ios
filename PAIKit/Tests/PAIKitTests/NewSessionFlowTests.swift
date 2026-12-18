@@ -75,6 +75,12 @@ private struct SilentDraftsApi: DraftsFetching {
         throw PaiError.transport("not used")
     }
     func removeDraftAttachment(key: String, attachmentId: String) async throws {}
+    func setDraftAttachmentReadAs(key: String, attachmentId: String, readAs: String) async throws -> DraftAttachment {
+        throw PaiError.transport("not used")
+    }
+    func getDraftAttachmentText(key: String, attachmentId: String) async throws -> DraftAttachmentText {
+        throw PaiError.transport("not used")
+    }
 }
 
 /// Records every `DELETE /api/drafts/{key}` — the request that removes a draft's uploaded
@@ -109,6 +115,12 @@ private final class DeleteRecordingDraftsApi: DraftsFetching, @unchecked Sendabl
         throw PaiError.transport("not used")
     }
     func removeDraftAttachment(key: String, attachmentId: String) async throws {}
+    func setDraftAttachmentReadAs(key: String, attachmentId: String, readAs: String) async throws -> DraftAttachment {
+        throw PaiError.transport("not used")
+    }
+    func getDraftAttachmentText(key: String, attachmentId: String) async throws -> DraftAttachmentText {
+        throw PaiError.transport("not used")
+    }
 }
 
 /// The path from pressing Send on the new-session screen to standing in the session it created.

@@ -357,6 +357,7 @@ actor FakeSessionActionsApi: SessionActionsApiClient {
     private(set) var renameCalls: [(sessionId: String, title: String)] = []
     private(set) var setTitleLockedCalls: [(sessionId: String, locked: Bool)] = []
     private(set) var setIdleTimeoutCalls: [(sessionId: String, minutes: Int?)] = []
+    private(set) var setImagesAsTextCalls: [(sessionId: String, on: Bool)] = []
     private(set) var exportCalls: [(sessionId: String, since: String?)] = []
     private(set) var transferCalls: [(sessionId: String, toAgent: String, force: Bool)] = []
     private(set) var compactAndCloseCalls: [String] = []
@@ -380,6 +381,11 @@ actor FakeSessionActionsApi: SessionActionsApiClient {
 
     func setIdleTimeout(sessionId: String, minutes: Int?) async throws -> Session {
         setIdleTimeoutCalls.append((sessionId, minutes))
+        return try unwrap(sessionResult)
+    }
+
+    func setImagesAsText(sessionId: String, on: Bool) async throws -> Session {
+        setImagesAsTextCalls.append((sessionId, on))
         return try unwrap(sessionResult)
     }
 
@@ -447,7 +453,8 @@ enum SessionFixture {
         noMemory: Bool? = nil,
         closedUnexpectedly: Bool? = nil,
         closedAt: String? = nil,
-        closeReason: String? = nil
+        closeReason: String? = nil,
+        imagesAsText: Bool? = nil
     ) -> Session {
         Session(
             id: id,
@@ -488,6 +495,7 @@ enum SessionFixture {
             taskId: taskId,
             activityCounts: activityCounts,
             secretGrantable: secretGrantable,
+            imagesAsText: imagesAsText,
             noMemory: noMemory,
             closedUnexpectedly: closedUnexpectedly,
             closedAt: closedAt,

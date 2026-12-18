@@ -26,7 +26,13 @@ struct AttachmentPreviewStrip: View {
     let onRemove: (ComposerAttachment) -> Void
     var onRetry: (ComposerAttachment) -> Void = { _ in }
 
+    @Environment(DraftStore.self) private var drafts
     @State private var showingAll = false
+
+    /// Server rows of this draft that are being read as text right now.
+    private var readingCount: Int {
+        drafts.draft(for: draftKey).attachments.filter { ImageTextDisplay.isBeingRead($0) }.count
+    }
 
     private var hiddenCount: Int {
         AttachmentListBound.hiddenCount(total: attachments.count, limit: AttachmentListBound.composerVisible)
@@ -58,6 +64,15 @@ struct AttachmentPreviewStrip: View {
             .padding(.horizontal, 4)
         }
         .accessibilityIdentifier("attachment-preview-strip")
+        // A reading finishes on the server; the composer's own poll is ten seconds apart, so while
+        // one is under way the draft is read again every two.
+        .task(id: readingCount) {
+            while readingCount > 0, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                await drafts.syncFromServer()
+            }
+        }
         .sheet(isPresented: $showingAll) {
             NavigationStack {
                 ScrollView {
@@ -96,16 +111,79 @@ private struct AttachmentChip: View {
     let onRemove: () -> Void
     let onRetry: () -> Void
 
+    @Environment(DraftStore.self) private var drafts
+
+    /// The server's row of this chip's file, which carries how it will be sent; `nil` while a file
+    /// picked here is still uploading.
+    private var serverRow: DraftAttachment? {
+        let rows = drafts.draft(for: draftKey).attachments
+        switch attachment {
+        case .staged(let staged):
+            guard let remoteId = staged.remoteAttachmentId else { return nil }
+            return rows.first { $0.id == remoteId }
+        case .remote(let remote):
+            return rows.first { $0.id == remote.id } ?? remote
+        }
+    }
+
     var body: some View {
         switch attachment {
-        case .staged(let staged): StagedAttachmentChip(attachment: staged, onRemove: onRemove, onRetry: onRetry)
-        case .remote(let remote): RemoteAttachmentChip(draftKey: draftKey, attachment: remote, onRemove: onRemove)
+        case .staged(let staged):
+            StagedAttachmentChip(
+                draftKey: draftKey, attachment: staged, serverRow: serverRow, onRemove: onRemove, onRetry: onRetry)
+        case .remote(let remote):
+            RemoteAttachmentChip(draftKey: draftKey, attachment: remote, serverRow: serverRow, onRemove: onRemove)
         }
     }
 }
 
+/// How a picture's chip says it goes as text: a band across its foot, and under it the line that
+/// the picture goes as a picture after all when the reading found nothing.
+private struct ReadingBand: View {
+    let mark: ImageTextDisplay.Mark
+
+    var body: some View {
+        Text(mark.label)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 2)
+            .background(mark.problem == nil ? PaiPalette.primary600 : PaiPalette.amber600)
+            .accessibilityIdentifier("attachment-as-text")
+    }
+}
+
+private struct ReadingProblemLine: View {
+    let mark: ImageTextDisplay.Mark?
+
+    var body: some View {
+        if let problem = mark?.problem {
+            Text(problem)
+                .font(PaiTypography.caption.font)
+                .foregroundStyle(PaiPalette.amber600)
+                .lineLimit(3)
+        }
+    }
+}
+
+extension FilePreviewTarget {
+    /// The viewer for a picture of a composer, with the switch for how it is sent once the server
+    /// has its row and OCR can read it.
+    fileprivate static func composerPicture(
+        data: Data, filename: String, draftKey: String, serverRow: DraftAttachment?
+    ) -> FilePreviewTarget {
+        var target = FilePreviewTarget(data: data, filename: filename, kind: .image)
+        if let serverRow, ImageTextDisplay.isReadable(filename: filename) {
+            target.textPanel = .draft(key: draftKey, attachmentID: serverRow.id)
+        }
+        return target
+    }
+}
+
 private struct StagedAttachmentChip: View {
+    let draftKey: String
     let attachment: StagedAttachment
+    let serverRow: DraftAttachment?
     let onRemove: () -> Void
     let onRetry: () -> Void
 
@@ -118,6 +196,11 @@ private struct StagedAttachmentChip: View {
         case .failed: return ("Upload failed — sent inline otherwise", true)
         case .uploaded, .none: return nil
         }
+    }
+
+    private var viewLabel: String {
+        ImageTextDisplay.mark(for: serverRow) == nil
+            ? "View \(attachment.filename)" : "View \(attachment.filename), sent as text"
     }
 
     private var showsRetry: Bool { attachment.uploadState == .failed }
@@ -134,6 +217,7 @@ private struct StagedAttachmentChip: View {
                 }
                 .offset(x: 6, y: -6)
             }
+            ReadingProblemLine(mark: ImageTextDisplay.mark(for: serverRow))
             if let note = uploadNote {
                 Text(note.text)
                     .font(PaiTypography.caption.font)
@@ -156,16 +240,18 @@ private struct StagedAttachmentChip: View {
             // The shared full-screen viewer, shown the bytes that will be sent rather than the
             // thumbnail's own decode.
             Button {
-                previewTarget = FilePreviewTarget(data: attachment.data, filename: attachment.filename, kind: .image)
+                previewTarget = FilePreviewTarget.composerPicture(
+                    data: attachment.data, filename: attachment.filename, draftKey: draftKey, serverRow: serverRow)
             } label: {
                 Image(uiImage: previewImage)
                     .resizable()
                     .scaledToFill()
                     .frame(width: 64, height: 64)
+                    .overlay(alignment: .bottom) { readingBand }
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("View \(attachment.filename)")
+            .accessibilityLabel(viewLabel)
             .filePreview($previewTarget)
         } else {
             HStack(spacing: 4) {
@@ -180,6 +266,11 @@ private struct StagedAttachmentChip: View {
             .background(PaiPalette.Semantic.raisedSurface)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
+    }
+
+    @ViewBuilder
+    private var readingBand: some View {
+        if let mark = ImageTextDisplay.mark(for: serverRow) { ReadingBand(mark: mark) }
     }
 
     private var removeButton: some View {
@@ -208,6 +299,7 @@ private struct StagedAttachmentChip: View {
 private struct RemoteAttachmentChip: View {
     let draftKey: String
     let attachment: DraftAttachment
+    let serverRow: DraftAttachment?
     let onRemove: () -> Void
 
     @Environment(AppEnvironment.self) private var environment
@@ -237,17 +329,22 @@ private struct RemoteAttachmentChip: View {
             ZStack(alignment: .topTrailing) {
                 if let picture {
                     Button {
-                        previewTarget = FilePreviewTarget(
-                            data: picture.data, filename: attachment.filename, kind: .image)
+                        previewTarget = FilePreviewTarget.composerPicture(
+                            data: picture.data, filename: attachment.filename, draftKey: draftKey,
+                            serverRow: serverRow)
                     } label: {
                         Image(uiImage: picture.image)
                             .resizable()
                             .scaledToFill()
                             .frame(width: 64, height: 64)
+                            .overlay(alignment: .bottom) { readingBand }
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("View \(attachment.filename)")
+                    .accessibilityLabel(
+                        ImageTextDisplay.mark(for: serverRow) == nil
+                            ? "View \(attachment.filename)" : "View \(attachment.filename), sent as text"
+                    )
                     .filePreview($previewTarget)
                 } else {
                     nameCard
@@ -261,6 +358,7 @@ private struct RemoteAttachmentChip: View {
                 .offset(x: 6, y: -6)
                 .accessibilityLabel("Remove file")
             }
+            ReadingProblemLine(mark: ImageTextDisplay.mark(for: serverRow))
             if let problem {
                 Text(problem)
                     .font(PaiTypography.caption.font)
@@ -270,6 +368,11 @@ private struct RemoteAttachmentChip: View {
         }
         .frame(maxWidth: 120)
         .task(id: drawsPicture ? attachment.id : "") { await loadPicture() }
+    }
+
+    @ViewBuilder
+    private var readingBand: some View {
+        if let mark = ImageTextDisplay.mark(for: serverRow) { ReadingBand(mark: mark) }
     }
 
     private func loadPicture() async {

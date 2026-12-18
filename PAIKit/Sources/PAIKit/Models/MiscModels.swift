@@ -25,18 +25,31 @@ public struct DraftAttachment: Codable, Sendable, Equatable, Identifiable {
     public let size: Int
     public let contentType: String?
     public let state: String
+    /// How the file goes to the model: `image` (the file as it is) or `text` (a picture goes as the
+    /// text OCR reads from it, the picture staying beside it as a path). A plain string, so a value
+    /// a newer backend adds still decodes; a backend that predates the field reads as `image`.
+    public let readAs: String
+    /// Where the reading has got to: `reading`, `ready`, `empty` or `failed`; `nil` before any was
+    /// asked for. A plain string for the same reason as ``readAs``.
+    public let textState: String?
+    /// Length of the text read. The text itself is `PaiApiClient.getDraftAttachmentText`'s.
+    public let textChars: Int
     public let createdAt: String
 
     enum CodingKeys: String, CodingKey {
         case id, filename, path, size
         case contentType = "content_type"
         case state
+        case readAs = "read_as"
+        case textState = "text_state"
+        case textChars = "text_chars"
         case createdAt = "created_at"
     }
 
     public init(
         id: String, filename: String, path: String, size: Int, contentType: String?,
-        state: String, createdAt: String
+        state: String, createdAt: String, readAs: String = "image", textState: String? = nil,
+        textChars: Int = 0
     ) {
         self.id = id
         self.filename = filename
@@ -44,7 +57,61 @@ public struct DraftAttachment: Codable, Sendable, Equatable, Identifiable {
         self.size = size
         self.contentType = contentType
         self.state = state
+        self.readAs = readAs
+        self.textState = textState
+        self.textChars = textChars
         self.createdAt = createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        filename = try c.decode(String.self, forKey: .filename)
+        path = try c.decode(String.self, forKey: .path)
+        size = try c.decode(Int.self, forKey: .size)
+        contentType = try c.decodeIfPresent(String.self, forKey: .contentType)
+        state = try c.decode(String.self, forKey: .state)
+        readAs = try c.decodeIfPresent(String.self, forKey: .readAs) ?? "image"
+        textState = try c.decodeIfPresent(String.self, forKey: .textState)
+        textChars = try c.decodeIfPresent(Int.self, forKey: .textChars) ?? 0
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+    }
+
+    /// A copy answering the same row with only `readAs` changed — what the composer shows at once
+    /// when the switch is pressed, before the server's answer arrives.
+    func with(readAs: String) -> DraftAttachment {
+        DraftAttachment(
+            id: id, filename: filename, path: path, size: size, contentType: contentType, state: state,
+            createdAt: createdAt, readAs: readAs, textState: textState, textChars: textChars)
+    }
+}
+
+/// What a reading of a picture came to: its text when `state` is `ready`. `state` is `ready`,
+/// `empty` (the picture shows no text) or `failed` (no reading came back); the last two send the
+/// picture as a picture. A plain string so a value a newer backend adds still decodes.
+public struct ImageText: Codable, Sendable, Equatable {
+    public let state: String
+    public let text: String
+
+    public init(state: String, text: String) {
+        self.state = state
+        self.text = text
+    }
+}
+
+/// `GET /api/drafts/{key}/attachments/{id}/text`: the text a draft attachment's reading found.
+public struct DraftAttachmentText: Codable, Sendable, Equatable {
+    public let textState: String?
+    public let text: String
+
+    enum CodingKeys: String, CodingKey {
+        case textState = "text_state"
+        case text
+    }
+
+    public init(textState: String?, text: String) {
+        self.textState = textState
+        self.text = text
     }
 }
 

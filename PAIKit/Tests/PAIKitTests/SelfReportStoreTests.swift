@@ -53,6 +53,12 @@ private struct NoDraftRoutes: DraftsFetching {
         throw PaiError.transport("unexpected")
     }
     func removeDraftAttachment(key: String, attachmentId: String) async throws {}
+    func setDraftAttachmentReadAs(key: String, attachmentId: String, readAs: String) async throws -> DraftAttachment {
+        throw PaiError.transport("not used")
+    }
+    func getDraftAttachmentText(key: String, attachmentId: String) async throws -> DraftAttachmentText {
+        throw PaiError.transport("not used")
+    }
 }
 
 @MainActor

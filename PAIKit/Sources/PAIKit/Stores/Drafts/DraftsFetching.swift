@@ -16,6 +16,8 @@ public protocol DraftsFetching: Sendable {
     func deleteDraft(key: String) async throws -> PaiDraftDeleteResult
     func addDraftAttachment(key: String, file: PaiFileUpload, id: String) async throws -> DraftAttachment
     func removeDraftAttachment(key: String, attachmentId: String) async throws
+    func setDraftAttachmentReadAs(key: String, attachmentId: String, readAs: String) async throws -> DraftAttachment
+    func getDraftAttachmentText(key: String, attachmentId: String) async throws -> DraftAttachmentText
 }
 
 extension PaiApiClient: DraftsFetching {}

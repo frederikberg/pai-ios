@@ -294,6 +294,38 @@ public final class DraftStore {
         _ = try? await api.removeDraftAttachment(key: key, attachmentId: attachmentId)
     }
 
+    /// Sends the picture on server row `attachmentId` as the text read from it, or as the picture it
+    /// is. Shown at once; the reading follows through the draft sync. A refusal puts the row back
+    /// and answers the server's own message, `nil` otherwise.
+    public func setReadAs(key: String, attachmentId: String, readAs: String) async -> String? {
+        guard !DraftKey.isLocal(key),
+            let before = draft(for: key).attachments.first(where: { $0.id == attachmentId }),
+            before.readAs != readAs
+        else { return nil }
+        replaceAttachment(key: key, with: before.with(readAs: readAs))
+        do {
+            let row = try await api.setDraftAttachmentReadAs(key: key, attachmentId: attachmentId, readAs: readAs)
+            replaceAttachment(key: key, with: row)
+            return nil
+        } catch {
+            replaceAttachment(key: key, with: before)
+            return (error as? PaiError)?.userMessage ?? "Could not change how the picture is sent"
+        }
+    }
+
+    /// The text read from a draft attachment, or `nil` when it cannot be fetched.
+    public func attachmentText(key: String, attachmentId: String) async -> DraftAttachmentText? {
+        try? await api.getDraftAttachmentText(key: key, attachmentId: attachmentId)
+    }
+
+    /// The row of `row.id` swapped for `row`; a row no longer on the draft (sent, removed) stays gone.
+    private func replaceAttachment(key: String, with row: DraftAttachment) {
+        var entry = draft(for: key)
+        guard let index = entry.attachments.firstIndex(where: { $0.id == row.id }) else { return }
+        entry.attachments[index] = row
+        drafts[key] = entry
+    }
+
     /// Takes attachments out of the composer because a message now carries them: dropped from the
     /// local draft at once, and ignored by ``syncFromServer()`` until ``releaseAttachments(key:ids:)``.
     /// Nothing is deleted on the server — the send request claims the rows.
