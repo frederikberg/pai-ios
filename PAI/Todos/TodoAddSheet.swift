@@ -137,7 +137,8 @@ struct TodoAddSheet: View {
     /// personal list (a shared one never holds an encrypted todo).
     private var canSeal: Bool {
         guard mode == .line, todos.key != nil else { return false }
-        let listId = parent?.listId ?? place.defaults?.list ?? place.listId ?? todos.me?.prefs?.defaultListId
+        let listId =
+            parent?.listId ?? picks.list ?? place.defaults?.list ?? place.listId ?? todos.me?.prefs?.defaultListId
         return TodoSealedOps.canHold(todos.lists.first { $0.id == listId })
     }
 
@@ -796,6 +797,14 @@ struct TodoAddSheet: View {
         guard let taken = draft.take() else { return }
         let position = deskSection.map { TodoDeskSections.end(of: $0.dividerId, in: todos.deskItems) }
         let changeId: String
+        if sealed, !canSeal {
+            // A list picked since that cannot hold an encrypted todo: nothing is sent in the clear.
+            draft.text = taken.text
+            withAnimation {
+                notice = Notice(text: "Only a personal list holds an encrypted todo.", kind: .info)
+            }
+            return
+        }
         if sealed {
             // Never in the clear instead: without the key the words stay in the line.
             guard

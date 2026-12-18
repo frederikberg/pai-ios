@@ -202,8 +202,7 @@ struct NoteListScreen: View {
                 target in
                 NavigationStack {
                     NoteBodyView(
-                        body: notes.text(for: target.value)
-                            ?? "🔒 *Encrypted note.* " + EncryptionWords.lockedHint(hasKey: encryption.key != nil),
+                        body: previewText(target.value),
                         nameToId: buildNameToId(notes.notes), containerId: notes.detail(for: target.value)?.containerId,
                         selfName: notes.summary(for: target.value)?.name,
                         onTagTap: { tag in
@@ -232,6 +231,13 @@ struct NoteListScreen: View {
         case .fullText: return "Search note text"
         case .semantic: return "Search by meaning"
         }
+    }
+
+    /// A note's words for the quick look; an encrypted one that does not open here says so.
+    private func previewText(_ id: String) -> String {
+        if let text = notes.text(for: id) { return text }
+        let hint: String = EncryptionWords.lockedHint(hasKey: encryption.key != nil)
+        return "🔒 *Encrypted note.* \(hint)"
     }
 
     private func createNote() async {
