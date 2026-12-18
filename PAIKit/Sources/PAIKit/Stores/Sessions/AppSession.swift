@@ -4,6 +4,7 @@ import Observation
 /// What opening an app that is one session needs from the backend.
 public protocol AppSessionApiClient: Sendable {
     func getAppSession(appId: String) async throws -> AppSessionResponse
+    func freshAppSession(appId: String) async throws -> AppSessionResponse
     func resumeSession(sessionId: String) async throws -> ResumeResponse
 }
 
@@ -21,13 +22,29 @@ public enum AppSessionOpening {
         appID: String, api: any AppSessionApiClient, sessions: SessionListStore, router: Router
     ) async -> String? {
         do {
-            let session = try await api.getAppSession(appId: appID).session
-            sessions.adoptAppSession(session)
-            router.showAppSession(session.id, for: appID)
+            show(try await api.getAppSession(appId: appID).session, for: appID, sessions: sessions, router: router)
             return nil
         } catch {
             return (error as? PaiError)?.userMessage ?? "Could not open the session."
         }
+    }
+
+    /// Starts a new session for `appID` and shows that one. The session it showed stays as it is
+    /// and is a row of the session list again. Answers what went wrong in words, or `nil`.
+    public static func startFresh(
+        appID: String, api: any AppSessionApiClient, sessions: SessionListStore, router: Router
+    ) async -> String? {
+        do {
+            show(try await api.freshAppSession(appId: appID).session, for: appID, sessions: sessions, router: router)
+            return nil
+        } catch {
+            return (error as? PaiError)?.userMessage ?? "Could not start a fresh session."
+        }
+    }
+
+    private static func show(_ session: Session, for appID: String, sessions: SessionListStore, router: Router) {
+        sessions.adoptAppSession(session)
+        router.showAppSession(session.id, for: appID)
     }
 
     /// Starts a closed session so its composer is there to type into. The row reads `starting` at

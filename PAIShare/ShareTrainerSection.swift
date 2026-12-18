@@ -45,8 +45,7 @@ struct ShareTrainerSection: View {
             .lineLimit(1...4)
             .disabled(trainer.isSent)
         if let problem {
-            Text(trainer.isSent ? "Sent, but the answer could not be read: \(problem)" : "Not sent: \(problem)")
-                .font(.footnote).foregroundStyle(.secondary)
+            Text(problemLine(problem)).font(.footnote).foregroundStyle(.secondary)
         }
         Button {
             Task { await trainer.send() }
@@ -59,6 +58,10 @@ struct ShareTrainerSection: View {
         }
         .disabled(!trainer.canSend)
         .accessibilityIdentifier("share-send-trainer")
+    }
+
+    private func problemLine(_ problem: String) -> String {
+        trainer.isSent ? "Sent, but the answer could not be read: \(problem)" : "Not sent: \(problem)"
     }
 
     private func waiting(_ words: String) -> some View {
