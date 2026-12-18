@@ -163,6 +163,8 @@ private enum ActionsRoute: Hashable {
 
 private struct RootActionsList: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(SessionListStore.self) private var sessionList
+    @Environment(\.dismiss) private var dismiss
 
     let actions: SessionActionsStore
     let capabilities: Capabilities
@@ -204,13 +206,23 @@ private struct RootActionsList: View {
                         Label("Rename", systemImage: "pencil")
                     }
 
-                    Button {
-                        actions.togglePinned()
-                    } label: {
-                        Label(
-                            session.pinnedAt == nil ? "Pin to top" : "Unpin",
-                            systemImage: session.pinnedAt == nil ? "pin" : "pin.slash")
+                    // An app's own session is no row of the list, so there is no top to pin it to.
+                    if session.app == nil {
+                        Button {
+                            actions.togglePinned()
+                        } label: {
+                            Label(
+                                session.pinnedAt == nil ? "Pin to top" : "Unpin",
+                                systemImage: session.pinnedAt == nil ? "pin" : "pin.slash")
+                        }
                     }
+                }
+
+                if capabilities.canOpenTrainer, session.app == AppRegistry.trainerID {
+                    Button(action: startFreshTrainerSession) {
+                        Label("Start a fresh Trainer session", systemImage: "graduationcap")
+                    }
+                    .accessibilityIdentifier("fresh-trainer-session")
                 }
 
                 // A subagent's own children, if any, are flattened into its top-level parent's
@@ -378,6 +390,22 @@ private struct RootActionsList: View {
                 Text(
                     "\"\(SessionListDomain.sessionHeaderTitle(for: session))\" and everything derived from it — turns, summaries — will be deleted immediately and cannot be undone. Extracted memories are kept."
                 )
+            }
+        }
+    }
+
+    /// The Trainer shows a new session from here on; the one it showed returns to the session
+    /// list. The sheet closes at once and a toast says how it went.
+    private func startFreshTrainerSession() {
+        guard let api = environment.connection?.apiClient else { return }
+        dismiss()
+        Task {
+            let problem: String? = await AppSessionOpening.startFresh(
+                appID: AppRegistry.trainerID, api: api, sessions: sessionList, router: environment.router)
+            if let problem {
+                toasts.show(problem, kind: .error)
+            } else {
+                toasts.show("Fresh Trainer session. The previous one is in Sessions.")
             }
         }
     }

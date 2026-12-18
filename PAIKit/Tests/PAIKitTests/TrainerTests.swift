@@ -27,6 +27,13 @@ private actor FakeTrainerBackend: TrainerAskBackend, AppSessionApiClient {
         AppSessionResponse(session: session)
     }
 
+    func freshAppSession(appId: String) async throws -> AppSessionResponse {
+        var fresh = SessionFixture.make(id: session.id + "-fresh")
+        fresh.app = appId
+        session = fresh
+        return AppSessionResponse(session: fresh)
+    }
+
     func getMessages(sessionId: String, page: MessagesPage) async throws -> [Message] {
         switch page {
         case .tail(let limit):
@@ -304,6 +311,13 @@ final class AppSessionTests: XCTestCase {
         XCTAssertEqual(router.openSessionID, "t1")
         XCTAssertNotNil(store.session(withId: "t1"))
         XCTAssertEqual(router.currentAppID, AppRegistry.trainerID)
+
+        // A fresh session is the one on screen from then on, and the one before is listed again.
+        let refusal = await AppSessionOpening.startFresh(
+            appID: AppRegistry.trainerID, api: backend, sessions: store, router: router)
+        XCTAssertNil(refusal)
+        XCTAssertEqual(router.openSessionID, "t1-fresh")
+        XCTAssertEqual(store.rows.map(\.id), ["t1"])
     }
 
     func testAClosedSessionIsStartedForTypingAndARefusedLaunchReadsClosedAgain() async {

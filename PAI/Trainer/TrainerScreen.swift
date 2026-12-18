@@ -14,7 +14,7 @@ struct TrainerScreen: View {
     @State private var failure: String?
     @State private var attempt = 0
 
-    private let typing = AppSessionTyping.shared
+    private var typing: AppSessionTyping { .shared }
 
     private var me: MeStore? { environment.connection?.me }
     private var sessionID: String? { environment.router.appSessionIDs[AppRegistry.trainerID] }
@@ -50,7 +50,6 @@ struct TrainerScreen: View {
                     .trainerPlaceholder()
             }
         }
-        .accessibilityIdentifier("trainer-screen")
         .fixtureFact("trainerSession", sessionID ?? "none")
         .task(id: attempt) { await load() }
         .task(id: typingCue) { await raiseKeyboard() }
