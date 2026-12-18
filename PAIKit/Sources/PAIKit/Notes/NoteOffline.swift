@@ -75,7 +75,7 @@ public enum NoteSyncFailure: Equatable, Sendable {
             return .rejected(text)
         case .detail(_, let statusCode), .http(let statusCode, _):
             if statusCode == 404 { return .noteGone }
-            if statusCode >= 500 || statusCode == 429 || statusCode == 408 { return .retryLater }
+            if PaiError.isRetryableStatus(statusCode) { return .retryLater }
             return .rejected(paiError.userMessage)
         }
     }

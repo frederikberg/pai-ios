@@ -111,7 +111,7 @@ public final class PickSaver {
         guard let error = error as? PaiError else { return true }
         switch error {
         case .transport: return true
-        case .detail(_, let status), .http(let status, _): return status >= 500 || status == 408 || status == 429
+        case .detail(_, let status), .http(let status, _): return PaiError.isRetryableStatus(status)
         case .decoding: return false
         }
     }
