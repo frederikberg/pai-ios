@@ -188,7 +188,7 @@ struct EncryptionSections: View {
         run { try await encryption.enter(entered) }
     }
 
-    private func run(_ action: @escaping @MainActor () async throws(EncryptionStore.Failure) -> Void) {
+    private func run(_ action: @escaping @MainActor () async throws -> Void) {
         working = true
         failure = nil
         Task {
@@ -197,8 +197,10 @@ struct EncryptionSections: View {
                 made = nil
                 entered = ""
                 toasts.show("Encryption is on for this iPhone", kind: .success)
-            } catch {
+            } catch let error as EncryptionStore.Failure {
                 failure = error.message
+            } catch {
+                failure = error.localizedDescription
             }
             working = false
         }
