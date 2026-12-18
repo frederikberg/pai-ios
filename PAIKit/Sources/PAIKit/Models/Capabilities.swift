@@ -37,6 +37,14 @@ public struct Capabilities: Sendable, Equatable {
     /// change while `/api/me` has not answered.
     public var storesTakes: Bool { role != .guest }
 
+    /// Renaming, pinning, the idle timeout, closing and deleting one's own sessions: every person.
+    public var canManageSessions: Bool { isPerson }
+    /// The supervisor and moving a session to another machine belong to the owner's namespace.
+    public var canSuperviseSessions: Bool { isOwner }
+    public var canTransferSessions: Bool { isOwner }
+    /// "Never close" as an idle timeout: a guest's sessions always stop when idle.
+    public var canKeepSessionsOpen: Bool { isOwner }
+
     public var canOpenNotes: Bool { isOwner }
     public var canOpenArc: Bool { isOwner }
     public var canOpenScheduler: Bool { isOwner }
