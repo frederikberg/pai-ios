@@ -546,17 +546,24 @@ public struct NoteRevisionSummary: Codable, Sendable, Equatable, Hashable, Ident
     public let source: String
     public let contentHash: String
     public let sizeBytes: Int
+    /// The version's body is an encrypted note. Absent from a server that predates it: the
+    /// loaded detail's body then says (``isEncrypted(detail:)``).
+    public let encrypted: Bool?
 
-    public init(id: String, createdAtMs: Int, source: String, contentHash: String, sizeBytes: Int) {
+    public init(
+        id: String, createdAtMs: Int, source: String, contentHash: String, sizeBytes: Int,
+        encrypted: Bool? = nil
+    ) {
         self.id = id
         self.createdAtMs = createdAtMs
         self.source = source
         self.contentHash = contentHash
         self.sizeBytes = sizeBytes
+        self.encrypted = encrypted
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, source
+        case id, source, encrypted
         case createdAtMs = "created_at_ms"
         case contentHash = "content_hash"
         case sizeBytes = "size_bytes"
@@ -569,24 +576,26 @@ public struct NoteRevisionDetail: Codable, Sendable, Equatable, Identifiable {
     public let source: String
     public let contentHash: String
     public let sizeBytes: Int
+    public let encrypted: Bool?
     public let frontmatter: String?
     public let body: String
 
     public init(
         id: String, createdAtMs: Int, source: String, contentHash: String, sizeBytes: Int,
-        frontmatter: String?, body: String
+        encrypted: Bool? = nil, frontmatter: String?, body: String
     ) {
         self.id = id
         self.createdAtMs = createdAtMs
         self.source = source
         self.contentHash = contentHash
         self.sizeBytes = sizeBytes
+        self.encrypted = encrypted
         self.frontmatter = frontmatter
         self.body = body
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, source, frontmatter, body
+        case id, source, encrypted, frontmatter, body
         case createdAtMs = "created_at_ms"
         case contentHash = "content_hash"
         case sizeBytes = "size_bytes"

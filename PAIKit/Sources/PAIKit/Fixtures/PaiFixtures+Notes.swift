@@ -57,8 +57,8 @@ extension PaiFixtures {
 
     public static let noteRevisions = #"""
         {"revisions":[
-          {"id":"r2","created_at_ms":1756595000000,"source":"ui","content_hash":"sha256:aa","size_bytes":1840},
-          {"id":"r1","created_at_ms":1756400000000,"source":"disk","content_hash":"sha256:bb","size_bytes":1620}
+          {"id":"r2","created_at_ms":1756595000000,"source":"ui","content_hash":"sha256:aa","size_bytes":1840,"encrypted":false},
+          {"id":"r1","created_at_ms":1756400000000,"source":"disk","content_hash":"sha256:bb","size_bytes":1620,"encrypted":false}
         ]}
         """#
 

@@ -668,6 +668,7 @@ private struct NoteRevisionsTab: View {
     @State private var openId: String?
     @State private var detail: NoteRevisionDetail?
     @State private var restoringId: String?
+    @State private var asking: NoteRevisionSummary?
 
     var body: some View {
         List {
@@ -693,11 +694,8 @@ private struct NoteRevisionsTab: View {
                             )
                         ) {
                             if openId == revision.id {
-                                if let detail {
-                                    Text(detail.body)
-                                        .font(.system(.footnote, design: .monospaced))
-                                        .foregroundStyle(PaiPalette.Semantic.textMuted)
-                                        .lineLimit(12)
+                                if let detail, detail.id == revision.id {
+                                    revisionWords(detail)
                                 } else {
                                     ProgressView()
                                 }
@@ -710,24 +708,20 @@ private struct NoteRevisionsTab: View {
                                             date: .abbreviated, time: .shortened)
                                     )
                                     .foregroundStyle(PaiPalette.Semantic.textPrimary)
-                                    Text(
-                                        "\(NoteWriteSource.historyLabel(revision.source)) · \(formatSize(revision.sizeBytes))"
-                                    )
+                                    HStack(spacing: 4) {
+                                        if isEncrypted(revision) {
+                                            Image(systemName: "lock.fill").accessibilityLabel("Encrypted")
+                                        }
+                                        Text(
+                                            "\(NoteWriteSource.historyLabel(revision.source)) · \(formatSize(revision.sizeBytes))"
+                                        )
+                                    }
                                     .font(PaiTypography.caption.font)
                                     .foregroundStyle(PaiPalette.Semantic.textMuted)
                                 }
                                 Spacer()
                                 Button {
-                                    Task {
-                                        restoringId = revision.id
-                                        let ok = await notes.restoreRevision(noteId: noteId, revisionId: revision.id)
-                                        restoringId = nil
-                                        toasts.show(
-                                            ok
-                                                ? "Restored — the current text now matches this version"
-                                                : (notes.loadError ?? "Could not restore this version"),
-                                            kind: ok ? .info : .error)
-                                    }
+                                    Task { await restoreOrAsk(revision) }
                                 } label: {
                                     if restoringId == revision.id {
                                         ProgressView()
@@ -748,6 +742,65 @@ private struct NoteRevisionsTab: View {
         .listStyle(.plain)
         .paiNotesListBackground()
         .task { await notes.loadRevisions(id: noteId) }
+        .confirmationDialog(
+            NoteRevisionWords.unencryptedRestoreTitle,
+            isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+            titleVisibility: .visible,
+            presenting: asking
+        ) { revision in
+            Button(NoteRevisionWords.unencryptedRestoreAction, role: .destructive) {
+                Task { await restore(revision) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(NoteRevisionWords.unencryptedRestoreMessage)
+        }
+    }
+
+    /// The lock shows from the list's own answer, or from the opened version's body on a server
+    /// that does not send it.
+    private func isEncrypted(_ revision: NoteRevisionSummary) -> Bool {
+        revision.isEncrypted(detail: detail?.id == revision.id ? detail : nil)
+    }
+
+    @ViewBuilder
+    private func revisionWords(_ detail: NoteRevisionDetail) -> some View {
+        switch notes.words(of: detail) {
+        case .words(let text):
+            Text(text)
+                .font(.system(.footnote, design: .monospaced))
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+                .lineLimit(12)
+        case .locked:
+            VStack(alignment: .leading, spacing: 2) {
+                Label(NoteRevisionWords.lockedTitle, systemImage: "lock.fill")
+                Text(NoteRevisionWords.lockedHint)
+            }
+            .font(PaiTypography.caption.font)
+            .foregroundStyle(PaiPalette.Semantic.textMuted)
+        }
+    }
+
+    private func restoreOrAsk(_ revision: NoteRevisionSummary) async {
+        restoringId = revision.id
+        let needsAsking = await notes.restoreNeedsConfirmation(noteId: noteId, revision: revision)
+        restoringId = nil
+        if needsAsking {
+            asking = revision
+        } else {
+            await restore(revision)
+        }
+    }
+
+    private func restore(_ revision: NoteRevisionSummary) async {
+        restoringId = revision.id
+        let ok = await notes.restoreRevision(noteId: noteId, revisionId: revision.id)
+        restoringId = nil
+        toasts.show(
+            ok
+                ? "Restored — the current text now matches this version"
+                : (notes.loadError ?? "Could not restore this version"),
+            kind: ok ? .info : .error)
     }
 
     private func formatSize(_ bytes: Int) -> String {
