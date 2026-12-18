@@ -1249,6 +1249,10 @@ public struct PaiApiClient: Sendable {
         try await send(path: "/api/me")
     }
 
+    public func getHelp() async throws -> HelpDocument {
+        try await send(path: "/api/help", query: [URLQueryItem(name: "client", value: "ios")])
+    }
+
     // MARK: VM folder browsing & favorites
 
     /// `agent` matters: every browsable path is a `/home/frederik/...` path that exists on both

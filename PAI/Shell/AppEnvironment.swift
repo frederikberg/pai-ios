@@ -169,6 +169,8 @@ final class AppEnvironment {
         /// the launcher's tile and the Me screens write into the same draft, and a waiting entry
         /// must go out whichever screen is open.
         let selfReports: SelfReportStore
+        /// The words of the welcome guide and Settings → Help, and whether the guide is up.
+        let help: HelpStore
     }
 
     nonisolated private static let backendURLKey = "backendURL"
@@ -592,7 +594,8 @@ final class AppEnvironment {
                     await LocationReporter.placeName(latitude: latitude, longitude: longitude)
                 },
                 capabilities: { [weak me] in me?.capabilities ?? .unknown }),
-            selfReports: selfReports
+            selfReports: selfReports,
+            help: HelpStore(api: client, storage: Self.persistentFilterStorage(defaults))
         )
         PlaybackController.shared.configure(
             api: client, transcript: transcript, sessions: sessions, toasts: toasts,

@@ -31,7 +31,7 @@ public enum SettingsScope: Sendable, Equatable {
 /// screen in the app; the list, its sections and who sees which are drawn from this.
 public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
     // Yours
-    case microphone, notifications, voices, appearance, location, devices, history, thisPhone
+    case microphone, notifications, voices, appearance, location, devices, history, thisPhone, help
     // Administration
     case system, alerts, mail, providers, models, integrations, voiceSound, agents, people, diagnostics
 
@@ -39,7 +39,8 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
 
     public var area: SettingsArea {
         switch self {
-        case .microphone, .notifications, .voices, .appearance, .location, .devices, .history, .thisPhone: .yours
+        case .microphone, .notifications, .voices, .appearance, .location, .devices, .history, .thisPhone, .help:
+            .yours
         case .system, .alerts, .mail, .providers, .models, .integrations, .voiceSound, .agents, .people,
             .diagnostics:
             .administration
@@ -56,6 +57,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .devices: "Devices & sign-ins"
         case .history: "History"
         case .thisPhone: "This iPhone"
+        case .help: "Help"
         case .system: "System"
         case .alerts: "Alerts & routing"
         case .mail: "Mail server"
@@ -79,6 +81,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .devices: "The phones and browsers signed in as you, and the keys your watch reaches your alarms with."
         case .history: "What this iPhone remembers of what you dictated and sent."
         case .thisPhone: "Notes kept for offline use, and what the app captured when it last crashed."
+        case .help: "What each part of PAI is, and what its signs and words mean."
         case .system: "What needs attention on the machine PAI runs on."
         case .alerts: "Who hears about each kind of alert, and which agent task picks them up."
         case .mail: "The account every mail from PAI goes out through."
@@ -102,6 +105,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .devices: "iphone"
         case .history: "clock.arrow.circlepath"
         case .thisPhone: "iphone.gen3"
+        case .help: "lifepreserver"
         case .system: "server.rack"
         case .alerts: "bell.badge.fill"
         case .mail: "envelope.fill"
@@ -124,6 +128,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .appearance, .history, .thisPhone: 0x475569
         case .location: 0x0284C7
         case .devices: 0x059669
+        case .help: 0x0D9488
         case .system, .alerts, .mail, .providers, .models, .integrations, .voiceSound, .agents, .people,
             .diagnostics:
             0x334155
@@ -141,7 +146,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
             case .notifications: return capabilities.canRegisterPush
             case .voices, .devices: return capabilities.canOpenPersonSettings
             case .location: return capabilities.canOpenWeather
-            case .microphone, .appearance, .history, .thisPhone: return true
+            case .microphone, .appearance, .history, .thisPhone, .help: return true
             default: return false
             }
         }

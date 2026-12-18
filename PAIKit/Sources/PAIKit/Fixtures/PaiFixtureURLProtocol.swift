@@ -304,6 +304,9 @@
             exact("GET", "/api/me") {
                 PaiFixtureLaunch.requestedRole() == "guest" ? PaiFixtures.meGuest : PaiFixtures.me
             },
+            exact("GET", "/api/help") {
+                PaiFixtureLaunch.requestedRole() == "guest" ? PaiFixtures.helpGuest : PaiFixtures.helpOwner
+            },
             exact("GET", "/api/agents") { PaiFixtures.agents },
             exact("GET", "/api/sessions") { sessionsFixtureBody() },
             exact("GET", "/api/sessions/search") { PaiFixtures.sessionSearchResults },
