@@ -366,7 +366,7 @@ struct ComposerBar: View {
                     onTemporaryNote: { showingTemporaryNote = true },
                     onSecretGrant: { secretGrantTarget = SecretGrantTarget(promptAt: currentSecretPrompt?.at) },
                     onRestorePreviousText: { draftStore.restorePreviousText(key: sessionID) },
-                    onCancel: { Task { await cancelSession() } },
+                    onStop: { Task { await stopSession() } },
                     onUndoSend: { Task { await undoSend() } },
                     onSendNow: { Task { await sendNow() } },
                     onMoveToBackground: { Task { await moveToBackground() } },
@@ -752,8 +752,8 @@ struct ComposerBar: View {
         }
     }
 
-    private func cancelSession() async {
-        // Errors are swallowed on purpose, matching the web exactly: tapping Cancel on a session
+    private func stopSession() async {
+        // Errors are swallowed on purpose, matching the web exactly: tapping Stop on a session
         // with nothing running, or with the agent disconnected, is a no-op either way.
         _ = try? await environment.connection?.apiClient.cancelSession(sessionId: sessionID)
     }

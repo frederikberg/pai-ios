@@ -232,8 +232,8 @@ extension PaiFixtures {
                   "app": null
                 },
                 {
-                  "id": "cancel",
-                  "name": "Cancel",
+                  "id": "stop",
+                  "name": "Stop",
                   "text": "Stops what PAI is doing right now.",
                   "symbol": null,
                   "app": null
@@ -648,8 +648,8 @@ extension PaiFixtures {
                   "app": null
                 },
                 {
-                  "id": "cancel",
-                  "name": "Cancel",
+                  "id": "stop",
+                  "name": "Stop",
                   "text": "Stops what PAI is doing right now.",
                   "symbol": null,
                   "app": null
