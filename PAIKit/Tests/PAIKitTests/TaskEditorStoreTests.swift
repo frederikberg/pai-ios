@@ -7,11 +7,11 @@ final class TaskEditorStoreTests: XCTestCase {
 
     private func detail(
         id: String = "t1", gateSource: String? = nil, sessionPolicy: TaskSessionPolicy = .fresh,
-        sessionId: String? = nil, enabled: Bool = true
+        sessionId: String? = nil, enabled: Bool = true, prompt: String = "check things"
     ) -> ScheduledTaskDetail {
         ScheduledTaskDetail(
             id: id, name: "Nightly sweep", enabled: enabled, environment: "default", workingDir: "/home/frederik",
-            prompt: "check things", appendSystemPrompt: nil, cadence: "0 9 * * *", timezone: "UTC",
+            prompt: prompt, appendSystemPrompt: nil, cadence: "0 9 * * *", timezone: "UTC",
             hasGate: gateSource != nil, gateRuntime: .bun, gateTimeoutSeconds: 30, sessionPolicy: sessionPolicy,
             sessionId: sessionId, quietPeriodMinutes: 60, supervisionEnabled: false, supervisionModel: nil,
             stopped: false, stoppedReason: nil, lastFireAtMs: nil, lastSuccessAtMs: nil,
@@ -170,6 +170,25 @@ final class TaskEditorStoreTests: XCTestCase {
 
         let updates = await api.updateCalls
         XCTAssertEqual(updates.last?.fields.enabled, false, "a save after Disable switched the task back on")
+    }
+
+    func testOnlyAnEditMadeSinceTheLastSaveIsUnsaved() async {
+        let api = FakeTaskEditorApi()
+        await api.setGetResult(.success(detail(id: "t1")))
+        let store = TaskEditorStore(taskId: "t1", api: api, timezone: "UTC")
+        await store.load()
+        XCTAssertFalse(store.hasUnsavedChanges, "a freshly loaded task reads as edited")
+
+        store.setScheduleMode(.manual)
+        XCTAssertTrue(store.hasUnsavedChanges)
+        store.setScheduleMode(.cadence)
+        XCTAssertFalse(store.hasUnsavedChanges)
+
+        store.fields.prompt = "check other things"
+        XCTAssertTrue(store.hasUnsavedChanges)
+        await api.setUpdateResult(.success(detail(id: "t1", prompt: "check other things")))
+        _ = await store.save()
+        XCTAssertFalse(store.hasUnsavedChanges, "a saved edit still reads as unsaved")
     }
 
     func testRunNowKeepsWhatIsTypedIntoTheForm() async {
