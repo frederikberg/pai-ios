@@ -59,6 +59,8 @@ struct TemporaryNoteSheet: View {
             }
         }
         .onAppear { contentFocused = true }
+        // A swipe down would drop the note with nothing kept; Cancel is the way out of one.
+        .interactiveDismissDisabled(!content.isEmpty)
         .accessibilityIdentifier("temporary-note-sheet")
     }
 }
