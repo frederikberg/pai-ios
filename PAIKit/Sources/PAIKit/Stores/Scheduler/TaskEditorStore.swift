@@ -5,6 +5,7 @@ public protocol TaskEditorApiClient: Sendable {
     func getSchedulerTask(taskId: String) async throws -> ScheduledTaskDetail
     func createSchedulerTask(fields: TaskWriteFields) async throws -> ScheduledTaskDetail
     func updateSchedulerTask(taskId: String, fields: TaskWriteFields) async throws -> ScheduledTaskDetail
+    func setSchedulerTaskEnabled(taskId: String, enabled: Bool) async throws -> ScheduledTaskDetail
     func deleteSchedulerTask(taskId: String) async throws
     func runSchedulerTaskNow(taskId: String, skipGate: Bool) async throws -> TaskRun
     func resetSchedulerTask(taskId: String) async throws -> ScheduledTaskDetail
@@ -285,11 +286,10 @@ public final class TaskEditorStore {
         await withBusy { taskId in try await self.api.clearSchedulerTaskStop(taskId: taskId) }
     }
 
+    /// Writes `enabled` alone: what is typed into the form and not saved stays unsaved.
     @discardableResult
     public func setEnabled(_ enabled: Bool) async -> Bool {
-        var toSave = fields
-        toSave.enabled = enabled
-        return await withBusy { taskId in try await self.api.updateSchedulerTask(taskId: taskId, fields: toSave) }
+        await withBusy { taskId in try await self.api.setSchedulerTaskEnabled(taskId: taskId, enabled: enabled) }
     }
 
     public func testRunGate() async -> SchedulerTestRunResult? {
@@ -307,15 +307,18 @@ public final class TaskEditorStore {
     }
 
     /// Every already-saved action (run now, reset, clear stop, enable/disable) shares the same
-    /// busy/error bookkeeping and the same "refresh `task`/`fields` from what came back" finish —
-    /// only the call itself differs.
+    /// busy/error bookkeeping and takes the task that came back. The form keeps what is typed into
+    /// it and not saved, as the web's does; only `enabled`, which no field of the form edits,
+    /// follows the answer, so a later Save does not switch the task back.
     private func withBusy(_ action: (String) async throws -> ScheduledTaskDetail) async -> Bool {
         guard let taskId else { return false }
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
         do {
-            adopt(try await action(taskId))
+            let answered = try await action(taskId)
+            task = answered
+            fields.enabled = answered.enabled
             return true
         } catch {
             errorMessage = (error as? PaiError)?.userMessage ?? "That action failed"

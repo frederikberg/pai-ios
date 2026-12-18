@@ -7,10 +7,10 @@ final class TaskEditorStoreTests: XCTestCase {
 
     private func detail(
         id: String = "t1", gateSource: String? = nil, sessionPolicy: TaskSessionPolicy = .fresh,
-        sessionId: String? = nil
+        sessionId: String? = nil, enabled: Bool = true
     ) -> ScheduledTaskDetail {
         ScheduledTaskDetail(
-            id: id, name: "Nightly sweep", enabled: true, environment: "default", workingDir: "/home/frederik",
+            id: id, name: "Nightly sweep", enabled: enabled, environment: "default", workingDir: "/home/frederik",
             prompt: "check things", appendSystemPrompt: nil, cadence: "0 9 * * *", timezone: "UTC",
             hasGate: gateSource != nil, gateRuntime: .bun, gateTimeoutSeconds: 30, sessionPolicy: sessionPolicy,
             sessionId: sessionId, quietPeriodMinutes: 60, supervisionEnabled: false, supervisionModel: nil,
@@ -142,6 +142,53 @@ final class TaskEditorStoreTests: XCTestCase {
 
         let calls = await api.runNowCalls
         XCTAssertEqual(calls.map(\.skipGate), [false])
+    }
+
+    // MARK: - actions on the saved task leave the form as typed
+
+    /// Disable writes `enabled` and nothing typed since the last save; the typed text stays in the
+    /// form, and the next Save keeps the task disabled.
+    func testDisablingSendsOnlyEnabledAndASaveAfterwardKeepsItOff() async {
+        let api = FakeTaskEditorApi()
+        await api.setGetResult(.success(detail(id: "t1")))
+        let store = TaskEditorStore(taskId: "t1", api: api, timezone: "UTC")
+        await store.load()
+        store.fields.prompt = "half-written new prompt"
+        await api.setUpdateResult(.success(detail(id: "t1", enabled: false)))
+
+        let ok = await store.setEnabled(false)
+
+        XCTAssertTrue(ok)
+        let enabledCalls = await api.enabledCalls
+        XCTAssertEqual(enabledCalls.map(\.enabled), [false])
+        let updatesBeforeSave = await api.updateCalls
+        XCTAssertTrue(updatesBeforeSave.isEmpty, "Disable wrote the whole form")
+        XCTAssertEqual(store.fields.prompt, "half-written new prompt")
+        XCTAssertEqual(store.task?.enabled, false)
+
+        _ = await store.save()
+
+        let updates = await api.updateCalls
+        XCTAssertEqual(updates.last?.fields.enabled, false, "a save after Disable switched the task back on")
+    }
+
+    func testRunNowKeepsWhatIsTypedIntoTheForm() async {
+        let api = FakeTaskEditorApi()
+        await api.setGetResult(.success(detail(id: "t1")))
+        await api.setRunNowResult(
+            .success(
+                TaskRun(
+                    id: "r1", taskId: "t1", trigger: .manual, disposition: .fired, reason: nil,
+                    sessionId: nil, gateStdout: nil, gateExitCode: nil, gateSkipped: false,
+                    runtimeWarned: false, budgetWarned: false, startedAtMs: 0, finishedAtMs: nil)))
+        let store = TaskEditorStore(taskId: "t1", api: api, timezone: "UTC")
+        await store.load()
+        store.fields.name = "Renamed, not saved"
+
+        let ok = await store.runNow()
+
+        XCTAssertTrue(ok)
+        XCTAssertEqual(store.fields.name, "Renamed, not saved")
     }
 
     // MARK: - delete / runNow are no-ops while creating

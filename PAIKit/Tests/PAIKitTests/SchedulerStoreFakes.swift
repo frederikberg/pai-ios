@@ -49,6 +49,7 @@ actor FakeTaskEditorApi: TaskEditorApiClient {
     private(set) var runNowCalls: [(taskId: String, skipGate: Bool)] = []
     private(set) var resetCalls: [String] = []
     private(set) var clearStopCalls: [String] = []
+    private(set) var enabledCalls: [(taskId: String, enabled: Bool)] = []
 
     var getResult: Result<ScheduledTaskDetail, PaiError>?
     var createResult: Result<ScheduledTaskDetail, PaiError>?
@@ -93,6 +94,15 @@ actor FakeTaskEditorApi: TaskEditorApiClient {
 
     func updateSchedulerTask(taskId: String, fields: TaskWriteFields) async throws -> ScheduledTaskDetail {
         updateCalls.append((taskId: taskId, fields: fields))
+        guard let updateResult else { throw PaiError.transport("no updateResult scripted") }
+        switch updateResult {
+        case let .success(task): return task
+        case let .failure(error): throw error
+        }
+    }
+
+    func setSchedulerTaskEnabled(taskId: String, enabled: Bool) async throws -> ScheduledTaskDetail {
+        enabledCalls.append((taskId: taskId, enabled: enabled))
         guard let updateResult else { throw PaiError.transport("no updateResult scripted") }
         switch updateResult {
         case let .success(task): return task

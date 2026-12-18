@@ -1126,6 +1126,13 @@ public struct PaiApiClient: Sendable {
         try await send(path: "/api/scheduler/tasks/\(taskId)", method: "PATCH", body: try Self.jsonBody(fields))
     }
 
+    /// Switches the task on or off and nothing else: the body names `enabled` alone.
+    public func setSchedulerTaskEnabled(taskId: String, enabled: Bool) async throws -> ScheduledTaskDetail {
+        struct Body: Encodable { let enabled: Bool }
+        return try await send(
+            path: "/api/scheduler/tasks/\(taskId)", method: "PATCH", body: try Self.jsonBody(Body(enabled: enabled)))
+    }
+
     public func deleteSchedulerTask(taskId: String) async throws {
         try await sendDiscardingResponse(path: "/api/scheduler/tasks/\(taskId)", method: "DELETE")
     }
