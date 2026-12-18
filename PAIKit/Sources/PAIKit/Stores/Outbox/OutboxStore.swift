@@ -545,7 +545,7 @@ public final class OutboxStore {
         if paiError.isSessionNotActive { return true }
         switch paiError {
         case let .detail(_, statusCode), let .http(statusCode, _):
-            return statusCode >= 500 || statusCode == 429
+            return PaiError.isRetryableStatus(statusCode)
         case .transport:
             return true
         case .decoding:

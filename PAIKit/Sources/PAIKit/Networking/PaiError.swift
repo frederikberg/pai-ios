@@ -58,13 +58,19 @@ public enum PaiError: Error, Equatable {
         return false
     }
 
+    /// A status after which the same request may succeed when sent again: the server failing or
+    /// busy, a timeout, too early, too many requests. Every queue that sends again asks this.
+    public static func isRetryableStatus(_ statusCode: Int) -> Bool {
+        statusCode >= 500 || [408, 425, 429].contains(statusCode)
+    }
+
     /// The server understood the request and refused it, so sending the same request again gets
     /// the same answer. Authentication, timeouts and rate limits are not verdicts on the request
     /// and are excluded; so is a 404, which callers that care already ask for as an outcome.
     public var isPermanentRejection: Bool {
         switch self {
         case .detail(_, let statusCode), .http(let statusCode, _):
-            return (400..<500).contains(statusCode) && ![401, 403, 404, 408, 429].contains(statusCode)
+            return (400..<500).contains(statusCode) && ![401, 403, 404, 408, 425, 429].contains(statusCode)
         case .transport, .decoding:
             return false
         }
