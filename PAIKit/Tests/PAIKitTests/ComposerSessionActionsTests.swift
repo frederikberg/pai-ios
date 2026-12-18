@@ -6,15 +6,15 @@ import XCTest
 /// says. The view only draws what these return.
 final class ComposerSessionActionsTests: XCTestCase {
 
-    func testTheSessionActionsFurtherDownAreCancelUndoSendSendNowThenMoveToBackground() {
+    func testTheSessionActionsFurtherDownAreStopUndoSendSendNowThenMoveToBackground() {
         let entries = ComposerSessionAction.entries(hasSession: true, offersProcessActions: true)
 
-        XCTAssertEqual(entries.map(\.title), ["Cancel", "Undo send", "Send now", "Move to background"])
+        XCTAssertEqual(entries.map(\.title), ["Stop", "Undo send", "Send now", "Move to background"])
     }
 
-    func testAnUltraFastSessionKeepsCancelAndUndoButHasNoProcessToSendNowOrBackground() {
+    func testAnUltraFastSessionKeepsStopAndUndoButHasNoProcessToSendNowOrBackground() {
         XCTAssertEqual(
-            ComposerSessionAction.entries(hasSession: true, offersProcessActions: false), [.cancel, .undoSend])
+            ComposerSessionAction.entries(hasSession: true, offersProcessActions: false), [.stop, .undoSend])
     }
 
     func testBeforeASessionExistsNoSessionActionIsOffered() {

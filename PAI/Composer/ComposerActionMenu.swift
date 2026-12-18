@@ -4,7 +4,7 @@ import SwiftUI
 /// The plus button's menu — a native `Menu`, matching the "must feel native" constraint directly
 /// rather than porting the web's absolutely-positioned popover. Item order mirrors the web's plus
 /// menu (`MessageInput.tsx`): the secret grant first, so a long menu never has to be scrolled to
-/// reach it. `Cancel` needs only a session to exist; `Grant Secret Access` needs
+/// reach it. `Stop` needs only a session to exist; `Grant Secret Access` needs
 /// the server to say this particular one is grantable — the two are gated separately rather than
 /// both riding `hasSession`.
 struct ComposerActionMenu: View {
@@ -60,9 +60,9 @@ struct ComposerActionMenu: View {
     var onTemporaryNote: () -> Void
     var onSecretGrant: () -> Void
     var onRestorePreviousText: () -> Void
-    /// Cancel, Undo send, Send now and Move to background — each a session action, drawn in the
+    /// Stop, Undo send, Send now and Move to background — each a session action, drawn in the
     /// order ``ComposerSessionAction/entries(hasSession:offersProcessActions:)`` gives them.
-    var onCancel: () -> Void
+    var onStop: () -> Void
     var onUndoSend: () -> Void = {}
     var onSendNow: () -> Void = {}
     var onMoveToBackground: () -> Void = {}
@@ -248,12 +248,12 @@ struct ComposerActionMenu: View {
     }
 
     private static func role(for action: ComposerSessionAction) -> ButtonRole? {
-        action == .cancel ? .destructive : nil
+        action == .stop ? .destructive : nil
     }
 
     private func perform(_ action: ComposerSessionAction) {
         switch action {
-        case .cancel: onCancel()
+        case .stop: onStop()
         case .undoSend: onUndoSend()
         case .sendNow: onSendNow()
         case .moveToBackground: onMoveToBackground()

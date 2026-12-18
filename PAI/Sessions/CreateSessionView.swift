@@ -749,7 +749,7 @@ struct CreateSessionView: View {
                     onTemporaryNote: { showingTemporaryNote = true },
                     onSecretGrant: {},
                     onRestorePreviousText: { drafts.restorePreviousText(key: DraftKey.newSession) },
-                    onCancel: {},
+                    onStop: {},
                     onStartCallAfterSend: { startCallAfterSend(voiceController) }
                 )
 

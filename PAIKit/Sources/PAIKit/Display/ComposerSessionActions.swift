@@ -1,14 +1,14 @@
 import Foundation
 
 /// The session actions of the composer's plus menu. Grant Secret Access opens the menu, so it is
-/// reached without scrolling a long one; Cancel, Undo send, Send now and Move to background sit
+/// reached without scrolling a long one; Stop, Undo send, Send now and Move to background sit
 /// further down, in that order. The web's plus menu places them the same way (`MessageInput.tsx`).
 ///
 /// The order and the gating live here, as values, so a unit test proves them on Linux; the menu
 /// itself (`ComposerActionMenu`) only draws what ``leading(canGrantSecretAccess:)`` and
 /// ``entries(hasSession:offersProcessActions:)`` return.
 public enum ComposerSessionAction: String, CaseIterable, Sendable, Equatable {
-    case cancel
+    case stop
     case undoSend
     case sendNow
     case moveToBackground
@@ -29,12 +29,12 @@ public enum ComposerSessionAction: String, CaseIterable, Sendable, Equatable {
     ///     apply, and the pod answers `not_applicable` if asked.
     public static func entries(hasSession: Bool, offersProcessActions: Bool) -> [ComposerSessionAction] {
         guard hasSession else { return [] }
-        return offersProcessActions ? [.cancel, .undoSend, .sendNow, .moveToBackground] : [.cancel, .undoSend]
+        return offersProcessActions ? [.stop, .undoSend, .sendNow, .moveToBackground] : [.stop, .undoSend]
     }
 
     public var title: String {
         switch self {
-        case .cancel: return "Cancel"
+        case .stop: return "Stop"
         case .undoSend: return "Undo send"
         case .sendNow: return "Send now"
         case .moveToBackground: return "Move to background"
@@ -44,7 +44,7 @@ public enum ComposerSessionAction: String, CaseIterable, Sendable, Equatable {
 
     public var systemImage: String {
         switch self {
-        case .cancel: return "stop.fill"
+        case .stop: return "stop.fill"
         case .undoSend: return "arrow.uturn.backward.circle"
         case .sendNow: return "bolt.fill"
         case .moveToBackground: return "arrow.down.to.line"
