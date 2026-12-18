@@ -334,20 +334,20 @@ struct TranscriptCardKindView: View {
         MeRowView(content: content)
     }
 
-    /// Mirrors the web's `toolIcon` — bash/read/edit/grep/glob/agent/web/skill/mcp, default
-    /// terminal. Kept as SF Symbol names rather than the web's icon components.
+    /// Mirrors the web's `toolIcon`: one SF Symbol per `MessageRouting.toolFamily`, terminal for
+    /// any other tool.
     fileprivate static func toolIcon(_ name: String) -> String {
-        let lower = name.lowercased()
-        if lower == "bash" { return "terminal" }
-        if lower == "read" { return "doc.text" }
-        if lower.contains("edit") || lower == "write" || lower == "multiedit" { return "pencil" }
-        if lower == "grep" { return "magnifyingglass" }
-        if lower == "glob" { return "folder" }
-        if lower.contains("agent") || lower == "task" { return "cpu" }
-        if lower == "websearch" || lower == "webfetch" { return "globe" }
-        if lower == "skill" { return "bolt" }
-        if lower.hasPrefix("mcp__") { return "puzzlepiece" }
-        return "terminal"
+        switch MessageRouting.toolFamily(name) {
+        case "read": "doc.text"
+        case "edit": "pencil"
+        case "grep": "magnifyingglass"
+        case "glob": "folder"
+        case "agent": "cpu"
+        case "websearch": "globe"
+        case "skill": "bolt"
+        case "mcp": "puzzlepiece"
+        default: "terminal"
+        }
     }
 
     fileprivate static func systemIcon(_ subtype: String?) -> String {
