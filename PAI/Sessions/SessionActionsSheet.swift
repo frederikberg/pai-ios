@@ -34,7 +34,7 @@ struct SessionActionsSheet: View {
             Group {
                 if let actions {
                     RootActionsList(
-                        actions: actions, isOwner: me.isOwner, machines: machines.machines, toasts: toasts,
+                        actions: actions, capabilities: me.capabilities, machines: machines.machines, toasts: toasts,
                         path: $path, onSearch: searchAction, onOpenTerminal: terminalAction
                     ) {
                         actions.deleteNow()
@@ -136,7 +136,8 @@ struct SessionActionsSheet: View {
         case .rename:
             RenameActionView(actions: actions, toasts: toasts, onDone: { dismiss() })
         case .timeout:
-            IdleTimeoutActionView(actions: actions, toasts: toasts)
+            IdleTimeoutActionView(
+                actions: actions, toasts: toasts, offersNeverClose: me.capabilities.canKeepSessionsOpen)
         case .export:
             ExportActionView(actions: actions)
         case .supervision:
@@ -164,7 +165,7 @@ private struct RootActionsList: View {
     @Environment(AppEnvironment.self) private var environment
 
     let actions: SessionActionsStore
-    let isOwner: Bool
+    let capabilities: Capabilities
     let machines: [Machine]
     let toasts: ToastCenter
     @Binding var path: [ActionsRoute]
@@ -196,7 +197,7 @@ private struct RootActionsList: View {
                     .accessibilityIdentifier("open-terminal")
                 }
 
-                if isOwner {
+                if capabilities.canManageSessions {
                     Button {
                         path.append(.rename)
                     } label: {
@@ -227,7 +228,8 @@ private struct RootActionsList: View {
                 // read-only, whether or not one is attached yet — `SupervisionView` itself
                 // decides between an attach offer and a read-only view once it has asked.
                 // A supervisor's own transcript would carry a no-memory session's content into memory.
-                if !(session.kind.map(sessionKindsWithoutProcess.contains) ?? false),
+                if capabilities.canSuperviseSessions,
+                    !(session.kind.map(sessionKindsWithoutProcess.contains) ?? false),
                     !(session.kind.map(sessionKindsPodResident.contains) ?? false),
                     !session.isNoMemory
                 {
@@ -244,7 +246,7 @@ private struct RootActionsList: View {
                 // swipe both already use for this exact question.
                 // Binding a no-memory session to a spec would carry its content somewhere that
                 // outlives it.
-                if !session.isNoMemory {
+                if capabilities.canOpenArc, !session.isNoMemory {
                     Button(action: onOpenSpec) {
                         Label("Spec", systemImage: "shippingbox")
                     }
@@ -281,7 +283,9 @@ private struct RootActionsList: View {
                     Label("Export transcript…", systemImage: "square.and.arrow.down")
                 }
 
-                if SessionTransfer.isAvailable(for: session, isOwner: isOwner, machines: machines) {
+                if SessionTransfer.isAvailable(
+                    for: session, isOwner: capabilities.canTransferSessions, machines: machines)
+                {
                     Button {
                         path.append(.transfer)
                     } label: {
@@ -289,7 +293,7 @@ private struct RootActionsList: View {
                     }
                 }
 
-                if isOwner {
+                if capabilities.canManageSessions {
                     Button {
                         path.append(.timeout)
                     } label: {
@@ -461,6 +465,7 @@ private struct RenameActionView: View {
 private struct IdleTimeoutActionView: View {
     let actions: SessionActionsStore
     let toasts: ToastCenter
+    let offersNeverClose: Bool
 
     /// `nil` follows the deployment default and `0` never closes — the two values the API takes
     /// for those, so nothing here has to know what the default currently is.
@@ -469,10 +474,14 @@ private struct IdleTimeoutActionView: View {
         ("Never close", 0),
     ]
 
+    private var offeredChoices: [(label: String, minutes: Int?)] {
+        offersNeverClose ? Self.choices : Self.choices.filter { $0.minutes != 0 }
+    }
+
     var body: some View {
         List {
             Section {
-                ForEach(Self.choices, id: \.label) { choice in
+                ForEach(offeredChoices, id: \.label) { choice in
                     Button {
                         Task {
                             if !(await actions.setIdleTimeout(minutes: choice.minutes)) {
