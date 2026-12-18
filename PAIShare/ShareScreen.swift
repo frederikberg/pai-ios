@@ -1,8 +1,8 @@
 import PAIKit
 import SwiftUI
 
-/// One screen for everything shared into the app: it becomes a todo, a note, or files waiting on
-/// a session's draft.
+/// One screen for everything shared into the app: it becomes a todo, a note, files waiting on a
+/// session's draft, or a message to the trainer.
 struct ShareScreen: View {
     let providers: [NSItemProvider]
     let credentials: SharedCredentials?
@@ -23,6 +23,8 @@ struct ShareScreen: View {
                                 sharedText: loaded.todoText, link: loaded.todoLink, files: loaded.files),
                             note: ShareNoteStore(
                                 sharedText: loaded.todoText, link: loaded.todoLink, files: loaded.files),
+                            trainer: ShareTrainerStore(sharedText: loaded.todoText, files: loaded.files),
+                            picturesOnly: loaded.picturesOnly,
                             client: client,
                             close: close)
                     } else {
@@ -71,6 +73,8 @@ private struct ShareFlowView: View {
     @State var store: ShareStore
     @State var todo: ShareTodoStore
     @State var note: ShareNoteStore
+    @State var trainer: ShareTrainerStore
+    let picturesOnly: Bool
     let client: PaiApiClient
     let close: () -> Void
 
@@ -117,7 +121,8 @@ private struct ShareFlowView: View {
         let targets = ShareTarget.offered(to: Capabilities(me: me))
         todo.start(client)
         note.start(client)
-        target = targets.first ?? .session
+        trainer.start(TrainerAsk(backend: client))
+        target = ShareTarget.preselected(among: targets, picturesOnly: picturesOnly)
         offered = targets
     }
 
@@ -142,6 +147,7 @@ private struct ShareFlowView: View {
             case .todo: ShareTodoSection(todo: todo, close: close)
             case .note: ShareNoteSection(note: note, close: close)
             case .session: sessionSections
+            case .trainer: ShareTrainerSection(trainer: trainer, close: close)
             }
         }
         // On the list, not on the sessions' section: a section hands a task to each of its rows.

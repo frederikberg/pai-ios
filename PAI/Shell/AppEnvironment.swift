@@ -216,7 +216,7 @@ final class AppEnvironment {
         self.todosPlace = TodosPlace(storage: Self.persistentFilterStorage(defaults))
         self.todoEntryDrafts = TodoEntryDrafts(storage: Self.persistentFilterStorage(defaults))
         self.encryption = Self.makeEncryption()
-        self.router = Router(gate: .needsConfiguration)
+        self.router = Router(gate: .needsConfiguration, storage: Self.persistentFilterStorage(defaults))
         router.sleepMode = sleepMode
         sleepMode.onSleepBegan = { [weak self] in Task { @MainActor in self?.sleepBegan() } }
         encryption.onKeyChange = { [weak self] key in self?.keyChanged(key) }
@@ -283,7 +283,9 @@ final class AppEnvironment {
         PlaybackController.shared.reset()
         connection = nil
         lastAuthFailure = nil
-        router = Router(gate: .needsConfiguration)
+        // The next person to sign in has no session of this one's apps.
+        router.forgetAppSessions()
+        router = Router(gate: .needsConfiguration, storage: Self.persistentFilterStorage(defaults))
         router.sleepMode = sleepMode
     }
 

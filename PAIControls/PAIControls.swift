@@ -11,6 +11,7 @@ struct PAIControls: WidgetBundle {
         QuickActionsControl()
         AlarmControl()
         NewTodoControl()
+        TrainerControl()
     }
 }
 
@@ -51,5 +52,19 @@ struct NewTodoControl: ControlWidget {
         }
         .displayName("New todo")
         .description("Add a todo in PAI.")
+    }
+}
+
+/// Opens the Trainer with the keyboard up, from Control Center, the Lock Screen or the Action
+/// button.
+struct TrainerControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.frederikberg.pai.controls.trainer") {
+            ControlWidgetButton(action: OpenTrainerIntent()) {
+                Label("Trainer", systemImage: "graduationcap.fill")
+            }
+        }
+        .displayName("Trainer")
+        .description("Open the Trainer in PAI, ready to type or paste.")
     }
 }

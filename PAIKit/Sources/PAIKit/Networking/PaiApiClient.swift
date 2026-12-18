@@ -582,6 +582,16 @@ public struct PaiApiClient: Sendable {
         return result
     }
 
+    /// The session an app shows as its whole screen. The first read starts one; owner only.
+    public func getAppSession(appId: String) async throws -> AppSessionResponse {
+        try await send(path: "/api/apps/\(appId)/session")
+    }
+
+    /// Starts a new session for the app. The one it showed returns to the session list.
+    public func freshAppSession(appId: String) async throws -> AppSessionResponse {
+        try await send(path: "/api/apps/\(appId)/session/fresh", method: "POST", body: nil, contentType: nil)
+    }
+
     public func getMessages(sessionId: String, page: MessagesPage) async throws -> [Message] {
         var query: [URLQueryItem] = []
         switch page {

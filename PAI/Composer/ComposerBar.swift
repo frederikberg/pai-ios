@@ -101,6 +101,12 @@ struct ComposerBar: View {
             } else if let draftStore, let voiceController = environment.connection?.voice {
                 drivableComposer(draftStore: draftStore, voiceController: voiceController)
                     .fixtureFact("composer", "drivable")
+                    // A composer built after the keyboard was asked for (the session had to be
+                    // started first) takes it as it appears.
+                    .onAppear {
+                        guard !isFeedback, AppSessionTyping.shared.take(sessionID: sessionID) else { return }
+                        draftStore.requestComposerFocus(key: sessionID)
+                    }
                     .fixtureFact("composerDraft", draftStore.draft(for: sessionID).text)
             } else {
                 Color.clear.frame(height: ComposerTextEditor.minHeight)

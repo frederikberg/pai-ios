@@ -15,7 +15,7 @@ extension PaiApiClient: ShareNoteBackend {}
 
 /// Where the share sheet can put what was shared.
 public enum ShareTarget: String, CaseIterable, Sendable, Identifiable {
-    case todo, note, session
+    case todo, note, session, trainer
 
     public var id: String { rawValue }
 
@@ -24,6 +24,7 @@ public enum ShareTarget: String, CaseIterable, Sendable, Identifiable {
         case .todo: "Todo"
         case .note: "Note"
         case .session: "Session"
+        case .trainer: "Trainer"
         }
     }
 
@@ -35,8 +36,17 @@ public enum ShareTarget: String, CaseIterable, Sendable, Identifiable {
             case .todo: capabilities.canOpenTodos
             case .note: capabilities.canOpenNotes
             case .session: true
+            case .trainer: capabilities.canOpenTrainer
             }
         }
+    }
+
+    /// The target the share screen opens on. Pictures and nothing else open on the trainer for
+    /// whoever has it: a screenshot of a question is what gets shared to it, and it is sent with
+    /// one tap. Anything else opens on the first target offered.
+    public static func preselected(among offered: [ShareTarget], picturesOnly: Bool) -> ShareTarget {
+        if picturesOnly, offered.contains(.trainer) { return .trainer }
+        return offered.first ?? .session
     }
 }
 

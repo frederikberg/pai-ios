@@ -38,6 +38,8 @@ public enum AppRegistry {
     public static let reportsID = "reports"
     public static let sessionsID = "sessions"
     public static let notificationsID = "notifications"
+    /// The Trainer: the id the server knows the app's session by (`/api/apps/trainer/session`).
+    public static let trainerID = "trainer"
 
     public static let all: [AppEntry] = [
         AppEntry(id: sessionsID, title: "Sessions", systemImage: "bubble.left.and.bubble.right", route: nil),
@@ -74,6 +76,9 @@ public enum AppRegistry {
         AppEntry(
             id: "browser", title: "Browser", systemImage: "globe", route: .browserList,
             isAvailable: { $0.canOpenBrowser }),
+        AppEntry(
+            id: trainerID, title: "Trainer", systemImage: "graduationcap", route: .trainer,
+            isAvailable: { $0.canOpenTrainer }),
     ]
 
     /// What the Open items quick action opens: a screen of the Reports app, with no tile of its own.

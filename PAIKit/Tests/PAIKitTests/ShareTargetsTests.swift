@@ -198,7 +198,7 @@ final class ShareTargetsTests: XCTestCase {
     // MARK: Who is offered what
 
     func testAGuestIsNotOfferedANoteAndAnUnknownPersonOnlyTheSession() {
-        XCTAssertEqual(ShareTarget.offered(to: Capabilities(role: .owner)), [.todo, .note, .session])
+        XCTAssertEqual(ShareTarget.offered(to: Capabilities(role: .owner)), [.todo, .note, .session, .trainer])
         XCTAssertEqual(ShareTarget.offered(to: Capabilities(role: .guest)), [.todo, .session])
         XCTAssertEqual(ShareTarget.offered(to: .unknown), [.session])
     }

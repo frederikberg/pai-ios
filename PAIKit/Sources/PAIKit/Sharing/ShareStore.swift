@@ -148,7 +148,7 @@ public final class ShareStore {
         phase = .sent(destination)
     }
 
-    private static func message(for error: Error) -> String {
+    static func message(for error: Error) -> String {
         guard let paiError = error as? PaiError else { return error.localizedDescription }
         if paiError.isAuthenticationFailure { return "PAI refused the sign-in. Open the app and sign in again." }
         switch paiError {

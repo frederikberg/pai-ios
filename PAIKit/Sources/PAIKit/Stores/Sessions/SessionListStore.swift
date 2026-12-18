@@ -254,8 +254,11 @@ public final class SessionListStore {
         // from its worker's own menu) lands in this same synced store so a chat view can find it
         // by id — neither may ever surface as a row of its own here. A spoken Computer
         // conversation is not one of these: it belongs in the list exactly like any other
-        // conversation, it simply cannot be typed into once opened.
-        let withoutSubagents = scoped.filter { $0.session.kind != .subagent && $0.session.kind != .supervisor }
+        // conversation, it simply cannot be typed into once opened. The session an app shows as
+        // its own screen is held here for that screen and is no row either.
+        let withoutSubagents = scoped.filter {
+            $0.session.kind != .subagent && $0.session.kind != .supervisor && $0.session.app == nil
+        }
         let matched =
             isIdQuery
             ? withoutSubagents.filter { SessionFilterMatch.sessionIdMatches(filterQueryText, session: $0.session) }
@@ -357,6 +360,18 @@ public final class SessionListStore {
         }
         place(session)
         sortSynced()
+    }
+
+    /// Puts the session an app shows where its screen finds it, and takes the app's mark off any
+    /// other row, so a session it showed before is a row of the list again without waiting for the
+    /// next sync.
+    public func adoptAppSession(_ session: Session) {
+        for index in syncedSessions.indices
+        where syncedSessions[index].app == session.app && syncedSessions[index].id != session.id {
+            syncedSessions[index].app = nil
+        }
+        unknownSessionIds.remove(session.id)
+        upsertSession(session)
     }
 
     /// Puts the row a clone created, or the row a reset changed, into the list.
@@ -556,9 +571,13 @@ public final class SessionListStore {
                 q: nil, window: nil
             )
         else { return }
+        // The page holds no session an app shows; one its app opened before this load stays, or
+        // that app's screen would lose the row it is drawn from.
+        let listed = Set(page.sessions.map(\.id))
+        let shownByApps = syncedSessions.filter { $0.app != nil && !listed.contains($0.id) }
         placements = [:]
-        page.sessions.forEach(place)
-        syncedSessions = page.sessions
+        syncedSessions = page.sessions + shownByApps
+        syncedSessions.forEach(place)
         sortSynced()
         // The server's own clock, not this device's: a phone running ahead would otherwise skip
         // every write between the server's now and its own.
