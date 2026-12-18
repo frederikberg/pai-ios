@@ -75,6 +75,15 @@ struct FilePreviewViewer: View {
                     }
                 }
         )
+        // Below the gesture, so a drag inside the panel's text scrolls it instead of dismissing.
+        .overlay(alignment: .bottom) { textPanel }
+    }
+
+    @ViewBuilder
+    private var textPanel: some View {
+        if let panel = shown.textPanel {
+            ImageTextPanel(target: panel)
+        }
     }
 
     /// Swiping right shows the previous (older) picture, as in Photos. One step at a time: a swipe
@@ -269,6 +278,10 @@ struct FilePreviewTarget: Identifiable {
         let step: Step
     }
     let stepping: Stepping?
+
+    /// What the viewer offers under a picture that can go to the model as text, for the callers
+    /// that know where the picture belongs (a draft, a sent message); `nil` everywhere else.
+    var textPanel: ImageTextPanelTarget?
 
     /// - Parameter kind: the file's kind when the filename does not say (a canteen PDF whose mail
     ///   name has no extension); defaults to what the filename's extension says.

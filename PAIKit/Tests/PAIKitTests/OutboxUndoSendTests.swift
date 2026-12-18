@@ -47,6 +47,12 @@ private final class RecordingDraftsApi: DraftsFetching, @unchecked Sendable {
     func removeDraftAttachment(key: String, attachmentId: String) async throws {
         lock.withLock { _removed.append(attachmentId) }
     }
+    func setDraftAttachmentReadAs(key: String, attachmentId: String, readAs: String) async throws -> DraftAttachment {
+        throw PaiError.transport("not used")
+    }
+    func getDraftAttachmentText(key: String, attachmentId: String) async throws -> DraftAttachmentText {
+        throw PaiError.transport("not used")
+    }
 }
 
 /// A sender whose POSTs a test releases one by one, and whose withdraw answers are scripted — so

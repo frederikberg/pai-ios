@@ -263,6 +263,24 @@ private final class FakeDraftsFetching: DraftsFetching, @unchecked Sendable {
         record("removeDraftAttachment:\(key):\(attachmentId)")
     }
 
+    /// What `setDraftAttachmentReadAs` answers: the row it was asked about as the server then holds
+    /// it, or a refusal when `readAsRefusal` is set.
+    var readAsRefusal: PaiError?
+    var readAsAnswer: DraftAttachment?
+    var attachmentText = DraftAttachmentText(textState: "ready", text: "text read")
+
+    func setDraftAttachmentReadAs(key: String, attachmentId: String, readAs: String) async throws -> DraftAttachment {
+        record("setDraftAttachmentReadAs:\(key):\(attachmentId):\(readAs)")
+        if let readAsRefusal { throw readAsRefusal }
+        guard let readAsAnswer else { throw PaiError.transport("no answer scripted") }
+        return readAsAnswer
+    }
+
+    func getDraftAttachmentText(key: String, attachmentId: String) async throws -> DraftAttachmentText {
+        record("getDraftAttachmentText:\(key):\(attachmentId)")
+        return attachmentText
+    }
+
     private func record(_ entry: String) {
         lock.lock()
         _callLog.append(entry)
@@ -1105,6 +1123,89 @@ final class DraftStoreTests: XCTestCase {
 
         XCTAssertEqual(store.draft(for: "s1").attachments, [])
         XCTAssertTrue(fake.callLog.contains("removeDraftAttachment:s1:\(uploaded.id)"))
+    }
+
+    private func pictureRow(
+        id: String = "a1", readAs: String = "image", textState: String? = nil, chars: Int = 0
+    ) -> DraftAttachment {
+        DraftAttachment(
+            id: id, filename: "quiz.png", path: "/tmp/quiz.png", size: 10, contentType: "image/png",
+            state: "stored", createdAt: "t1", readAs: readAs, textState: textState, textChars: chars)
+    }
+
+    /// The switch shows at once and then takes the server's row, whose reading has begun.
+    func testSettingReadAsTextShowsAtOnceAndAdoptsTheServersRow() async {
+        let fake = FakeDraftsFetching()
+        fake.readAsAnswer = pictureRow(id: "attachment-quiz.png", readAs: "text", textState: "reading")
+        let store = listedDraftStore(api: fake, scheduler: InstantDraftScheduler())
+        _ = await store.addAttachment(
+            key: "s1", file: PaiFileUpload(filename: "quiz.png", mimeType: "image/png", data: Data("b".utf8)),
+            id: "a1")
+        let before = store.draft(for: "s1").attachments
+
+        let problem = await store.setReadAs(key: "s1", attachmentId: before[0].id, readAs: "text")
+
+        XCTAssertNil(problem)
+        XCTAssertTrue(fake.callLog.contains("setDraftAttachmentReadAs:s1:\(before[0].id):text"))
+        XCTAssertEqual(store.draft(for: "s1").attachments.first?.readAs, "text")
+        XCTAssertEqual(store.draft(for: "s1").attachments.first?.textState, "reading")
+    }
+
+    /// A refusal puts the row back as it was and names the server's own reason.
+    func testRefusedReadAsRestoresTheRowAndSaysWhy() async {
+        let fake = FakeDraftsFetching()
+        fake.readAsRefusal = PaiError.from(
+            statusCode: 400,
+            body: Data(#"{"detail":"Only JPEG, PNG, GIF and WebP pictures can be sent as text."}"#.utf8))
+        let store = listedDraftStore(api: fake, scheduler: InstantDraftScheduler())
+        _ = await store.addAttachment(
+            key: "s1", file: PaiFileUpload(filename: "quiz.png", mimeType: "image/png", data: Data("b".utf8)),
+            id: "a1")
+        let before = store.draft(for: "s1").attachments
+
+        let problem = await store.setReadAs(key: "s1", attachmentId: before[0].id, readAs: "text")
+
+        XCTAssertEqual(problem, "Only JPEG, PNG, GIF and WebP pictures can be sent as text.")
+        XCTAssertEqual(store.draft(for: "s1").attachments, before)
+    }
+
+    /// Asking for what the row already has, or for a row the draft no longer holds, sends nothing.
+    func testReadAsOnAnUnchangedOrMissingRowSendsNothing() async {
+        let fake = FakeDraftsFetching()
+        let store = listedDraftStore(api: fake, scheduler: InstantDraftScheduler())
+        _ = await store.addAttachment(
+            key: "s1", file: PaiFileUpload(filename: "quiz.png", mimeType: "image/png", data: Data("b".utf8)),
+            id: "a1")
+        let row = store.draft(for: "s1").attachments[0]
+
+        _ = await store.setReadAs(key: "s1", attachmentId: row.id, readAs: "image")
+        _ = await store.setReadAs(key: "s1", attachmentId: "gone", readAs: "text")
+
+        XCTAssertFalse(fake.callLog.contains { $0.hasPrefix("setDraftAttachmentReadAs") })
+    }
+
+    /// A reading finishing on the server reaches the composer through the ordinary sync: the row
+    /// differs only in its reading, and that is a change.
+    func testSyncAdoptsAReadingThatFinished() async {
+        let fake = FakeDraftsFetching()
+        fake.remoteDrafts = [
+            Draft(
+                key: "s1", text: "", sessionType: nil, workingDir: nil, updatedAt: nil, version: 1,
+                attachments: [pictureRow(readAs: "text", textState: "reading")])
+        ]
+        let store = listedDraftStore(api: fake, scheduler: InstantDraftScheduler())
+        await store.syncFromServer()
+        XCTAssertEqual(store.draft(for: "s1").attachments.first?.textState, "reading")
+
+        fake.remoteDrafts = [
+            Draft(
+                key: "s1", text: "", sessionType: nil, workingDir: nil, updatedAt: nil, version: 1,
+                attachments: [pictureRow(readAs: "text", textState: "ready", chars: 12)])
+        ]
+        await store.syncFromServer()
+
+        XCTAssertEqual(store.draft(for: "s1").attachments.first?.textState, "ready")
+        XCTAssertEqual(store.draft(for: "s1").attachments.first?.textChars, 12)
     }
 
     /// A sync must adopt an attachment another device uploaded even when the draft row's own

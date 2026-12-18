@@ -6,6 +6,7 @@ public protocol SessionActionsApiClient: Sendable {
     func renameSession(sessionId: String, title: String) async throws -> Session
     func setTitleLocked(sessionId: String, locked: Bool) async throws -> Session
     func setIdleTimeout(sessionId: String, minutes: Int?) async throws -> Session
+    func setImagesAsText(sessionId: String, on: Bool) async throws -> Session
     func exportSession(sessionId: String, since: String?) async throws -> PaiExportResult
     func transferSession(sessionId: String, toAgent: String, force: Bool) async throws -> TransferResponse
     func compactAndCloseSession(sessionId: String) async throws
@@ -156,6 +157,12 @@ public final class SessionActionsStore {
     @discardableResult
     public func setIdleTimeout(minutes: Int?) async -> Bool {
         await run { try await self.api.setIdleTimeout(sessionId: self.sessionId, minutes: minutes) }
+    }
+
+    /// Whether pictures added to this session's composer go as the text OCR reads from them.
+    @discardableResult
+    public func setImagesAsText(_ on: Bool) async -> Bool {
+        await run { try await self.api.setImagesAsText(sessionId: self.sessionId, on: on) }
     }
 
     public func exportTranscript(since: String?) async -> PaiExportResult? {

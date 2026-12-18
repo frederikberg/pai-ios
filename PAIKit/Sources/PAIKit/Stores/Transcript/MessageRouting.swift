@@ -119,17 +119,96 @@ public enum MessageRouting {
     /// ``attachmentsLabel``. The label never reaches the displayed text, and a block carrying it
     /// above anything but attachment paths is plain text.
     public static func extractAttachmentPaths(_ content: String) -> (text: String, paths: [String]) {
+        let extracted = extractAttachments(content)
+        return (extracted.text, extracted.paths)
+    }
+
+    /// ``extractAttachmentPaths(_:)`` that also takes out what became of each picture sent as text:
+    /// the `<image-text>` block the model was given, or the `<image-note>` line saying it went as a
+    /// picture, each only when its path is one of the message's attachments. `imageTexts` is keyed
+    /// by that path; `text` is the typed words alone.
+    public static func extractAttachments(
+        _ content: String
+    ) -> (text: String, paths: [String], imageTexts: [String: ImageText]) {
         let parts = content.components(separatedBy: "\n\n")
-        guard let lastBlock = parts.last else { return (content, []) }
+        guard let lastBlock = parts.last else { return (content, [], [:]) }
 
         var list = Substring(lastBlock)
         if list.hasPrefix(attachmentsLabel + "\n") { list = list.dropFirst(attachmentsLabel.count + 1) }
         let tokens = list.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !tokens.isEmpty, tokens.allSatisfy(isAttachmentPathToken) else {
-            return (content, [])
+            return (content, [], [:])
         }
 
-        return (parts.dropLast().joined(separator: "\n\n"), tokens)
+        let typed = parts.dropLast().joined(separator: "\n\n")
+        let taken = takeImageTexts(typed, attached: Set(tokens))
+        return (taken.text, tokens, taken.imageTexts)
+    }
+
+    /// What became of each picture a message sent as text, by its path. Empty for a message that
+    /// is none of the shapes that carry attachments.
+    public static func imageTexts(of message: Message) -> [String: ImageText] {
+        let content = message.content ?? ""
+        switch message.type {
+        case .user where message.subtype == nil || message.subtype == "resent":
+            return extractAttachments(content).imageTexts
+        case .user where message.subtype == "command":
+            return extractAttachments(MessageDisplay.commandParts(content).args).imageTexts
+        default:
+            return [:]
+        }
+    }
+
+    /// `attachments.IMAGE_TEXT_INTRO` in the backend: how the line above a picture's text opens.
+    private static let imageTextIntro = "Text read by OCR from the attached image "
+
+    private static let imageTextRegex = try! NSRegularExpression(
+        pattern: "(?:^|\n)" + imageTextIntro
+            + #"[^\n]*\n<image-text path="([^"\n]*)">\n([\s\S]*?)\n</image-text>(?=\n|$)"#)
+
+    private static let imageNoteRegex = try! NSRegularExpression(
+        pattern: #"(?:^|\n)<image-note path="([^"\n]*)" state="(empty|failed)">[^\n]*</image-note>(?=\n|$)"#)
+
+    /// `text` without the blocks and notes that name one of `attached`, and what each said. A block
+    /// naming any other file is the text it is: only the backend writes one for a file the message
+    /// attaches. A literal `</image-text` inside a picture's text is written `<\/image-text` by the
+    /// backend and is read back here.
+    private static func takeImageTexts(
+        _ text: String, attached: Set<String>
+    ) -> (text: String, imageTexts: [String: ImageText]) {
+        guard text.contains("<image-") else { return (text, [:]) }
+        var imageTexts: [String: ImageText] = [:]
+        var rest = replacing(imageTextRegex, in: text) { groups in
+            guard attached.contains(groups[0]) else { return nil }
+            imageTexts[groups[0]] = ImageText(
+                state: "ready", text: groups[1].replacingOccurrences(of: "<\\/image-text", with: "</image-text"))
+            return ""
+        }
+        rest = replacing(imageNoteRegex, in: rest) { groups in
+            guard attached.contains(groups[0]) else { return nil }
+            imageTexts[groups[0]] = ImageText(state: groups[1], text: "")
+            return ""
+        }
+        return (rest.trimmingCharacters(in: .whitespacesAndNewlines), imageTexts)
+    }
+
+    /// Replaces each match of `regex` by what `replacement` answers for its capture groups, or
+    /// leaves the match as it is when that is `nil`. Text between matches is never touched.
+    private static func replacing(
+        _ regex: NSRegularExpression, in text: String, _ replacement: ([String]) -> String?
+    ) -> String {
+        let whole = text as NSString
+        var result = ""
+        var cursor = 0
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: whole.length)) {
+            let groups = (1..<match.numberOfRanges).map { whole.substring(with: match.range(at: $0)) }
+            result += whole.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            let matched = whole.substring(with: match.range)
+            result += replacement(groups) ?? matched
+            cursor = match.range.location + match.range.length
+        }
+        result += whole.substring(from: cursor)
+        return result
     }
 
     /// The line the backend writes above a message's attachment paths.

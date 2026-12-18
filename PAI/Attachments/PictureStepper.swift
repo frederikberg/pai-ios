@@ -70,8 +70,10 @@ final class PictureStepper {
             if let data = await data(for: pictures[candidate].path) {
                 let previous = index
                 index = candidate
-                let target = FilePreviewTarget(
+                var target = FilePreviewTarget(
                     data: data, filename: attachmentFilename(pictures[candidate].path), stepping: stepping)
+                target.textPanel = ImageTextPanelTarget.forSentPicture(
+                    sessionID: sessionID, messageID: pictures[candidate].messageID, path: pictures[candidate].path)
                 if case .image = target.content { return target }
                 index = previous
             }

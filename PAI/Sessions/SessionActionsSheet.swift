@@ -307,6 +307,25 @@ private struct RootActionsList: View {
 
                 if capabilities.canManageSessions {
                     Button {
+                        Task {
+                            let on = !session.sendsPicturesAsText
+                            if !(await actions.setImagesAsText(on)) {
+                                toasts.show(
+                                    actions.errorMessage ?? "Could not change how pictures are sent", kind: .error)
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Label("Send pictures as text", systemImage: "text.viewfinder")
+                            Spacer()
+                            Text(session.sendsPicturesAsText ? "on" : "off")
+                                .font(PaiTypography.caption.font)
+                                .foregroundStyle(PaiPalette.Semantic.textFaint)
+                        }
+                    }
+                    .accessibilityIdentifier("session-actions-pictures-as-text")
+
+                    Button {
                         path.append(.timeout)
                     } label: {
                         HStack {

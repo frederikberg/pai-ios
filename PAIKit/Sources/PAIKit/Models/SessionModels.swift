@@ -452,6 +452,12 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
     /// its own route — either way the session is told, because it is waiting on that message.
     /// `nil` means nothing is waiting, and reads the same from a backend that predates the field.
     public let secretPrompt: SecretPrompt?
+    /// The session's default for pictures added to its composer: sent as the text OCR reads from
+    /// them. Each picture can still be switched either way. `nil` from a backend that predates the
+    /// field, read as off.
+    public let imagesAsText: Bool?
+    /// ``imagesAsText`` with the absent case read as off.
+    public var sendsPicturesAsText: Bool { imagesAsText ?? false }
     /// The session this conversation was transferred to on another machine, and when. While set
     /// (and that session still exists) this one cannot be resumed — the conversation lives on the
     /// other machine now, so the menu hides the transfer action. On the polled `Session` only:
@@ -531,6 +537,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         case activityCounts = "activity_counts"
         case secretGrantable = "secret_grantable"
         case secretPrompt = "secret_prompt"
+        case imagesAsText = "images_as_text"
         case transferredToSessionId = "transferred_to_session_id"
         case transferredAt = "transferred_at"
         case namespace
@@ -592,6 +599,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         activityCounts: ActivityCounts? = nil,
         secretGrantable: Bool? = nil,
         secretPrompt: SecretPrompt? = nil,
+        imagesAsText: Bool? = nil,
         transferredToSessionId: String? = nil,
         transferredAt: String? = nil,
         namespace: String? = nil,
@@ -651,6 +659,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         self.activityCounts = activityCounts
         self.secretGrantable = secretGrantable
         self.secretPrompt = secretPrompt
+        self.imagesAsText = imagesAsText
         self.transferredToSessionId = transferredToSessionId
         self.transferredAt = transferredAt
         self.namespace = namespace
@@ -679,7 +688,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         activityCounts: ActivityCounts?, secretGrantable: Bool?, secretPrompt: SecretPrompt?,
         liveModel: String?, model: String?, pendingModel: String?, transfer: SessionMoved.Mark? = nil,
         ultrafastModel: String? = nil, thinking: String? = nil, noMemory: Bool? = nil,
-        closedUnexpectedly: Bool? = nil, closedAt: String? = nil, closeReason: String? = nil
+        closedUnexpectedly: Bool? = nil, closedAt: String? = nil, closeReason: String? = nil,
+        imagesAsText: Bool? = nil
     ) -> Session {
         // A supplied mark replaces both fields, nil members included; without one they carry over.
         let movedTo = transfer == nil ? transferredToSessionId : transfer?.toSessionId
@@ -705,6 +715,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             liveModel: liveModel, pendingModel: pendingModel, ultrafastModel: ultrafastModel ?? self.ultrafastModel,
             taskId: taskId,
             activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
+            imagesAsText: imagesAsText ?? self.imagesAsText,
             transferredToSessionId: movedTo, transferredAt: movedAt, namespace: namespace, app: app,
             noMemory: noMemory ?? self.noMemory, closedUnexpectedly: closedUnexpectedly ?? self.closedUnexpectedly,
             closedAt: closedAt ?? self.closedAt, closeReason: closeReason ?? self.closeReason
@@ -736,6 +747,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             liveModel: liveModel, pendingModel: pendingModel, ultrafastModel: ultrafastModel,
             taskId: taskId,
             activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
+            imagesAsText: imagesAsText,
             transferredToSessionId: transferredToSessionId, transferredAt: transferredAt,
             namespace: namespace, app: app, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
             closedAt: closedAt, closeReason: closeReason
@@ -766,6 +778,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             liveModel: liveModel, pendingModel: pendingModel, ultrafastModel: ultrafastModel,
             taskId: taskId,
             activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
+            imagesAsText: imagesAsText,
             transferredToSessionId: transferredToSessionId, transferredAt: transferredAt,
             namespace: namespace, app: app, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
             closedAt: closedAt, closeReason: closeReason

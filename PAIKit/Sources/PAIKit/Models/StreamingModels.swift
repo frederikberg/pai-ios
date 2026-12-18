@@ -91,6 +91,8 @@ public struct SseStatusEvent: Codable, Sendable, Equatable {
     public let thinking: String?
     /// See `Session.noMemory`.
     public let noMemory: Bool?
+    /// See `Session.imagesAsText`.
+    public let imagesAsText: Bool?
     /// See `Session.closedUnexpectedly`.
     public let closedUnexpectedly: Bool?
     /// See `Session.closedAt`.
@@ -128,6 +130,7 @@ public struct SseStatusEvent: Codable, Sendable, Equatable {
         case ultrafastModel = "ultrafast_model"
         case thinking
         case noMemory = "no_memory"
+        case imagesAsText = "images_as_text"
         case closedUnexpectedly = "closed_unexpectedly"
         case closedAt = "closed_at"
         case closeReason = "close_reason"
@@ -153,6 +156,7 @@ public struct SseStatusEvent: Codable, Sendable, Equatable {
         ultrafastModel: String? = nil,
         thinking: String? = nil,
         noMemory: Bool? = nil,
+        imagesAsText: Bool? = nil,
         closedUnexpectedly: Bool? = nil,
         closedAt: String? = nil,
         closeReason: String? = nil,
@@ -177,6 +181,7 @@ public struct SseStatusEvent: Codable, Sendable, Equatable {
         self.ultrafastModel = ultrafastModel
         self.thinking = thinking
         self.noMemory = noMemory
+        self.imagesAsText = imagesAsText
         self.closedUnexpectedly = closedUnexpectedly
         self.closedAt = closedAt
         self.closeReason = closeReason

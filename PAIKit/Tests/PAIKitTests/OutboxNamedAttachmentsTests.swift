@@ -25,6 +25,12 @@ private final class ServedDraftsApi: DraftsFetching, @unchecked Sendable {
         attachment(id)
     }
     func removeDraftAttachment(key: String, attachmentId: String) async throws {}
+    func setDraftAttachmentReadAs(key: String, attachmentId: String, readAs: String) async throws -> DraftAttachment {
+        throw PaiError.transport("not used")
+    }
+    func getDraftAttachmentText(key: String, attachmentId: String) async throws -> DraftAttachmentText {
+        throw PaiError.transport("not used")
+    }
 }
 
 /// Holds every POST until the test opens the gate, then answers with `answer`.

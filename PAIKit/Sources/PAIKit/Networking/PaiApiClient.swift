@@ -889,6 +889,20 @@ public struct PaiApiClient: Sendable {
         )
     }
 
+    /// Whether pictures added to this session's composer go as the text OCR reads from them by
+    /// default; each picture can still be switched either way.
+    public func setImagesAsText(sessionId: String, on: Bool) async throws -> Session {
+        struct Body: Encodable {
+            let imagesAsText: Bool
+            enum CodingKeys: String, CodingKey { case imagesAsText = "images_as_text" }
+        }
+        return try await send(
+            path: "/api/session/\(sessionId)",
+            method: "PATCH",
+            body: try Self.jsonBody(Body(imagesAsText: on))
+        )
+    }
+
     public func setPinned(sessionId: String, pinned: Bool) async throws -> Session {
         struct Body: Encodable { let pinned: Bool }
         return try await send(
@@ -1041,6 +1055,36 @@ public struct PaiApiClient: Sendable {
             body: nil,
             contentType: nil
         )
+    }
+
+    /// Switches one draft attachment between going as the picture it is (`image`) and as the text
+    /// OCR reads from it (`text`). Answers the row as it then stands; the reading itself arrives
+    /// through the draft sync. A file that is no JPEG, PNG, GIF or WebP is refused with 400.
+    public func setDraftAttachmentReadAs(
+        key: String, attachmentId: String, readAs: String
+    ) async throws -> DraftAttachment {
+        struct Body: Encodable {
+            let readAs: String
+            enum CodingKeys: String, CodingKey { case readAs = "read_as" }
+        }
+        return try await send(
+            path: "/api/drafts/\(Self.encodeDraftKey(key))/attachments/\(attachmentId)",
+            method: "PATCH",
+            body: try Self.jsonBody(Body(readAs: readAs))
+        )
+    }
+
+    /// The text read from a draft attachment, which the draft itself carries only as a length.
+    public func getDraftAttachmentText(key: String, attachmentId: String) async throws -> DraftAttachmentText {
+        try await send(path: "/api/drafts/\(Self.encodeDraftKey(key))/attachments/\(attachmentId)/text")
+    }
+
+    /// Reads, now, the text of a picture a session's messages name — for one that was sent as a
+    /// picture, or that an agent offered; one sent as text carries its text in its message.
+    public func getAttachmentText(sessionId: String, path: String) async throws -> ImageText {
+        try await send(
+            path: "/api/session/\(sessionId)/attachment/text",
+            query: [URLQueryItem(name: "path", value: path)])
     }
 
     /// `.urlPathAllowed` treats `/` as a legal *path* character (correct for a whole path, wrong

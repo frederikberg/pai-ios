@@ -49,11 +49,14 @@ struct SessionInlineImageView: View {
         switch shown {
         case .loaded(let entry):
             Button {
-                previewTarget = FilePreviewTarget(
+                var target = FilePreviewTarget(
                     data: entry.data, filename: filename,
                     stepping: PictureStepper.stepping(
                         from: path, messageID: messageID, sessionID: sessionID,
                         messages: transcript.messages[sessionID] ?? [], apiClient: apiClient))
+                target.textPanel = ImageTextPanelTarget.forSentPicture(
+                    sessionID: sessionID, messageID: messageID, path: path)
+                previewTarget = target
             } label: {
                 Image(uiImage: entry.image)
                     .resizable()
