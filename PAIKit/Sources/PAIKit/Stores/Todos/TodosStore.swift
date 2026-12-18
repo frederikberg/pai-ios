@@ -86,6 +86,11 @@ public final class TodosStore {
     /// Counts reads and applied changes, in the order they happen.
     @ObservationIgnored private var moment = 0
 
+    /// The person's key on this phone: encrypted todos are drawn with their words opened by it,
+    /// and an encrypted todo's words are written sealed with it. `base` and the cache on disk keep
+    /// the envelopes only; ``setKey(_:)`` changes it.
+    public private(set) var key: E2EKey?
+
     /// Told the reason, and the words a person typed or spoke into it, when the server refuses a
     /// change nobody is waiting on (`settled`). A door that waits tells its own verdict.
     public var onRefusal: (@MainActor (TodosRefusal, _ words: String?) -> Void)?
@@ -169,6 +174,36 @@ public final class TodosStore {
         childIds = cache?.children ?? [:]
         viewCounts = cache?.viewCounts ?? [:]
         recompute()
+    }
+
+    // MARK: - Encryption
+
+    /// The key entered or taken off this phone: everything held is drawn again with it.
+    public func setKey(_ key: E2EKey?) {
+        guard key != self.key else { return }
+        self.key = key
+        details = details.mapValues { $0.revealed(by: key) }
+        logbookTodos = logbookTodos.mapValues { $0.revealed(by: key) }
+        recompute()
+    }
+
+    /// Queues a new encrypted todo: the words are sealed here and never queued in the clear, and
+    /// they are not read by the server's parser (the rail's picks and the page's defaults still
+    /// apply). Nil without a key. Returns the change's id.
+    public func captureSealed(
+        text: String, place: TodoCreatePlace = .anywhere, dismissed: Set<String> = [], description: String = "",
+        picks: TodoAddDraft = TodoAddDraft(), deskPosition: TodoPosition? = nil, source: TodosSource = .ios
+    ) -> String? {
+        guard let key else { return nil }
+        let (words, rest) = Self.split(text)
+        let body = [rest, description.trimmingCharacters(in: .whitespacesAndNewlines)]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let capture = TodosCapture(
+            text: words, body: body.isEmpty ? nil : body, todoId: makeId(), list: place.listId, place: place,
+            links: [], day: currentDay(), dismissed: dismissed.sorted(), picks: picks.isEmpty ? nil : picks,
+            deskPosition: deskPosition?.json)
+        let create = TodoSealedOps.create(plainCreateOp(capture), key: key)
+        return submit(Self.ops(of: capture, create: create), source: source)
     }
 
     // MARK: - Connection
@@ -1244,6 +1279,7 @@ public final class TodosStore {
                 next[id] = row
             }
         }
+        for (id, row) in next where row.isEncrypted { next[id] = row.revealed(by: key) }
         todos = next
         deskItems = TodosOverlay.applyDeskOps(serverDesk, changes: settling.map(\.change) + queue, todos: next)
     }
@@ -1354,7 +1390,7 @@ public final class TodosStore {
             // The subtasks are a list too: one ticked in the sheet keeps its place during the grace.
             showAfterGrace("sheet:\(todoId)", shown: details[todoId] != nil) { [weak self] in
                 guard let self else { return }
-                self.details[todoId] = answer
+                self.details[todoId] = answer.revealed(by: self.key)
                 self.childIds[todoId] = children.filter { $0.status == .open }.map(\.id)
                 self.heldChildren.removeAll { $0.parent == todoId && $0.applied < started }
             }
@@ -1426,7 +1462,7 @@ public final class TodosStore {
         if more, cursor == nil { return }
         do {
             let answer = try await backend.todosLogbook(cursor: cursor)
-            for (id, todo) in answer.todos { logbookTodos[id] = todo }
+            for (id, todo) in answer.todos { logbookTodos[id] = todo.revealed(by: key) }
             if more, let held = logbook {
                 var days = held.days
                 for day in answer.days {
@@ -1450,7 +1486,7 @@ public final class TodosStore {
         guard let backend else { throw PaiError.transport("Not signed in") }
         let answer = try await backend.todosSearch(request)
         merge(([answer.top].compactMap { $0 } + answer.todos + answer.fewer).map(\.todo).filter { $0.status == .open })
-        return answer
+        return answer.revealed(by: key, query: request.q, held: Array(todos.values))
     }
 
     /// Tells the server what was opened from search, which its zero state then lists as recent.

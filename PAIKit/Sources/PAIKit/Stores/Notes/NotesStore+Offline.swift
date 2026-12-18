@@ -172,7 +172,7 @@ extension NotesStore {
         return NoteSummary(
             id: row.id, name: patch?.name ?? row.name, summary: row.summary, containerId: row.containerId,
             favourite: patch?.favourite ?? row.favourite, tags: row.tags, updatedAtMs: updatedAtMs,
-            pendingDelete: row.pendingDelete, shared: row.shared, editedAtMs: lastEditedMs)
+            pendingDelete: row.pendingDelete, shared: row.shared, editedAtMs: lastEditedMs, encrypted: row.encrypted)
     }
 
     func reoverlayRow(id: String, base: NoteSummary? = nil) {
@@ -835,6 +835,7 @@ extension NoteSummary {
     fileprivate func renamed(_ name: String) -> NoteSummary {
         NoteSummary(
             id: id, name: name, summary: summary, containerId: containerId, favourite: favourite, tags: tags,
-            updatedAtMs: updatedAtMs, pendingDelete: pendingDelete, shared: shared, editedAtMs: editedAtMs)
+            updatedAtMs: updatedAtMs, pendingDelete: pendingDelete, shared: shared, editedAtMs: editedAtMs,
+            encrypted: encrypted)
     }
 }

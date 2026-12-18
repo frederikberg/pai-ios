@@ -2,17 +2,20 @@ import PAIKit
 import SwiftUI
 
 /// A diary entry as a card: face, time, context chips, the words. A private entry is fully
-/// readable in the person's own view; it only looks different (dashed violet border, a wash).
+/// readable in the person's own view; it only looks different (dashed violet border, a wash). An
+/// encrypted one opens with the key on this phone, says how it was sealed, and without the key
+/// shows that it is there and how to read it.
 struct MeEntryCard: View {
     let item: MeDiaryItem
     let presenter: MePresenter
+    @Environment(EncryptionStore.self) private var encryption
     @Environment(\.colorScheme) private var scheme
 
     private var report: SelfReport { item.report }
 
     var body: some View {
         let lock = MeColor.lock(dark: scheme == .dark)
-        let words = presenter.words(of: report)
+        let words = presenter.words(of: report, key: encryption.key)
         VStack(alignment: .leading, spacing: 8) {
             meta(lock: lock)
             if let text = words.text {
@@ -21,6 +24,20 @@ struct MeEntryCard: View {
                     .lineSpacing(3)
                     .foregroundStyle(PaiPalette.Semantic.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if report.sealing == .public {
+                    Text("Encrypted on arrival: these words reached PAI Cloud once before it sealed them.")
+                        .font(PaiTypography.caption.font)
+                        .foregroundStyle(PaiPalette.Semantic.textFaint)
+                }
+            } else if words.locked {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(MeEntryLock.placeholder)
+                        .font(PaiTypography.body.font)
+                        .foregroundStyle(PaiPalette.Semantic.textMuted)
+                    Text(MeEntryLock.hint(hasKey: encryption.key != nil))
+                        .font(PaiTypography.caption.font)
+                        .foregroundStyle(PaiPalette.Semantic.textFaint)
+                }
             } else if report.redacted {
                 Text("Private text hidden")
                     .font(PaiTypography.body.font)
@@ -49,25 +66,31 @@ struct MeEntryCard: View {
     }
 
     private func meta(lock: Color) -> some View {
-        let words = presenter.words(of: report)
+        let words = presenter.words(of: report, key: encryption.key)
         return HStack(spacing: 8) {
             if let feel = report.feel { FeelFace(feel: feel, size: 20) }
             Text(presenter.entryTime(report))
                 .font(PaiTypography.body.font)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
-            if report.isPrivate {
+            if report.encrypted {
+                Label("Encrypted", systemImage: "lock.fill")
+                    .font(PaiTypography.bodyEmphasized.font)
+                    .foregroundStyle(lock)
+            } else if report.isPrivate {
                 Label("Private", systemImage: "lock")
                     .font(PaiTypography.bodyEmphasized.font)
                     .foregroundStyle(lock)
             }
             if let chip = presenter.contextChip(report) { chipView(chip.emoji, chip.text, filled: true) }
-            if let chip = presenter.sourceChip(report) { chipView(chip.emoji, chip.text, filled: false) }
+            if let chip = presenter.sourceChip(report, key: encryption.key) {
+                chipView(chip.emoji, chip.text, filled: false)
+            }
             if item.waiting {
                 Text("waiting to send")
                     .font(PaiTypography.caption.font)
                     .foregroundStyle(PaiPalette.Semantic.textFaint)
             }
-            if words.text == nil && !report.redacted && item.refusal == nil {
+            if words.text == nil && !words.locked && !report.redacted && item.refusal == nil {
                 Text("no words")
                     .font(PaiTypography.body.font)
                     .foregroundStyle(PaiPalette.Semantic.textFaint)
@@ -98,6 +121,7 @@ struct MeEntryRow: View {
     let item: MeDiaryItem
     let presenter: MePresenter
     @State private var open = false
+    @Environment(EncryptionStore.self) private var encryption
     @Environment(\.colorScheme) private var scheme
 
     private var report: SelfReport { item.report }
@@ -157,12 +181,16 @@ struct MeEntryRow: View {
 
     /// The words, then the context chip in faint text; a stand-in when there are none to show.
     private var words: Text {
-        let spoken = presenter.words(of: report)
+        let spoken = presenter.words(of: report, key: encryption.key)
         var line = AttributedString()
         if let text = spoken.text {
             var main = AttributedString(text)
             main.foregroundColor = PaiPalette.Semantic.textPrimary
             line += main
+        } else if spoken.locked {
+            var locked = AttributedString("🔒 " + MeEntryLock.placeholder)
+            locked.foregroundColor = PaiPalette.Semantic.textMuted
+            line += locked
         } else if report.redacted {
             var hidden = AttributedString("Private text hidden")
             hidden.foregroundColor = PaiPalette.Semantic.textMuted
@@ -179,4 +207,11 @@ struct MeEntryRow: View {
         }
         return Text(line).font(.system(size: 13.5))
     }
+}
+
+/// What an encrypted entry says where its words cannot be read.
+enum MeEntryLock {
+    static let placeholder = "Encrypted entry"
+
+    static func hint(hasKey: Bool) -> String { EncryptionWords.lockedHint(hasKey: hasKey) }
 }

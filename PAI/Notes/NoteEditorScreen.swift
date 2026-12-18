@@ -7,6 +7,7 @@ struct NoteEditorScreen: View {
 
     @Environment(AppEnvironment.self) private var environment
     @Environment(NotesStore.self) private var notes
+    @Environment(EncryptionStore.self) private var encryption
     @Environment(NotesBrowseStore.self) private var browse
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.scenePhase) private var scenePhase
@@ -118,7 +119,7 @@ struct NoteEditorScreen: View {
             }
         }
         .onChange(of: notes.body(for: noteID) != nil, initial: true) { _, hasBody in
-            guard hasBody, let heading = pendingHeading, let body = notes.body(for: noteID) else { return }
+            guard hasBody, let heading = pendingHeading, let body = notes.text(for: noteID) else { return }
             pendingHeading = nil
             guard let offset = NoteHeading.offset(of: heading, in: body) else { return }
             jumpToken += 1
@@ -187,20 +188,22 @@ struct NoteEditorScreen: View {
     @ViewBuilder
     private var content: some View {
         if notes.body(for: noteID) != nil {
-            if isPreviewing, let body = notes.body(for: noteID) {
+            if notes.lock(for: noteID) == .locked {
+                NoteLockedView(hasKey: encryption.key != nil)
+            } else if isPreviewing, let body = notes.text(for: noteID) {
                 NoteBodyView(
                     body: body, nameToId: buildNameToId(notes.notes),
                     containerId: notes.detail(for: noteID)?.containerId,
                     selfName: selfName, jump: jump, highlight: highlight,
-                    onToggleTask: { notes.toggleTask(id: noteID, renderedBody: body, mark: $0) },
+                    onToggleTask: { notes.toggleTask(id: noteID, renderedText: body, mark: $0) },
                     onTagTap: showNotes(taggedWith:))
             } else {
                 NoteEditorSurface(
-                    noteID: noteID, text: { [notes, noteID] in notes.body(for: noteID) ?? "" },
+                    noteID: noteID, text: { [notes, noteID] in notes.text(for: noteID) ?? "" },
                     revision: notes.externalRevision(for: noteID),
                     handle: editorHandle, jump: jump,
                     highlight: highlight, isCoveredBySheet: isShowingTools || isShowingActions,
-                    onChange: { notes.edit(id: noteID, body: $0) })
+                    onChange: { notes.write(id: noteID, text: $0) })
             }
         } else if notes.unavailableOffline.contains(noteID) {
             NoteUnavailableOfflineView(noteID: noteID)
@@ -238,6 +241,14 @@ struct NoteEditorScreen: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
+            if notes.lock(for: noteID) != .clear {
+                Image(systemName: "lock.fill")
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+                    .accessibilityLabel("Encrypted note")
+                    .accessibilityIdentifier("note-encrypted-mark")
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
             NotePresenceBadge(viewers: presence?.viewers ?? 0)
         }
         ToolbarItem(placement: .topBarTrailing) {
@@ -247,7 +258,7 @@ struct NoteEditorScreen: View {
                 onRetry: { Task { await notes.retrySave(id: noteID) } },
                 onCopy: {
                     editorHandle.publishPending()
-                    UIPasteboard.general.string = notes.body(for: noteID)
+                    UIPasteboard.general.string = notes.text(for: noteID)
                     toasts.show("Copied the text")
                 },
                 onDiscard: { confirmingDiscard = true })
@@ -402,6 +413,30 @@ private struct NoteConflictBanner: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(PaiPalette.Semantic.warningBorder).frame(height: 1)
         }
+    }
+}
+
+/// An encrypted note whose body does not open on this phone: the title and everything around the
+/// body still work, the body is read-only and says how to read it.
+private struct NoteLockedView: View {
+    let hasKey: Bool
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 28))
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+            Text("Encrypted note")
+                .font(PaiTypography.bodyEmphasized.font)
+                .foregroundStyle(PaiPalette.Semantic.textPrimary)
+            Text(EncryptionWords.lockedHint(hasKey: hasKey))
+                .font(PaiTypography.body.font)
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+                .multilineTextAlignment(.center)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("note-locked")
     }
 }
 

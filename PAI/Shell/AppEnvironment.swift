@@ -48,6 +48,10 @@ final class AppEnvironment {
     /// What is typed into a sheet for a new todo, kept until it is sent or discarded.
     let todoEntryDrafts: TodoEntryDrafts
 
+    /// The person's encryption key on this phone. Belongs to the phone like Todos: it is read from
+    /// the Keychain before any sign-in, so encrypted todos, notes and entries open offline.
+    let encryption: EncryptionStore
+
     /// Set when the backend refused the stored token, so the shell can offer a way back that is
     /// distinct from first launch.
     private(set) var lastAuthFailure: String?
@@ -211,9 +215,12 @@ final class AppEnvironment {
         self.todoDeskModes = TodoDeskModes(storage: Self.persistentFilterStorage(defaults))
         self.todosPlace = TodosPlace(storage: Self.persistentFilterStorage(defaults))
         self.todoEntryDrafts = TodoEntryDrafts(storage: Self.persistentFilterStorage(defaults))
+        self.encryption = Self.makeEncryption()
         self.router = Router(gate: .needsConfiguration)
         router.sleepMode = sleepMode
         sleepMode.onSleepBegan = { [weak self] in Task { @MainActor in self?.sleepBegan() } }
+        encryption.onKeyChange = { [weak self] key in self?.keyChanged(key) }
+        todos.setKey(encryption.key)
 
         tokens.discardLegacyCredential()
         if tokens.read() != nil {
@@ -243,6 +250,7 @@ final class AppEnvironment {
     /// being broken rather than as needing a new token.
     func handleAuthenticationFailure(detail: String?) async {
         todos.disconnect()
+        encryption.disconnect()
         connection?.sessions.stopPolling()
         connection?.claudeAuth.stopPolling()
         await connection?.voice.stop()
@@ -260,6 +268,9 @@ final class AppEnvironment {
         // said about this person's todos does not.
         todos.disconnect()
         todos.forgetCache()
+        // The key belongs to the person signing out; the next one enters their own.
+        encryption.disconnect()
+        encryption.forget()
         connection?.sessions.stopPolling()
         connection?.claudeAuth.stopPolling()
         await connection?.voice.stop()
@@ -314,6 +325,23 @@ final class AppEnvironment {
             }
         #endif
         return SleepModeStore(storage: defaults)
+    }
+
+    /// Every store that seals or opens follows the key: what was drawn as a lock opens once it is
+    /// entered, and what was open shows a lock once it is taken off the phone.
+    private func keyChanged(_ key: E2EKey?) {
+        todos.setKey(key)
+        connection?.selfReports.key = key
+        connection?.notes.key = key
+    }
+
+    /// The key's vault. A fixture run keeps nothing, so each launch starts without a key; an
+    /// unsigned simulator build could not write to the Keychain anyway.
+    private static func makeEncryption() -> EncryptionStore {
+        #if DEBUG
+            if PaiFixtureLaunch.isEnabled() { return EncryptionStore(vault: InMemoryE2EKeyVault()) }
+        #endif
+        return EncryptionStore(vault: KeychainE2EKeyVault())
     }
 
     /// The Quick Actions store of this process. A fixture run keeps nothing, so every launch starts
@@ -450,7 +478,10 @@ final class AppEnvironment {
             ))?.appendingPathComponent("Outbox", isDirectory: true) ?? FileManager.default.temporaryDirectory
         let outbox = OutboxStore(api: client, storage: FileOutboxStorage(rootURL: outboxRoot))
         let selfReports = SelfReportStore(api: client, storage: defaults, drafts: draftStore)
+        selfReports.key = encryption.key
         let notesStore = Self.makeNotesStore(client: client, budgetBytes: settingsStore.notesCacheBudgetBytes)
+        notesStore.key = encryption.key
+        encryption.connect(client)
         let sessions = SessionListStore(api: client, storage: Self.persistentFilterStorage(defaults))
         // What happens the moment the server has the row lives in `installHandover` rather than
         // in a closure written out here, so the join between a landed send and the screen waiting
@@ -627,6 +658,8 @@ final class AppEnvironment {
         // Who is signed in comes first: every call below that only the owner may make waits on
         // the answer, and a guest's request for one would be refused.
         await connection.me.refresh()
+        encryption.signedIn(as: connection.me.me?.userId)
+        Task { [encryption] in await encryption.refresh() }
         if connection.me.capabilities.canReadSecrets {
             await connection.settings.refreshSecretPresence()
         }

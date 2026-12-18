@@ -282,6 +282,15 @@ public struct Todo: Codable, Equatable, Sendable, Identifiable {
     public var context: Bool?
     /// In a `fold` answer: matching descendants living under this row.
     public var foldedIds: [String]?
+    /// Set while the todo is encrypted: the envelope of `{"title"}`. `title` is then the
+    /// server's placeholder until a key on this phone opens it (``revealed(by:)``).
+    public var sealedTitle: String?
+    /// The envelope of `{"body"}`, sent when the body is; nil for an encrypted todo without a
+    /// description.
+    public var sealedBody: String?
+    /// `title` (and `body`, when sealed) are the words the key on this phone opened. Never on the
+    /// wire or on disk.
+    public var openedHere = false
 
     enum CodingKeys: String, CodingKey {
         case id, number, ref, depth, rank, title, body, status, horizon, when, someday, deadline
@@ -303,6 +312,8 @@ public struct Todo: Codable, Equatable, Sendable, Identifiable {
         case onDesk = "on_desk"
         case hasNudge = "has_nudge"
         case foldedIds = "folded_ids"
+        case sealedTitle = "sealed_title"
+        case sealedBody = "sealed_body"
     }
 }
 

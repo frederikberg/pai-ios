@@ -129,9 +129,9 @@ struct NoteToolsPanel: View {
             // The body as it stands on screen, not the last one saved. They differ for as long as
             // the autosave debounce runs, and an outline that is one paragraph behind sends every
             // jump below it to the wrong place.
-            NoteOutlineTab(body: notes.body(for: noteId) ?? "", state: state, onJumpTo: onJumpTo)
+            NoteOutlineTab(body: notes.text(for: noteId) ?? "", state: state, onJumpTo: onJumpTo)
         case .search:
-            NoteInNoteSearchTab(body: notes.body(for: noteId) ?? "", state: state, onJumpTo: onJumpTo)
+            NoteInNoteSearchTab(body: notes.text(for: noteId) ?? "", state: state, onJumpTo: onJumpTo)
         case .backlinks:
             NoteBacklinksTab(
                 noteId: noteId, error: notes.linkGraphErrors[noteId], graph: notes.linkGraphs[noteId],
@@ -447,6 +447,8 @@ private struct NoteInfoTab: View {
     @State private var editLinkOpensEditing = false
     @FocusState private var isSummaryFieldFocused: Bool
 
+    private var encrypted: Bool { notes.lock(for: noteId) != .clear }
+
     var body: some View {
         Form {
             if let note = notes.detail(for: noteId) {
@@ -482,8 +484,18 @@ private struct NoteInfoTab: View {
                             .font(PaiTypography.caption.font)
                             .foregroundStyle(PaiPalette.Semantic.textMuted)
                     }
+                    if encrypted {
+                        Text("The summary is not encrypted: agents and search read it.")
+                            .font(PaiTypography.caption.font)
+                            .foregroundStyle(PaiPalette.Semantic.textMuted)
+                    }
                 }
-                if note.containerId != nil, notes.isOffline {
+                if note.containerId != nil, encrypted {
+                    Section("Sharing") {
+                        Text("A share link shows nothing while this note is encrypted.")
+                            .foregroundStyle(PaiPalette.Semantic.textMuted)
+                    }
+                } else if note.containerId != nil, notes.isOffline {
                     Section("Sharing") {
                         Text(NoteOnlineOnly.sharing.message).foregroundStyle(PaiPalette.Semantic.textMuted)
                     }

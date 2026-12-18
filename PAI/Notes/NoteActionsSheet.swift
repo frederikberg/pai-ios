@@ -78,6 +78,8 @@ struct NoteActionsSheet: View {
                         )
                     }
                 })
+        case .encryption:
+            NoteEncryptionView(noteId: noteId, notes: notes)
         case .tools:
             NoteToolsPanel(
                 noteId: noteId,
@@ -95,7 +97,7 @@ struct NoteActionsSheet: View {
 }
 
 private enum NoteActionsRoute: Hashable {
-    case rename, deleteConfirm, tools
+    case rename, deleteConfirm, tools, encryption
 }
 
 // MARK: - Root list
@@ -137,6 +139,19 @@ private struct RootNoteActionsList: View {
                 } label: {
                     Label("Outline, links & history", systemImage: "sidebar.right")
                 }
+
+                let encrypted =
+                    notes.body(for: noteId) != nil ? notes.lock(for: noteId) != .clear : note.encrypted == true
+                Button {
+                    path.append(.encryption)
+                } label: {
+                    LabeledContent {
+                        Text(encrypted ? "On" : "Off")
+                    } label: {
+                        Label("Encryption", systemImage: encrypted ? "lock.fill" : "lock")
+                    }
+                }
+                .accessibilityIdentifier("note-encryption")
 
                 Section {
                     Button(role: .destructive) {

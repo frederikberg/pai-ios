@@ -1,18 +1,24 @@
 import Foundation
 
 /// The body of `POST /api/me/self-reports`. The client's own `id` makes a retry idempotent: the
-/// server answers the stored row for an id it already has.
+/// server answers the stored row for an id it already has. `sealed` takes the place of `text` for
+/// words encrypted on this phone, and makes the entry private.
 public struct SelfReportCreateBody: Encodable, Sendable, Equatable {
     public let id: String
     public let text: String?
+    public let sealed: String?
     public let feel: String?
     public let isPrivate: Bool
     public let at: String
     public let source: String
 
-    public init(id: String, text: String?, feel: String?, isPrivate: Bool, at: String, source: String = "ios") {
+    public init(
+        id: String, text: String?, sealed: String? = nil, feel: String?, isPrivate: Bool, at: String,
+        source: String = "ios"
+    ) {
         self.id = id
         self.text = text
+        self.sealed = sealed
         self.feel = feel
         self.isPrivate = isPrivate
         self.at = at
@@ -20,15 +26,17 @@ public struct SelfReportCreateBody: Encodable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, text, feel, at, source
+        case id, text, sealed, feel, at, source
         case isPrivate = "private"
     }
 }
 
 /// The body of `PATCH /api/me/self-reports/{id}`. A key left nil is absent and changes nothing;
 /// ``clearText`` and ``clearFeel`` send an explicit `null`, which the server reads as "remove it".
+/// `sealed` replaces the words with words encrypted on this phone, and makes the entry private.
 public struct SelfReportPatchBody: Encodable, Sendable, Equatable {
     public var text: String?
+    public var sealed: String?
     public var clearText = false
     public var feel: String?
     public var clearFeel = false
@@ -48,7 +56,7 @@ public struct SelfReportPatchBody: Encodable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case text, feel, at
+        case text, sealed, feel, at
         case isPrivate = "private"
     }
 
@@ -56,6 +64,8 @@ public struct SelfReportPatchBody: Encodable, Sendable, Equatable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         if clearText {
             try container.encodeNil(forKey: .text)
+        } else if let sealed {
+            try container.encode(sealed, forKey: .sealed)
         } else if let text {
             try container.encode(text, forKey: .text)
         }

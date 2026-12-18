@@ -24,6 +24,7 @@ struct MeComposerSheet: View {
 
     @Environment(AppEnvironment.self) private var environment
     @Environment(SelfReportStore.self) private var store
+    @Environment(EncryptionStore.self) private var encryption
     @Environment(SettingsStore.self) private var settings
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
@@ -72,9 +73,9 @@ struct MeComposerSheet: View {
             field
             if working.wrappedValue.isPrivate {
                 Label {
-                    Text("Private — agents see only the time and the face unless you say so")
+                    Text(privateNote)
                 } icon: {
-                    Image(systemName: "lock")
+                    Image(systemName: encryption.key == nil ? "lock" : "lock.fill")
                 }
                 .font(PaiTypography.caption.font)
                 .foregroundStyle(MeColor.lock(dark: scheme == .dark))
@@ -120,13 +121,24 @@ struct MeComposerSheet: View {
         }
     }
 
+    /// What Private does to these words: sealed here with the key, sealed by the server as they
+    /// arrive when only it knows there is a key, or kept from agents as before.
+    private var privateNote: String {
+        if encryption.key != nil { return "Encrypted — only your devices with the key can read these words" }
+        if case .exists = encryption.server {
+            return "Private — encrypted when it reaches PAI Cloud. Enter your key in Settings to encrypt it here."
+        }
+        return "Private — agents see only the time and the face unless you say so"
+    }
+
     private func seed() {
         switch mode {
         case .new:
             if let initialFeel, store.draft.feel == nil { store.updateDraft { $0.feel = initialFeel.wire } }
         case .edit(let report):
             editing = SelfReportDraft(
-                text: report.text ?? "", feel: report.feel?.wire, isPrivate: report.isPrivate, at: report.date)
+                text: report.readableText(with: encryption.key) ?? "", feel: report.feel?.wire,
+                isPrivate: report.isPrivate, at: report.date)
         }
     }
 
@@ -334,7 +346,8 @@ struct MeComposerSheet: View {
         case .new:
             let privately = store.draft.isPrivate
             guard store.send() else { return }
-            toasts.show(privately ? "Saved privately" : "Saved", kind: .success)
+            toasts.show(
+                privately ? (encryption.key != nil ? "Saved encrypted" : "Saved privately") : "Saved", kind: .success)
             dismiss()
         case .edit(let report):
             sending = true

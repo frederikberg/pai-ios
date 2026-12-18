@@ -9,6 +9,7 @@ struct MeDiaryView: View {
     let write: () -> Void
     let edit: (SelfReport) -> Void
     @Environment(SelfReportStore.self) private var store
+    @Environment(EncryptionStore.self) private var encryption
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.colorScheme) private var scheme
     @State private var query = ""
@@ -21,7 +22,9 @@ struct MeDiaryView: View {
     private var visible: [MeDiaryItem] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !needle.isEmpty else { return store.items }
-        return store.items.filter { ($0.report.text ?? "").lowercased().contains(needle) }
+        return store.items.filter {
+            ($0.report.readableText(with: encryption.key) ?? "").lowercased().contains(needle)
+        }
     }
 
     var body: some View {
@@ -203,7 +206,10 @@ struct MeDiaryView: View {
                         item.report.isPrivate ? "Make visible" : "Make private",
                         systemImage: item.report.isPrivate ? "lock.open" : "lock"
                     ) {
-                        Task { await store.setPrivate(id: item.id, !item.report.isPrivate) }
+                        Task {
+                            await store.setPrivate(id: item.id, !item.report.isPrivate)
+                            if let message = store.errorMessage { toasts.show(message, kind: .error) }
+                        }
                     }
                     Button("Delete", systemImage: "trash", role: .destructive) { delete(item.report) }
                 }

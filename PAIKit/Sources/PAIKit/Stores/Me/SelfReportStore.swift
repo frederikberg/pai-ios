@@ -37,10 +37,12 @@ public struct SelfReportDraft: Codable, Sendable, Equatable {
 }
 
 /// An entry written on this phone and not yet acknowledged by the server. Its `id` is the one the
-/// POST carries, so a retry after a lost answer cannot make a second row.
+/// POST carries, so a retry after a lost answer cannot make a second row. A private entry written
+/// with the key at hand waits as its envelope (`sealed`), never as its words.
 public struct PendingSelfReport: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let text: String?
+    public let sealed: String?
     public let feel: String?
     public let isPrivate: Bool
     public let at: String
@@ -48,9 +50,13 @@ public struct PendingSelfReport: Codable, Sendable, Equatable, Identifiable {
     /// back in the composer instead of retrying.
     public var refusal: String?
 
-    public init(id: String, text: String?, feel: String?, isPrivate: Bool, at: String, refusal: String? = nil) {
+    public init(
+        id: String, text: String?, sealed: String? = nil, feel: String?, isPrivate: Bool, at: String,
+        refusal: String? = nil
+    ) {
         self.id = id
         self.text = text
+        self.sealed = sealed
         self.feel = feel
         self.isPrivate = isPrivate
         self.at = at
@@ -58,14 +64,14 @@ public struct PendingSelfReport: Codable, Sendable, Equatable, Identifiable {
     }
 
     var body: SelfReportCreateBody {
-        SelfReportCreateBody(id: id, text: text, feel: feel, isPrivate: isPrivate, at: at)
+        SelfReportCreateBody(id: id, text: text, sealed: sealed, feel: feel, isPrivate: isPrivate, at: at)
     }
 
     /// How the diary draws it until the server has it.
     var asReport: SelfReport {
         SelfReport(
-            id: id, at: at, text: text, feel: feel.flatMap { SelfReportFeel.knownValues[$0] },
-            isPrivate: isPrivate, source: .ios)
+            id: id, at: at, text: text, encrypted: sealed != nil, sealed: sealed,
+            feel: feel.flatMap { SelfReportFeel.knownValues[$0] }, isPrivate: isPrivate, source: .ios)
     }
 }
 
@@ -112,6 +118,10 @@ public final class SelfReportStore {
 
     public var feelFilter: SelfReportFeel?
     public var privateOnly = false
+    /// The person's key on this phone: a private entry is sealed with it before it is kept or
+    /// sent, and an encrypted one is opened with it. Without it private words go in the clear,
+    /// and the server seals them on arrival when the person has a key.
+    public var key: E2EKey?
 
     private let api: SelfReportApiClient
     private let storage: SettingsKeyValueStore
@@ -177,9 +187,10 @@ public final class SelfReportStore {
         guard draft.canSend else { return false }
         let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let moment = draft.at ?? now()
+        let sealed = draft.isPrivate && !text.isEmpty ? key?.seal(.text, text) : nil
         let item = PendingSelfReport(
-            id: makeId(), text: text.isEmpty ? nil : text, feel: draft.feel, isPrivate: draft.isPrivate,
-            at: AlarmTime.wireString(moment))
+            id: makeId(), text: text.isEmpty || sealed != nil ? nil : text, sealed: sealed, feel: draft.feel,
+            isPrivate: draft.isPrivate, at: AlarmTime.wireString(moment))
         pending.append(item)
         persistOutbox()
         clearDraft()
@@ -211,17 +222,23 @@ public final class SelfReportStore {
     }
 
     /// Takes a refused entry out of the outbox and back into the composer. Whatever the composer
-    /// held is replaced only when it is empty; otherwise the entry's words join the end of it.
+    /// held is replaced only when it is empty; otherwise the entry's words join the end of it. An
+    /// encrypted entry stays where it is while its words do not open here.
     public func putBack(id: String) {
         guard let item = pending.first(where: { $0.id == id }) else { return }
+        let words = item.text ?? item.sealed.flatMap { try? key?.open($0, .text) }
+        if item.sealed != nil, words == nil {
+            errorMessage = "Enter your encryption key in Settings to put this entry back."
+            return
+        }
         pending.removeAll { $0.id == id }
         persistOutbox()
         updateDraft { draft in
             if draft.isEmpty {
                 draft = SelfReportDraft(
-                    text: item.text ?? "", feel: item.feel, isPrivate: item.isPrivate,
+                    text: words ?? "", feel: item.feel, isPrivate: item.isPrivate,
                     at: IsoTimestamp.date(from: item.at))
-            } else if let text = item.text {
+            } else if let text = words {
                 draft.text = draft.text.isEmpty ? text : draft.text + "\n\n" + text
             }
         }
@@ -293,7 +310,13 @@ public final class SelfReportStore {
 
     // MARK: Changing an entry
 
+    /// Saves a change to an entry. Private words go sealed when the key is at hand.
     public func update(id: String, _ patch: SelfReportPatchBody) async -> Bool {
+        var patch = patch
+        if patch.isPrivate == true, let text = patch.text, let key {
+            patch.sealed = key.seal(.text, text)
+            patch.text = nil
+        }
         do {
             merge(try await api.patchSelfReport(id: id, patch))
             errorMessage = nil
@@ -305,8 +328,20 @@ public final class SelfReportStore {
         }
     }
 
+    /// Makes an entry private (its words sealed on this phone when the key is at hand, else by
+    /// the server on arrival) or visible again, which an encrypted entry can be only with its words.
     public func setPrivate(id: String, _ isPrivate: Bool) async {
-        _ = await update(id: id, SelfReportPatchBody(isPrivate: isPrivate))
+        let report = entries.first { $0.id == id }
+        let words = report?.readableText(with: key)
+        if !isPrivate, report?.encrypted == true {
+            guard let words else {
+                errorMessage = "Enter your encryption key in Settings to make this entry visible."
+                return
+            }
+            _ = await update(id: id, SelfReportPatchBody(text: words, isPrivate: false))
+            return
+        }
+        _ = await update(id: id, SelfReportPatchBody(text: isPrivate ? words : nil, isPrivate: isPrivate))
     }
 
     /// Soft delete: the row leaves the list at once and ``restore(_:)`` brings it back.

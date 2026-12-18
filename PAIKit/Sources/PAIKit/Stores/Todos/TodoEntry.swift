@@ -537,14 +537,18 @@ public final class TodoBodySaver {
     @ObservationIgnored private var running = false
     @ObservationIgnored private var queued: String?
     @ObservationIgnored private let store: TodosStore
+    /// The todo is encrypted: every save goes out sealed with the key.
+    @ObservationIgnored private let sealed: Bool
 
     /// How long typing pauses before the description saves itself.
     public static let pauseSeconds: TimeInterval = 1.2
 
-    /// Nil while the todo's whole description has not been read: a row carries only its first line.
+    /// Nil while the todo's whole description has not been read (a row carries only its first
+    /// line), and for an encrypted todo whose words do not open here.
     public init?(_ todo: Todo, store: TodosStore) {
-        guard let body = todo.body else { return nil }
+        guard let body = todo.body, !todo.isLocked else { return nil }
         todoId = todo.id
+        sealed = todo.isEncrypted
         text = body
         savedText = body
         hash = todo.bodyHash
@@ -565,8 +569,19 @@ public final class TodoBodySaver {
                 store.withdraw(changeId: queued)
                 self.queued = nil
             }
+            let guardHash = overwriting ? nil : hash
+            let op: TodoOp
+            if sealed {
+                guard let key = store.key else {
+                    state = .refused("The encryption key is no longer on this iPhone.")
+                    return
+                }
+                op = TodoSealedOps.body(todoId, sending, ifBodyHash: guardHash, key: key)
+            } else {
+                op = TodoFieldOps.body(todoId, sending, ifBodyHash: guardHash)
+            }
             state = .saving
-            let changeId = store.submit([TodoFieldOps.body(todoId, sending, ifBodyHash: overwriting ? nil : hash)])
+            let changeId = store.submit([op])
             switch await store.settled(changeId, timeout: 30) {
             case .applied(let result):
                 savedText = sending

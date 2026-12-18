@@ -39,7 +39,7 @@ struct TodoRowView: View {
             }
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(model.title)
+                    titleText
                         .font(.body)
                         .foregroundStyle(titleColor)
                         .strikethrough(model.done)
@@ -109,7 +109,14 @@ struct TodoRowView: View {
     }
 
     private var titleColor: Color {
-        model.done ? PaiPalette.Semantic.textFaint : PaiPalette.Semantic.textStrong
+        model.done || model.locked ? PaiPalette.Semantic.textFaint : PaiPalette.Semantic.textStrong
+    }
+
+    /// An encrypted todo's title follows a lock.
+    private var titleText: Text {
+        guard model.encrypted else { return Text(model.title) }
+        let lock = Image(systemName: model.locked ? "lock.fill" : "lock")
+        return Text("\(lock) \(model.title)")
     }
 
     private var hasMeta: Bool {

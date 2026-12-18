@@ -88,7 +88,8 @@ public struct SelfReportContext: Decodable, Sendable, Equatable {
     public init(activity: SelfReportActivityContext? = nil) { self.activity = activity }
 }
 
-/// One diary entry. `text` is nil for a face-only entry and for one the server redacted.
+/// One diary entry. `text` is nil for a face-only entry, for one the server redacted and for an
+/// encrypted one, whose words are in `sealed` (``readableText(with:)``).
 public struct SelfReport: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
     /// The moment the entry is about, the server's string; read through ``IsoTimestamp``.
@@ -96,6 +97,10 @@ public struct SelfReport: Decodable, Sendable, Equatable, Identifiable {
     public let createdAt: String?
     public let editedAt: String?
     public let text: String?
+    /// The words are on the server only as ciphertext: `sealed` holds them.
+    public let encrypted: Bool
+    /// The envelope of `{"text"}`; only the person's key opens it.
+    public let sealed: String?
     public let feel: SelfReportFeel?
     public let isPrivate: Bool
     public let redacted: Bool
@@ -106,15 +111,17 @@ public struct SelfReport: Decodable, Sendable, Equatable, Identifiable {
 
     public init(
         id: String, at: String, createdAt: String? = nil, editedAt: String? = nil, text: String? = nil,
-        feel: SelfReportFeel? = nil, isPrivate: Bool = false, redacted: Bool = false,
-        source: SelfReportSource? = nil, sessionId: String? = nil, sessionTitle: String? = nil,
-        context: SelfReportContext? = nil
+        encrypted: Bool = false, sealed: String? = nil, feel: SelfReportFeel? = nil, isPrivate: Bool = false,
+        redacted: Bool = false, source: SelfReportSource? = nil, sessionId: String? = nil,
+        sessionTitle: String? = nil, context: SelfReportContext? = nil
     ) {
         self.id = id
         self.at = at
         self.createdAt = createdAt
         self.editedAt = editedAt
         self.text = text
+        self.encrypted = encrypted
+        self.sealed = sealed
         self.feel = feel
         self.isPrivate = isPrivate
         self.redacted = redacted
@@ -125,7 +132,7 @@ public struct SelfReport: Decodable, Sendable, Equatable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, at, text, feel, redacted, source, context
+        case id, at, text, encrypted, sealed, feel, redacted, source, context
         case createdAt = "created_at"
         case editedAt = "edited_at"
         case isPrivate = "private"
@@ -140,6 +147,8 @@ public struct SelfReport: Decodable, Sendable, Equatable, Identifiable {
         createdAt = try container.decodeIfPresent(String.self, forKey: .createdAt)
         editedAt = try container.decodeIfPresent(String.self, forKey: .editedAt)
         text = try container.decodeIfPresent(String.self, forKey: .text)
+        encrypted = try container.decodeIfPresent(Bool.self, forKey: .encrypted) ?? false
+        sealed = try container.decodeIfPresent(String.self, forKey: .sealed)
         feel = try container.decodeIfPresent(SelfReportFeel.self, forKey: .feel)
         isPrivate = try container.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
         redacted = try container.decodeIfPresent(Bool.self, forKey: .redacted) ?? false
@@ -153,7 +162,24 @@ public struct SelfReport: Decodable, Sendable, Equatable, Identifiable {
     public var date: Date? { IsoTimestamp.date(from: at) }
 
     /// Whether anything was written beyond a face.
-    public var hasWords: Bool { !(text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) }
+    public var hasWords: Bool {
+        encrypted ? sealed != nil : !(text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
+    /// The words as the person reads them: an encrypted entry's opened with `key`, nil when it
+    /// does not open here.
+    public func readableText(with key: E2EKey?) -> String? {
+        guard encrypted else { return text }
+        return sealed.flatMap { try? key?.open($0, .text) }
+    }
+
+    /// How an encrypted entry was sealed: end to end by a device holding the key, or by the
+    /// server on arrival, the words having passed through it once (the watch, Computer, an agent,
+    /// a device without the key).
+    public var sealing: E2EEnvelope.Mode? {
+        guard encrypted, let sealed else { return nil }
+        return (try? E2EEnvelope(parsing: sealed))?.mode
+    }
 }
 
 /// `GET /api/me/self-reports`: a page, and the cursor for the next one when this page was full.

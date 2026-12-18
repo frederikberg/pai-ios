@@ -30,6 +30,8 @@ enum MeTab: String, CaseIterable, Identifiable {
 struct MeView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(SelfReportStore.self) private var reports
+    @Environment(EncryptionStore.self) private var encryption
+    @Environment(ToastCenter.self) private var toasts
     @Environment(\.scenePhase) private var scenePhase
     @State private var tab = MeTab.today
     @State private var overview: MeOverviewStore?
@@ -89,7 +91,13 @@ struct MeView: View {
         composer = .new
     }
 
+    /// An encrypted entry whose words do not open here is not opened for editing: the composer
+    /// would start empty and saving it would clear the words.
     private func edit(_ report: SelfReport) {
+        if report.encrypted, report.sealed != nil, report.readableText(with: encryption.key) == nil {
+            toasts.show(MeEntryLock.hint(hasKey: encryption.key != nil), kind: .error)
+            return
+        }
         composer = .edit(report)
     }
 

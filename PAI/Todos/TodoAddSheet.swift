@@ -82,6 +82,8 @@ struct TodoAddSheet: View {
     @State private var tagRowOff = false
     /// A fixture launch shows the tag row with the keyboard down, for the word at the line's end.
     @State private var fixtureCaret = false
+    /// The todo is made encrypted: its words are sealed here and never read by the server's parser.
+    @State private var sealed = false
 
     /// What the sheet says above itself about the todo just sent.
     private struct Notice: Identifiable, Equatable {
@@ -127,8 +129,17 @@ struct TodoAddSheet: View {
     private var today: String { todos.personsToday }
 
     /// The parser's last answer, kept while the next one is on its way so nothing under the
-    /// line comes and goes between keystrokes. Sending never uses it for other text (`take`).
-    private var answer: TodosParseAnswer? { draft.answer }
+    /// line comes and goes between keystrokes. Sending never uses it for other text (`take`). An
+    /// encrypted todo's words are not read, so none applies to it.
+    private var answer: TodosParseAnswer? { sealed ? nil : draft.answer }
+
+    /// Whether the todo can be made encrypted here: the key is on this phone and it lands in a
+    /// personal list (a shared one never holds an encrypted todo).
+    private var canSeal: Bool {
+        guard mode == .line, todos.key != nil else { return false }
+        let listId = parent?.listId ?? place.defaults?.list ?? place.listId ?? todos.me?.prefs?.defaultListId
+        return TodoSealedOps.canHold(todos.lists.first { $0.id == listId })
+    }
 
     /// What the sheet holds, as it is kept on the device.
     private var entry: TodoEntryDraft {
@@ -163,7 +174,7 @@ struct TodoAddSheet: View {
 
     /// The words read as fields, in the colours their chips wear.
     private var marks: [TodoTitleField.Mark] {
-        draft.marks.map { token -> TodoTitleField.Mark in
+        (sealed ? [] : draft.marks).map { token -> TodoTitleField.Mark in
             let tone: (fill: Color, ink: Color)
             switch token.kind {
             case "tag":
@@ -326,7 +337,7 @@ struct TodoAddSheet: View {
             sheetBody
             .task(id: draft.text) {
                 try? await Task.sleep(for: .seconds(TodoCaptureDraft.debounceSeconds))
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !sealed else { return }
                 // On its own, so the next keystroke does not cancel it: its answer is placed on the
                 // line as typed since, and the words it read are marked while typing goes on.
                 Task { await draft.read() }
@@ -384,6 +395,8 @@ struct TodoAddSheet: View {
         dismissed = Set(held.dismissed)
         restored = true
         mode = parent == nil ? initialMode : .line
+        // Under an encrypted todo a subtask starts encrypted too.
+        sealed = canSeal && parent?.isEncrypted == true
         if mode == .describe, let initialText, plainWords.wrappedValue.isEmpty { plainWords.wrappedValue = initialText }
         withAnimation(.easeOut(duration: 0.25)) { shown = true }
         #if DEBUG
@@ -453,6 +466,7 @@ struct TodoAddSheet: View {
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
                     .lineLimit(1)
                 Spacer()
+                if canSeal { sealToggle }
                 Button(action: requestClose) {
                     Image(systemName: "xmark")
                         .font(.footnote.weight(.bold))
@@ -471,6 +485,24 @@ struct TodoAddSheet: View {
             })
     }
 
+    /// Encrypt, as a capsule beside the heading: the rail keeps its room for the fields.
+    private var sealToggle: some View {
+        Button {
+            sealed.toggle()
+        } label: {
+            Label(sealed ? "Encrypted" : "Encrypt", systemImage: sealed ? "lock.fill" : "lock.open")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(sealed ? Color.white : PaiPalette.Semantic.textSecondary)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(Capsule().fill(sealed ? PaiPalette.primary500 : PaiPalette.Semantic.raisedSurface))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Encrypt this todo")
+        .accessibilityAddTraits(sealed ? .isSelected : [])
+        .accessibilityIdentifier("todo-add-encrypt")
+    }
+
     @ViewBuilder private var lineBlock: some View {
         TodoTitleField(
             text: $draft.text, placeholder: parent == nil ? "What needs doing?" : "Subtask", dimmed: overflow,
@@ -485,6 +517,14 @@ struct TodoAddSheet: View {
             Label("The dimmed part goes to the top of the description", systemImage: "text.alignleft")
                 .font(.caption)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
+        }
+        if sealed {
+            Label(
+                "Encrypted: the words stay unread for dates and tags, so set those with the buttons below.",
+                systemImage: "lock.fill"
+            )
+            .font(.caption)
+            .foregroundStyle(PaiPalette.Semantic.textMuted)
         }
         if editingDetails {
             detailsEditor
@@ -755,9 +795,24 @@ struct TodoAddSheet: View {
     private func sendLine() {
         guard let taken = draft.take() else { return }
         let position = deskSection.map { TodoDeskSections.end(of: $0.dividerId, in: todos.deskItems) }
-        let changeId = todos.capture(
-            text: taken.text, place: place, dismissed: dismissed, parsed: taken.answer, description: details,
-            picks: picks, deskPosition: position)
+        let changeId: String
+        if sealed {
+            // Never in the clear instead: without the key the words stay in the line.
+            guard
+                let sealedChange = todos.captureSealed(
+                    text: taken.text, place: place, dismissed: dismissed, description: details, picks: picks,
+                    deskPosition: position)
+            else {
+                draft.text = taken.text
+                withAnimation { notice = Notice(text: "The encryption key is no longer on this iPhone.", kind: .info) }
+                return
+            }
+            changeId = sealedChange
+        } else {
+            changeId = todos.capture(
+                text: taken.text, place: place, dismissed: dismissed, parsed: taken.answer, description: details,
+                picks: picks, deskPosition: position)
+        }
         let todoId = todos.createdTodoId(ofChange: changeId)
         if let todoId {
             for file in files {

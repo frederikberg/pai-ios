@@ -259,6 +259,38 @@ private enum NoteFixture {
 @MainActor
 final class NotesStoreTests: XCTestCase {
 
+    /// An encrypted note is edited as words and saved as a fence. Two seals of the same words
+    /// differ, so a reload holding this phone's words under another envelope is the phone's own
+    /// edit, not someone else's: comparing envelopes would raise the conflict banner on it.
+    func testAnEncryptedNoteIsEditedAsWordsAndItsOwnWordsAreNoConflict() async throws {
+        let api = FakeNotesApi()
+        let key = E2EKey.generate()
+        api.getNoteResult = NoteFixture.detail(id: "n", body: E2ENoteBody.sealed("Secret plan", with: key))
+        let store = NotesStore(api: api)
+        store.key = key
+        await store.loadNote(id: "n")
+        XCTAssertEqual(store.text(for: "n"), "Secret plan")
+        XCTAssertEqual(store.lock(for: "n"), .open)
+
+        store.write(id: "n", text: "Secret plan")
+        XCTAssertNil(store.drafts["n"])
+
+        store.write(id: "n", text: "Secret plan, second draft")
+        let draft = try XCTUnwrap(store.drafts["n"])
+        XCTAssertFalse(draft.contains("second draft"))
+        XCTAssertEqual(try E2ENoteBody.open(draft, with: key), "Secret plan, second draft")
+
+        api.getNoteResult = NoteFixture.detail(
+            id: "n", body: E2ENoteBody.sealed("Secret plan, second draft", with: key), contentHash: "h2")
+        await store.loadNote(id: "n")
+        XCTAssertNil(store.drafts["n"])
+        XCTAssertEqual(store.saveState(for: "n"), .clean)
+
+        store.key = nil
+        XCTAssertEqual(store.lock(for: "n"), .locked)
+        XCTAssertNil(store.text(for: "n"))
+    }
+
     func testAFetchedAttachmentIsServedFromMemoryUntilItIsDeleted() async throws {
         let api = FakeNotesApi()
         api.attachmentResult = .ok(Data([1, 2, 3]))
