@@ -161,6 +161,21 @@ public final class TaskEditorStore {
 
     public var isCreating: Bool { taskId == nil }
 
+    /// What is in the form differs from the saved task, so leaving would drop it. A new task
+    /// counts once a name or a prompt is typed.
+    public var hasUnsavedChanges: Bool {
+        guard let task else {
+            return isCreating
+                && !(fields.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && fields.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        if fields != .from(task) || hasGate != (task.gateSource != nil) { return true }
+        let savedMode = TaskScheduleMode.of(cadence: task.cadence, runAt: task.runAt)
+        if scheduleMode != savedMode { return true }
+        guard scheduleMode == .once else { return false }
+        return Self.wireInstant(runAtDate) != task.runAt.flatMap(IsoTimestamp.date(from:)).map(Self.wireInstant)
+    }
+
     /// Standing instructions go out at the top of a conversation's first fire and again only after
     /// a compaction drops them, so an edit does not reach a reused conversation until then — or
     /// until the session is reset. Only `reuse` ever resumes; `fresh`/`oneShot` start a

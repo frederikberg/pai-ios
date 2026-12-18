@@ -12,6 +12,7 @@ struct TaskEditorView: View {
     @State private var store: TaskEditorStore?
     @State private var hasReplacedRoute = false
     @State private var confirmingDelete = false
+    @State private var confirmingLeave = false
     @State private var testRunResult: SchedulerTestRunResult?
     /// Bypasses the gate script for the *next* "Run now" only — not persisted, matching
     /// `TaskEditor.tsx`'s own `skipGate` state, which resets on remount rather than surviving it.
@@ -28,6 +29,12 @@ struct TaskEditorView: View {
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
+        // An edit not saved yet is kept from a Back or swipe that would drop it without a word.
+        .navigationBarBackButtonHidden(hasUnsavedChanges)
+        .confirmationDialog("Leave without saving?", isPresented: $confirmingLeave, titleVisibility: .visible) {
+            Button("Discard changes", role: .destructive) { environment.router.pop() }
+            Button("Keep editing", role: .cancel) {}
+        }
         .task {
             guard store == nil, let client = environment.connection?.apiClient else { return }
             let newStore = TaskEditorStore(taskId: taskId, api: client, timezone: TimeZone.current.identifier)
@@ -53,8 +60,20 @@ struct TaskEditorView: View {
         return taskId == nil ? "New task" : "Task"
     }
 
+    private var hasUnsavedChanges: Bool { store?.hasUnsavedChanges ?? false }
+
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        if hasUnsavedChanges {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    confirmingLeave = true
+                } label: {
+                    Label("Back", systemImage: "chevron.backward")
+                }
+                .accessibilityIdentifier("scheduler-task-leave")
+            }
+        }
         if let store, let task = store.task {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if task.rerunPendingAtMs != nil {
