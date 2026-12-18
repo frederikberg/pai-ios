@@ -157,6 +157,7 @@ final class AppOrderTests: XCTestCase {
         for link: DeepLink in [
             .session(id: "s"), .note(id: "n"), .notesList, .createSession, .quickActions, .notification(id: "n"),
             .browser(name: nil), .reports(id: "r"), .alarm(id: nil), .weather, .todos(page: nil, todo: nil),
+            .trainer(),
         ] {
             let router = router(at: [.apps, .canteen])
             router.enter(link.routes)

@@ -18,6 +18,8 @@ enum SharedItemLoader {
         /// The first shared text and the first shared web link, which can also become a todo.
         let todoText: String?
         let todoLink: String?
+        /// Everything shared is a picture, and something was.
+        let picturesOnly: Bool
     }
 
     private struct OversizeImage: LocalizedError {
@@ -50,6 +52,7 @@ enum SharedItemLoader {
         var todoLink: String?
         var unreadable: [String] = []
         var oversize: [String] = []
+        var pictures = 0
         for provider in providers {
             guard let payload = await payload(of: provider) else {
                 unreadable.append(provider.suggestedName ?? "A shared item")
@@ -81,6 +84,7 @@ enum SharedItemLoader {
                 }
                 items.append(item)
                 files.append(item)
+                if isImage { pictures += 1 }
             case .text(let text, let filename):
                 if filename == linkFilename {
                     todoLink = todoLink ?? text
@@ -96,7 +100,8 @@ enum SharedItemLoader {
         return Loaded(
             items: items, files: files, refusal: refusalMessage(unreadable: unreadable, oversize: oversize),
             todoText: todoText,
-            todoLink: todoLink)
+            todoLink: todoLink,
+            picturesOnly: pictures > 0 && pictures == providers.count)
     }
 
     private static func refusalMessage(unreadable: [String], oversize: [String]) -> String? {

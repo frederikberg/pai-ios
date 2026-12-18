@@ -464,6 +464,10 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
     /// The namespace this session belongs to, by slug; `nil` is the user's own default namespace.
     /// Set at creation and never changed, so the SSE status event does not carry it.
     public let namespace: String?
+    /// The id of the app that shows this session as its whole screen (`trainer`); `nil` for an
+    /// ordinary session. A session with one is no row of the session lists. The list sync carries
+    /// a change of it; the SSE status event does not.
+    public internal(set) var app: String?
     /// Set at creation and never changed: nothing of this conversation reaches PAI memory, and it
     /// is deleted when it closes. `nil` from a backend that predates the field, read as `false`.
     public let noMemory: Bool?
@@ -530,6 +534,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         case transferredToSessionId = "transferred_to_session_id"
         case transferredAt = "transferred_at"
         case namespace
+        case app
         case noMemory = "no_memory"
         case closedUnexpectedly = "closed_unexpectedly"
         case closedAt = "closed_at"
@@ -590,6 +595,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         transferredToSessionId: String? = nil,
         transferredAt: String? = nil,
         namespace: String? = nil,
+        app: String? = nil,
         noMemory: Bool? = nil,
         closedUnexpectedly: Bool? = nil,
         closedAt: String? = nil,
@@ -648,6 +654,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         self.transferredToSessionId = transferredToSessionId
         self.transferredAt = transferredAt
         self.namespace = namespace
+        self.app = app
         self.noMemory = noMemory
         self.closedUnexpectedly = closedUnexpectedly
         self.closedAt = closedAt
@@ -698,7 +705,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             liveModel: liveModel, pendingModel: pendingModel, ultrafastModel: ultrafastModel ?? self.ultrafastModel,
             taskId: taskId,
             activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
-            transferredToSessionId: movedTo, transferredAt: movedAt, namespace: namespace,
+            transferredToSessionId: movedTo, transferredAt: movedAt, namespace: namespace, app: app,
             noMemory: noMemory ?? self.noMemory, closedUnexpectedly: closedUnexpectedly ?? self.closedUnexpectedly,
             closedAt: closedAt ?? self.closedAt, closeReason: closeReason ?? self.closeReason
         )
@@ -730,7 +737,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             taskId: taskId,
             activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
             transferredToSessionId: transferredToSessionId, transferredAt: transferredAt,
-            namespace: namespace, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
+            namespace: namespace, app: app, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
             closedAt: closedAt, closeReason: closeReason
         )
     }
@@ -760,9 +767,18 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             taskId: taskId,
             activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
             transferredToSessionId: transferredToSessionId, transferredAt: transferredAt,
-            namespace: namespace, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
+            namespace: namespace, app: app, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
             closedAt: closedAt, closeReason: closeReason
         )
+    }
+}
+
+/// `GET /api/apps/{id}/session` and `POST …/fresh`: the session the app shows.
+public struct AppSessionResponse: Codable, Sendable, Equatable {
+    public let session: Session
+
+    public init(session: Session) {
+        self.session = session
     }
 }
 

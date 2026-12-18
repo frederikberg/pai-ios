@@ -23,7 +23,7 @@ note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clam
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
 camera-import-result me-screens session-filters new-session-usage usage-guest feedback quick-actions apps settings-owner settings-guest sleep-mode
 reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions app-switch arrival-banner
-encryption"
+encryption trainer"
 
 mkdir -p artifacts
 udid="${SIM_UDID:?SIM_UDID is required}"
@@ -386,6 +386,14 @@ if want alarm-sheet; then
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot alarm-sheet-in -PaiFixtureRoute alarm -PaiFixtureAlarmSheet in
   fact_assert alarm-sheet-in alarmSheetMode relative
+  xcrun simctl terminate "$udid" "$bundle" || true
+fi
+
+# The Trainer app: the session screen, for the session the server says the app shows.
+if want trainer; then
+  screenshot trainer -PaiFixtureRoute trainer
+  fact_assert trainer trainerSession 305df4d3-1554-4fc3-be04-39a354a9e619
+  fact_assert trainer composer drivable
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
@@ -970,13 +978,13 @@ settings_pages() {
 if want apps; then
   screenshot apps-start -PaiFixtureRoute apps
   fact_assert apps-start appsPinned "sessions,notes,todos,me"
-  fact_assert apps-start appsMore "quick-actions,arc,scheduler,alarm,weather,canteen,camera-import,usage,decisions,reports,browser"
+  fact_assert apps-start appsMore "quick-actions,arc,scheduler,alarm,weather,canteen,camera-import,usage,decisions,reports,browser,trainer"
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot apps-start-guest -PaiFixtureRoute apps -PaiFixtureRole guest
   fact_assert apps-start-guest appsPinned "sessions,todos"
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot app-order -PaiFixtureRoute settings -PaiFixtureSettingsCategory appearance -PaiFixtureAppOrder
-  fact_assert app-order appOrder "sessions,notes,todos,me,---,quick-actions,arc,scheduler,alarm,weather,canteen,camera-import,usage,decisions,reports,browser"
+  fact_assert app-order appOrder "sessions,notes,todos,me,---,quick-actions,arc,scheduler,alarm,weather,canteen,camera-import,usage,decisions,reports,browser,trainer"
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 

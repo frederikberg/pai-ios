@@ -561,6 +561,8 @@ struct RootView: View {
             TodoPageScreen(page: page)
         case .todosSearch:
             TodoSearchScreen()
+        case .trainer:
+            TrainerScreen()
         case .cameraImport:
             CameraImportView()
                 .appHeader()
@@ -688,6 +690,9 @@ struct RootView: View {
                 }
             }
         }
+        // The control and the Open Trainer action arrive to type: the Trainer's screen raises the
+        // keyboard once it knows its session. Not while asleep, when the screen is never shown.
+        if case .trainer(typing: true) = link, !environment.router.isAsleep { AppSessionTyping.shared.arm() }
         guard link.dismissesOverlays else {
             environment.router.enter(link.routes)
             return

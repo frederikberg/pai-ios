@@ -184,6 +184,7 @@ extension Route {
         case .reports, .report: "reports"
         case .browserList, .browser: "browser"
         case .notifications: AppRegistry.notificationsID
+        case .trainer: AppRegistry.trainerID
         case .settings, .apps, .computerCall: nil
         }
     }

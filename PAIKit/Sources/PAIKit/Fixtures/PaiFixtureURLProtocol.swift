@@ -325,6 +325,7 @@
             exact("GET", "/api/agents") { PaiFixtures.agents },
             exact("GET", "/api/sessions") { sessionsFixtureBody() },
             exact("GET", "/api/sessions/search") { PaiFixtures.sessionSearchResults },
+            exact("GET", "/api/apps/trainer/session") { PaiFixtures.trainerSession },
             sessionScoped("GET", suffix: "/secret-requests") { PaiFixtures.secretRequests },
             sessionScoped("GET", suffix: "/subagent-controls") { PaiFixtures.subagentControls },
             sessionScoped("POST", suffix: "/subagent-nudge") { PaiFixtures.subagentNudgeQueued },

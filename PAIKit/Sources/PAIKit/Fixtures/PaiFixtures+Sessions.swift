@@ -608,6 +608,12 @@ extension PaiFixtures {
         ]
         """#
 
+    /// `GET /api/apps/trainer/session`: the session the Trainer app shows, the one the transcript
+    /// corpus belongs to.
+    public static let trainerSession: String = #"""
+        { "session": \#(sessionReady) }
+        """#
+
     /// `POST /api/messages` with no `session_id` — the create. Answers with the one session the
     /// transcript corpus has, so the screen the send opens has something to draw: the whole point
     /// of driving the real send button in fixture mode is that the push, the sheet's dismissal and

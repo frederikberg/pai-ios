@@ -156,6 +156,10 @@ public enum Route: Hashable, Sendable {
     case todosPage(TodoPage)
     /// Todos' one search.
     case todosSearch
+    /// The Trainer app: one session shown as an app of its own, reached from Apps' "Trainer" row,
+    /// the Control Center control and `pai://trainer`. Carries no session id: which session the
+    /// app shows is the server's answer (``Router/appSessionIDs``), and it can be replaced.
+    case trainer
     /// The session list as the navigation stack shows it: pushed on the start screen, so Back
     /// from it leads there. It never enters ``Router/path``, where the session list is the empty
     /// path (``StackPath``).
@@ -202,6 +206,7 @@ public enum Route: Hashable, Sendable {
         case (.todosPage(let a), .todosPage(let b)): return a == b
         case (.todosSearch, .todosSearch): return true
         case (.sessions, .sessions): return true
+        case (.trainer, .trainer): return true
         default: return false
         }
     }
@@ -298,6 +303,8 @@ public enum Route: Hashable, Sendable {
             hasher.combine(34)
         case .sessions:
             hasher.combine(37)
+        case .trainer:
+            hasher.combine(38)
         }
     }
 }
@@ -312,7 +319,7 @@ extension Route {
         switch self {
         case .session, .terminal, .createSession, .subagents, .notifications, .recordings, .arcSpec, .arcSpecList,
             .arcReport, .arcOverview, .schedulerList, .schedulerTask, .reminder, .computerCall, .usage,
-            .openItems, .browserList, .browser, .reports, .report, .sessions:
+            .openItems, .browserList, .browser, .reports, .report, .sessions, .trainer:
             true
         case .settings, .notes, .note, .noteContainers, .notePreview, .apps, .quickActions, .canteen, .alarm,
             .weather, .cameraImport, .me, .todos, .todosBrowse, .todosPage, .todosSearch:
@@ -336,7 +343,7 @@ extension Route {
         "reports", "report", "schedulerList", "schedulerTask", "reminder", "quickActions", "computerCall", "canteen",
         "usage", "decisions",
         "subagentSession", "alarm", "weather", "cameraImport", "me", "todos", "todosBrowse", "todosView", "todosList",
-        "todosGroceries", "todosUpcoming", "todosLogbook", "todosSearch",
+        "todosGroceries", "todosUpcoming", "todosLogbook", "todosSearch", "trainer",
     ]
 
     /// The subagent of the fixture session (`PaiFixtures.sessionSubagent`), what the
@@ -415,6 +422,7 @@ extension Route {
         case "todosUpcoming": return .todosPage(.view(PaiFixtures.todosUpcomingView))
         case "todosLogbook": return .todosPage(.view(PaiFixtures.todosLogbookView))
         case "todosSearch": return .todosSearch
+        case "trainer": return .trainer
         default: return nil
         }
     }
@@ -482,6 +490,25 @@ public final class Router {
     }
     public var gate: AppGate
 
+    /// The session each app that is a session shows, by app id, as the server last answered. Kept
+    /// on the phone, so such an app opens on its session before the server has answered again.
+    public private(set) var appSessionIDs: [String: String]
+    @ObservationIgnored private let storage: UserDefaults?
+    static let appSessionIDsKey = "appSessionIDs"
+
+    /// Records the session `appID` shows.
+    public func showAppSession(_ sessionID: String, for appID: String) {
+        guard appSessionIDs[appID] != sessionID else { return }
+        appSessionIDs[appID] = sessionID
+        storage?.set(appSessionIDs, forKey: Self.appSessionIDsKey)
+    }
+
+    /// Forgets which sessions the apps showed: they were the signed-out person's.
+    public func forgetAppSessions() {
+        appSessionIDs = [:]
+        storage?.removeObject(forKey: Self.appSessionIDsKey)
+    }
+
     /// Which app was open before, where each app was left, and whether the Apps list is open.
     public let places = AppPlaces()
 
@@ -498,8 +525,10 @@ public final class Router {
     /// Whether sleep mode is putting the session surfaces away right now.
     public var isAsleep: Bool { sleepMode?.isAsleep ?? false }
 
-    public init(gate: AppGate = .needsConfiguration) {
+    public init(gate: AppGate = .needsConfiguration, storage: UserDefaults? = nil) {
         self.gate = gate
+        self.storage = storage
+        self.appSessionIDs = storage?.dictionary(forKey: Self.appSessionIDsKey) as? [String: String] ?? [:]
         #if DEBUG
             // The one hook the fixture screenshot workflow needs into navigation: seed the
             // initial path from a launch argument, entirely inside the type that already owns
@@ -669,6 +698,8 @@ public final class Router {
             switch route {
             case .session(let id, _): return id
             case .terminal(let sessionID): return sessionID
+            case .trainer:
+                if let id = appSessionIDs[AppRegistry.trainerID] { return id }
             case .settings, .createSession, .subagents, .notes, .note, .noteContainers, .notePreview,
                 .notifications, .recordings, .arcSpec, .apps, .arcSpecList, .arcReport, .arcOverview,
                 .schedulerList, .schedulerTask, .reminder, .quickActions, .computerCall, .canteen, .usage,

@@ -50,6 +50,9 @@ public enum DeepLink: Equatable, Sendable, Hashable {
     /// Todos: its home (`page` nil) or one view or list, with the todo numbered `todo` opened
     /// over it. `RootView` opens the todo once the page is shown.
     case todos(page: TodoPage?, todo: Int?)
+    /// The Trainer app. `typing` asks for its composer with the keyboard up, which is what the
+    /// Control Center control and the Open Trainer action open; a URL never carries it.
+    case trainer(typing: Bool = false)
 
     /// Todos' home.
     public static let todosHome = DeepLink.todos(page: nil, todo: nil)
@@ -75,6 +78,7 @@ public enum DeepLink: Equatable, Sendable, Hashable {
         case .newTodo, .describeTodo: return []
         case .todos(let page?, _): return [.todosPage(page)]
         case .todos(nil, _): return [.todos]
+        case .trainer: return [.trainer]
         }
     }
 
@@ -88,7 +92,7 @@ public enum DeepLink: Equatable, Sendable, Hashable {
     /// the link is opening.
     public var dismissesOverlays: Bool {
         switch self {
-        case .quickActions, .sessions, .alarm, .newTodo, .describeTodo: return true
+        case .quickActions, .sessions, .alarm, .newTodo, .describeTodo, .trainer: return true
         // The todo opens as a sheet of its own, which another one presented would hide.
         case .todos(_, .some): return true
         case .session, .note, .notesList, .createSession, .notification, .browser, .reports, .weather, .todos:
@@ -161,7 +165,7 @@ extension DeepLink {
     /// through an App Intent.
     ///
     /// `pai://session/<id>`, `pai://note/<id>`, `pai://notes`, `pai://createsession`,
-    /// `pai://quickactions`, `pai://sessions`, `pai://alarm`, `pai://weather`, `pai://browser`, `pai://browser/<name>`, `pai://reports` and `pai://reports/<id>`. Rejects
+    /// `pai://quickactions`, `pai://sessions`, `pai://alarm`, `pai://weather`, `pai://trainer`, `pai://browser`, `pai://browser/<name>`, `pai://reports` and `pai://reports/<id>`. Rejects
     /// anything else rather than guessing, including a well-formed URL with an unknown host — a
     /// link the app does not understand must not silently open some other screen.
     public static func from(url: URL) -> DeepLink? {
@@ -206,6 +210,9 @@ extension DeepLink {
         case "weather":
             guard segments.count == 1 else { return nil }
             return .weather
+        case "trainer":
+            guard segments.count == 1 else { return nil }
+            return .trainer()
         case "newtodo":
             guard segments.count == 1 else { return nil }
             return .newTodo
@@ -244,7 +251,7 @@ extension DeepLink {
     ///
     /// `/session/<id>` (with the web's `?m=<message id>` jump, or `?n=<notification id>` for a
     /// notification whose anchor resolves on read), `/apps/notes` (the list), `/apps/notes/<id>`, including the
-    /// note's `/preview` subpaths, `/apps/alarm`, `/apps/weather`, `/apps/browser[/<name>]` and `/apps/reports[/<id>]`. Anything else is no link: the domain's association file claims
+    /// note's `/preview` subpaths, `/apps/alarm`, `/apps/weather`, `/apps/trainer`, `/apps/browser[/<name>]` and `/apps/reports[/<id>]`. Anything else is no link: the domain's association file claims
     /// paths this parser does not know, and those open the app where it already is.
     ///
     /// The host is not checked. iOS delivers a browsing activity only for a domain the app's
@@ -299,6 +306,7 @@ extension DeepLink {
             }
             if segments.count == 2, segments[1] == "alarm" { return .alarm(id: nil) }
             if segments.count == 2, segments[1] == "weather" { return .weather }
+            if segments.count == 2, segments[1] == "trainer" { return .trainer() }
             if segments.count >= 2, segments[1] == "todos" {
                 return todos(segments: Array(segments.dropFirst(2)), todo: value("t"))
             }
@@ -357,6 +365,7 @@ extension DeepLink {
         case .newTodo: return URL(string: "pai://newtodo")
         case .describeTodo: return URL(string: "pai://describetodo")
         case .todos: return URL(string: "pai://todos")
+        case .trainer: return URL(string: "pai://trainer")
         }
     }
 

@@ -52,6 +52,8 @@ public struct Capabilities: Sendable, Equatable {
     /// Decisions and Open items: every person, guests too — a guest's sessions ask real decisions.
     public var canOpenDecisions: Bool { isPerson }
     public var canOpenBrowser: Bool { isOwner }
+    /// The Trainer app and its session (`/api/apps/trainer/session`): owner-only.
+    public var canOpenTrainer: Bool { isOwner }
     /// The Me app and its self-report routes: owner-only, absent from every guest namespace.
     public var canOpenMe: Bool { isOwner }
     /// Reminders (the Scheduler's list, the feed's reminder rows): owner-only, and a guest's feed
