@@ -97,12 +97,15 @@ public struct NoteDetail: Codable, Sendable, Equatable, Identifiable, Hashable {
     public let lastWriteSource: String?
     /// See ``NoteSummary/shared``.
     public let shared: Bool?
+    /// The server read `body` as an encrypted note. The phone reads its own bodies, drafts
+    /// included, by the same rule (``E2ENoteBody``).
+    public let encrypted: Bool?
 
     public init(
         id: String, name: String, summary: String?, containerId: String?, favourite: Bool,
         tags: [String], updatedAtMs: Int, pendingDelete: Bool, frontmatter: String?, body: String,
         contentHash: String, createdAt: String?, createdAtMs: Int?, lastWriteSource: String?,
-        shared: Bool? = nil, editedAtMs: Int? = nil
+        shared: Bool? = nil, editedAtMs: Int? = nil, encrypted: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -120,6 +123,7 @@ public struct NoteDetail: Codable, Sendable, Equatable, Identifiable, Hashable {
         self.createdAtMs = createdAtMs
         self.lastWriteSource = lastWriteSource
         self.shared = shared
+        self.encrypted = encrypted
     }
 
     /// The same note with the share mark set. Every field is passed explicitly for the reason
@@ -129,7 +133,7 @@ public struct NoteDetail: Codable, Sendable, Equatable, Identifiable, Hashable {
             id: id, name: name, summary: summary, containerId: containerId, favourite: favourite,
             tags: tags, updatedAtMs: updatedAtMs, pendingDelete: pendingDelete, frontmatter: frontmatter,
             body: body, contentHash: contentHash, createdAt: createdAt, createdAtMs: createdAtMs,
-            lastWriteSource: lastWriteSource, shared: shared, editedAtMs: editedAtMs)
+            lastWriteSource: lastWriteSource, shared: shared, editedAtMs: editedAtMs, encrypted: encrypted)
     }
 
     /// The same note, holding the version the server reported in a conflict rather than the one
@@ -146,7 +150,8 @@ public struct NoteDetail: Codable, Sendable, Equatable, Identifiable, Hashable {
             tags: tags, updatedAtMs: conflict.updatedAtMs, pendingDelete: pendingDelete,
             frontmatter: conflict.frontmatter, body: conflict.body ?? body,
             contentHash: conflict.currentHash, createdAt: createdAt, createdAtMs: createdAtMs,
-            lastWriteSource: lastWriteSource, shared: shared, editedAtMs: editedAtMs)
+            lastWriteSource: lastWriteSource, shared: shared, editedAtMs: editedAtMs,
+            encrypted: E2ENoteBody.isEncrypted(conflict.body ?? body))
     }
 
     /// The same version of the note's content with the fields `other` reports around it: name,
@@ -160,11 +165,11 @@ public struct NoteDetail: Codable, Sendable, Equatable, Identifiable, Hashable {
             favourite: other.favourite, tags: other.tags, updatedAtMs: updatedAtMs, pendingDelete: other.pendingDelete,
             frontmatter: frontmatter, body: body, contentHash: contentHash, createdAt: createdAt,
             createdAtMs: createdAtMs, lastWriteSource: lastWriteSource, shared: other.shared,
-            editedAtMs: editedAtMs)
+            editedAtMs: editedAtMs, encrypted: encrypted)
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, summary, favourite, tags, frontmatter, body, shared
+        case id, name, summary, favourite, tags, frontmatter, body, shared, encrypted
         case containerId = "container_id"
         case updatedAtMs = "updated_at_ms"
         case editedAtMs = "edited_at_ms"
