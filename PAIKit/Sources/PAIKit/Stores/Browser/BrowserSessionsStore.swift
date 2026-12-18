@@ -32,8 +32,6 @@ public final class BrowserSessionsStore {
         self.capabilities = capabilities
     }
 
-    public var ownerMayBrowse: Bool { capabilities().canOpenBrowser }
-
     /// A failed read keeps the list it already has and shows the error beside it.
     public func load() async {
         guard capabilities().canOpenBrowser else { return }

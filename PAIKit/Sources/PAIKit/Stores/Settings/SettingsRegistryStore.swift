@@ -134,10 +134,6 @@ public final class SettingsRegistryStore {
         }
     }
 
-    public func clearError() {
-        errorMessage = nil
-    }
-
     /// The values once `patch` is applied, for showing a change before the server answers. A
     /// `null` on a key that is not nullable resets it to its default, as the server does.
     nonisolated static func applied(

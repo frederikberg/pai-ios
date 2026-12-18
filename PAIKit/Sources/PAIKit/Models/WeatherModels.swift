@@ -363,8 +363,6 @@ public struct WeatherResponse: Decodable, Sendable, Equatable {
     }
 
     public var radarPictureDate: Date? { radarPictureAt.flatMap(IsoTimestamp.date(from:)) }
-
-    public var computedDate: Date? { IsoTimestamp.date(from: computedAt) }
 }
 
 /// One position fix as the phone's location service delivers it, before anything is decided.

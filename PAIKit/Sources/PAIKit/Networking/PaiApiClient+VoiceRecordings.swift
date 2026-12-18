@@ -73,18 +73,6 @@ extension PaiApiClient {
         try await sendDiscardingResponse(
             path: "/api/wake-word/runs/\(id)", method: "DELETE", body: nil, contentType: nil)
     }
-
-    public func deleteWakeWordTake(runId: String, takeId: String) async throws {
-        try await sendDiscardingResponse(
-            path: "/api/wake-word/runs/\(runId)/takes/\(takeId)", method: "DELETE", body: nil, contentType: nil)
-    }
-
-    public func getWakeWordTakeAudio(runId: String, takeId: String) async throws -> Data {
-        try await sendPassingThrough(
-            path: "/api/wake-word/runs/\(runId)/takes/\(takeId)/audio", method: "GET", contentType: nil,
-            passthrough: []
-        ).body
-    }
 }
 
 extension PaiApiClient: WakeWordUploadTransport {
