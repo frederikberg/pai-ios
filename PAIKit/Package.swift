@@ -45,6 +45,9 @@ let package = Package(
         // web view running KaTeX would answer only after an asynchronous render. Apple-only, so
         // the Linux build never compiles it; `MathTypesetter` is its one user.
         .package(url: "https://github.com/mgriebling/SwiftMath.git", .upToNextMinor(from: "1.7.3")),
+        // CryptoKit's API where CryptoKit does not exist, so the end-to-end envelope builds and is
+        // held to its vectors on Linux. Apple platforms use CryptoKit itself and never build it.
+        .package(url: "https://github.com/apple/swift-crypto.git", .upToNextMajor(from: "5.2.0")),
     ],
     targets: [
         .target(
@@ -52,6 +55,7 @@ let package = Package(
             dependencies: [
                 .product(name: "Markdown", package: "swift-markdown"),
                 .product(name: "SwiftMath", package: "SwiftMath", condition: .when(platforms: [.iOS, .macOS])),
+                .product(name: "Crypto", package: "swift-crypto", condition: .when(platforms: [.linux])),
             ],
             exclude: applePlatformOnly
         ),

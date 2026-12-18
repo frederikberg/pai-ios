@@ -1,0 +1,258 @@
+{
+  "comment": "Test keys only. The contract is docs/architecture/e2e.md; regenerate with backend/scripts/e2e_vectors.py. Binary values are unpadded base64url.",
+  "key": {
+    "secret": "HrH8uZWINHGx1EO3qved34YRwO5MDZv78aB-iJrQ6Tk",
+    "text": "pai-key-v1.HrH8uZWINHGx1EO3qved34YRwO5MDZv78aB-iJrQ6Tk.8KLt",
+    "kid": "2_f4NpDKr7U",
+    "content_key": "mlkYZGpTWt4roJn-Pjjkd_7wnZSx98qAkIAzeZhje7k",
+    "public_key": "BF19PLn1bl2dTDnNeDzck5KReTYNFMqLs9OHHcIljJjOpG8NoUpHoj9cvDBlteE7wWbAwHEverFOG-RsmK41kqk",
+    "private_d": "12mTaHDyzq65eUjfIP7ZQyL54FiGtKZ3mm1ftvsji-Q",
+    "wrapped_private": {
+      "plaintext": "{\"d\":\"12mTaHDyzq65eUjfIP7ZQyL54FiGtKZ3mm1ftvsji-Q\"}",
+      "nonce": "hXs8yzCPMp6vh2d4",
+      "envelope": "pe1.s.2_f4NpDKr7U.hXs8yzCPMp6vh2d4.wSNLy2q7E1tr9TBn9asH9Mx6GEUooxsN3M5Utbll2zxUsq68n01h-KhNtY_WEgEEng20KL6J8sGj-1zmXiy5W2ApQQ"
+    }
+  },
+  "symmetric": [
+    {
+      "name": "todo title, ASCII",
+      "plaintext": "{\"title\":\"Call the dentist\"}",
+      "nonce": "i0GRRqgUOhZaZmEX",
+      "envelope": "pe1.s.2_f4NpDKr7U.i0GRRqgUOhZaZmEX.82GbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpE0"
+    },
+    {
+      "name": "todo title, umlauts and emoji",
+      "plaintext": "{\"title\":\"Geschenk für Oma 🎁 — ß, é, 日本\"}",
+      "nonce": "EtLjivrlUrQMP2P4",
+      "envelope": "pe1.s.2_f4NpDKr7U.EtLjivrlUrQMP2P4.2XMmuvDDA793NUawJXQae1967tMkBxKXhb9N5aS1PQ_855kBMxY7Qc1fG7cFzNKUOxeY9oU-uLzAjssXZuls820dYYl5"
+    },
+    {
+      "name": "todo body, markdown over several lines",
+      "plaintext": "{\"body\":\"## Plan\\n- [ ] first\\n- [x] second\\n\\nLine with \\\"quotes\\\" and \\\\ backslash\\n\"}",
+      "nonce": "qpNr9WvS6KTF6Gpx",
+      "envelope": "pe1.s.2_f4NpDKr7U.qpNr9WvS6KTF6Gpx.e5jzcsRs1dampz_wESIuWn-o5hRgklJtBtCHu-H3pkIFcTrY5IX8_2Hgws1lWSlob4kxEcdrcj7-cmqltRA0G9bWwgh0AM8WalS5mXenZH_fTUsVD036DCuGxcfBro3nUFbMmomEl_M"
+    },
+    {
+      "name": "todo body, empty",
+      "plaintext": "{\"body\":\"\"}",
+      "nonce": "sFQ2cIgKAyAR8rLH",
+      "envelope": "pe1.s.2_f4NpDKr7U.sFQ2cIgKAyAR8rLH.-bZP_VQkU7nTl4lUJpIdJm6Hya_XGGlqgxgw"
+    },
+    {
+      "name": "note body",
+      "plaintext": "{\"body\":\"Private note\\n\\nwith a [[Link]] and #tag inside the ciphertext.\"}",
+      "nonce": "Tu-zp-Mtpk-_sN8O",
+      "envelope": "pe1.s.2_f4NpDKr7U.Tu-zp-Mtpk-_sN8O.avw96GeGmpnriIG2PEDW1cDg5lS-I_0HIqqBaBJ032GNe5kGt92U5njasa0qnoKOIFK2gmYBcXBUVSoqjhHpgOhLfJ_iB6Eko6HS3CBy_0jk5c0_dkzgs1MG"
+    },
+    {
+      "name": "self-report text",
+      "plaintext": "{\"text\":\"Schlecht geschlafen, aber der Spaziergang half.\"}",
+      "nonce": "QTFqUBlyzSnrqIYH",
+      "envelope": "pe1.s.2_f4NpDKr7U.QTFqUBlyzSnrqIYH.bLUHZPy9pCFw56Yv_1ONWiLKfX8fYy1dmJWinMKTDJYZHAONqR21E6lxZJLXaWTFo-LOzNF43cB5MqfYZIXOYMj8gD3XgD3JPck"
+    },
+    {
+      "name": "an unknown field is kept",
+      "plaintext": "{\"text\":\"hello\",\"future\":1}",
+      "nonce": "tbg0gcGwiCdUZVrY",
+      "envelope": "pe1.s.2_f4NpDKr7U.tbg0gcGwiCdUZVrY.9s23AeUx6LiAMdkibU-ibQYqwl9PqVKCF5PXtSXnmGFF1NQQB6CCQHkkUQ"
+    }
+  ],
+  "public": [
+    {
+      "name": "self-report sealed on arrival",
+      "plaintext": "{\"text\":\"Private entry from the watch\"}",
+      "ephemeral_private": "3oXblv32UupTTpIhKXvENyhx_bdUuHyHx16lnaJ5adY",
+      "ephemeral_public": "BLG6URLKbxf8DHy3ae-qDj3lWpxD94BIwj8jiyjRTwwlSPsB8A2KIZHjz1tbDeruo_puNXb1DAwnGvARbnWTD04",
+      "shared_secret": "R17XwiiFtq9YyPhbkZqiIkhGYPXqGDm-a8_NE8TOe54",
+      "key": "nqj8mV9lWNpxFE-UAgANvVKWO7-WaKuYBSd49_GnSU0",
+      "nonce": "1zLyO5IDYsWNTnxP",
+      "envelope": "pe1.p.2_f4NpDKr7U.BLG6URLKbxf8DHy3ae-qDj3lWpxD94BIwj8jiyjRTwwlSPsB8A2KIZHjz1tbDeruo_puNXb1DAwnGvARbnWTD04.1zLyO5IDYsWNTnxP.ZUstZflBnGcEB6PH-zCYCMLq8rpyuhxyqaAORqUydJIhz_uDaDoEZYcuV4XKKEI5FG0nsCK8xQ"
+    },
+    {
+      "name": "self-report sealed on arrival, unicode",
+      "plaintext": "{\"text\":\"Heute: 😴 müde\\nZweite Zeile\"}",
+      "ephemeral_private": "ltSDUt7VTcXvAzVGnMELA2ztnALx9wkR5AC8pZu8Zes",
+      "ephemeral_public": "BJuDWmasUlhBiRAg8oKTo_Fhq7ycp84u6y3q-ZUTExsbh3Y6AXd8U7KpDlPwn5oi6R6xOzTpyc_294lkpEi63Xk",
+      "shared_secret": "BnZc7KYa2NoWXOucHufxCLaGo967FfJZxzG-hAzWFRE",
+      "key": "105DBkBNSava06JHqZ-ARw_qkmhzRoeRksSb6MiLN68",
+      "nonce": "GT8E4prgLaN2b9rW",
+      "envelope": "pe1.p.2_f4NpDKr7U.BJuDWmasUlhBiRAg8oKTo_Fhq7ycp84u6y3q-ZUTExsbh3Y6AXd8U7KpDlPwn5oi6R6xOzTpyc_294lkpEi63Xk.GT8E4prgLaN2b9rW.K4l70oykyBiOzsc35sWa3j_KCBPyKdQMScf1EHGqfjjrWtG9W8HJLc_bR6usKgIcy_xnU4nZliG4bA"
+    }
+  ],
+  "malformed": [
+    {
+      "name": "another version",
+      "fails": "parse",
+      "envelope": "pe2.s.2_f4NpDKr7U.i0GRRqgUOhZaZmEX.82GbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpE0"
+    },
+    {
+      "name": "unknown mode",
+      "fails": "parse",
+      "envelope": "pe1.x.2_f4NpDKr7U.i0GRRqgUOhZaZmEX.82GbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpE0"
+    },
+    {
+      "name": "mode s with a sixth part",
+      "fails": "parse",
+      "envelope": "pe1.s.2_f4NpDKr7U.BKSBGPRlU-VBGLrk9jh92bMYAsW5RghlhpmjSwDvWjdQPlIVvigd_zh2LkpLaLm0Tt3A3TlHYbYZubJ4j9NAVzY.i0GRRqgUOhZaZmEX.82GbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpE0"
+    },
+    {
+      "name": "mode p without its ephemeral key",
+      "fails": "parse",
+      "envelope": "pe1.p.2_f4NpDKr7U.i0GRRqgUOhZaZmEX.82GbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpE0"
+    },
+    {
+      "name": "padded base64",
+      "fails": "parse",
+      "envelope": "pe1.s.2_f4NpDKr7U.i0GRRqgUOhZaZmEX.82GbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpE0="
+    },
+    {
+      "name": "standard base64 alphabet",
+      "fails": "parse",
+      "envelope": "pe1.s.2_f4NpDKr7U.i0GRRqgUOhZaZmEX.+/GbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpE0"
+    },
+    {
+      "name": "kid of nine bytes",
+      "fails": "parse",
+      "envelope": "pe1.s.OZX1Un9nnzKx.i0GRRqgUOhZaZmEX.82GbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpE0"
+    },
+    {
+      "name": "nonce of eleven bytes",
+      "fails": "parse",
+      "envelope": "pe1.s.2_f4NpDKr7U.4Q6VGhZwnBI1SEE.82GbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpE0"
+    },
+    {
+      "name": "ciphertext shorter than the tag",
+      "fails": "parse",
+      "envelope": "pe1.s.2_f4NpDKr7U.i0GRRqgUOhZaZmEX.OyehFbNQXbOLBz1n8vbR"
+    },
+    {
+      "name": "non-canonical base64 (spare bits set)",
+      "fails": "parse",
+      "envelope": "pe1.s.2_f4NpDKr7V.i0GRRqgUOhZaZmEX.82GbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpE0"
+    },
+    {
+      "name": "ephemeral key not on the curve",
+      "fails": "parse",
+      "envelope": "pe1.p.2_f4NpDKr7U.BAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE.1zLyO5IDYsWNTnxP.ZUstZflBnGcEB6PH-zCYCMLq8rpyuhxyqaAORqUydJIhz_uDaDoEZYcuV4XKKEI5FG0nsCK8xQ"
+    },
+    {
+      "name": "compressed ephemeral key",
+      "fails": "parse",
+      "envelope": "pe1.p.2_f4NpDKr7U.Al19PLn1bl2dTDnNeDzck5KReTYNFMqLs9OHHcIljJjO.1zLyO5IDYsWNTnxP.ZUstZflBnGcEB6PH-zCYCMLq8rpyuhxyqaAORqUydJIhz_uDaDoEZYcuV4XKKEI5FG0nsCK8xQ"
+    },
+    {
+      "name": "empty string",
+      "fails": "parse",
+      "envelope": ""
+    },
+    {
+      "name": "tag altered",
+      "fails": "open",
+      "envelope": "pe1.s.2_f4NpDKr7U.i0GRRqgUOhZaZmEX.82GbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpEw"
+    },
+    {
+      "name": "ciphertext altered",
+      "fails": "open",
+      "envelope": "pe1.s.2_f4NpDKr7U.i0GRRqgUOhZaZmEX.8mGbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpE0"
+    },
+    {
+      "name": "header not authenticated (sealed with empty additional data)",
+      "fails": "open",
+      "envelope": "pe1.s.2_f4NpDKr7U.i0GRRqgUOhZaZmEX.yyKDHMv7UwEUAvqFeHdwc1Opp5vdf66IeqDpLE8Nzpg"
+    },
+    {
+      "name": "another person's kid",
+      "fails": "open",
+      "envelope": "pe1.s.3eLQ-iPbgXg.i0GRRqgUOhZaZmEX.82GbGZ_jXkYORNyKYHIjcxx0oJjKrCoecARHNR9KwUIzqlKCbk7TViXEpE0"
+    },
+    {
+      "name": "mode p with another ephemeral key",
+      "fails": "open",
+      "envelope": "pe1.p.2_f4NpDKr7U.BKSBGPRlU-VBGLrk9jh92bMYAsW5RghlhpmjSwDvWjdQPlIVvigd_zh2LkpLaLm0Tt3A3TlHYbYZubJ4j9NAVzY.1zLyO5IDYsWNTnxP.ZUstZflBnGcEB6PH-zCYCMLq8rpyuhxyqaAORqUydJIhz_uDaDoEZYcuV4XKKEI5FG0nsCK8xQ"
+    }
+  ],
+  "note_fences": [
+    {
+      "name": "the fence alone",
+      "body": "```pai-e2e\npe1.s.2_f4NpDKr7U.Tu-zp-Mtpk-_sN8O.avw96GeGmpnriIG2PEDW1cDg5lS-I_0HIqqBaBJ032GNe5kGt92U5njasa0qnoKOIFK2gmYBcXBUVSoqjhHpgOhLfJ_iB6Eko6HS3CBy_0jk5c0_dkzgs1MG\n```",
+      "encrypted": true
+    },
+    {
+      "name": "surrounding blank lines and spaces",
+      "body": "\n\n  ```pai-e2e\npe1.s.2_f4NpDKr7U.Tu-zp-Mtpk-_sN8O.avw96GeGmpnriIG2PEDW1cDg5lS-I_0HIqqBaBJ032GNe5kGt92U5njasa0qnoKOIFK2gmYBcXBUVSoqjhHpgOhLfJ_iB6Eko6HS3CBy_0jk5c0_dkzgs1MG\n```\n\n",
+      "encrypted": true
+    },
+    {
+      "name": "CRLF line endings",
+      "body": "```pai-e2e\r\npe1.s.2_f4NpDKr7U.Tu-zp-Mtpk-_sN8O.avw96GeGmpnriIG2PEDW1cDg5lS-I_0HIqqBaBJ032GNe5kGt92U5njasa0qnoKOIFK2gmYBcXBUVSoqjhHpgOhLfJ_iB6Eko6HS3CBy_0jk5c0_dkzgs1MG\r\n```",
+      "encrypted": true
+    },
+    {
+      "name": "spaces after the info word",
+      "body": "```pai-e2e  \npe1.s.2_f4NpDKr7U.Tu-zp-Mtpk-_sN8O.avw96GeGmpnriIG2PEDW1cDg5lS-I_0HIqqBaBJ032GNe5kGt92U5njasa0qnoKOIFK2gmYBcXBUVSoqjhHpgOhLfJ_iB6Eko6HS3CBy_0jk5c0_dkzgs1MG\n```",
+      "encrypted": true
+    },
+    {
+      "name": "text before the fence",
+      "body": "Note:\n```pai-e2e\npe1.s.2_f4NpDKr7U.Tu-zp-Mtpk-_sN8O.avw96GeGmpnriIG2PEDW1cDg5lS-I_0HIqqBaBJ032GNe5kGt92U5njasa0qnoKOIFK2gmYBcXBUVSoqjhHpgOhLfJ_iB6Eko6HS3CBy_0jk5c0_dkzgs1MG\n```",
+      "encrypted": false
+    },
+    {
+      "name": "text after the fence",
+      "body": "```pai-e2e\npe1.s.2_f4NpDKr7U.Tu-zp-Mtpk-_sN8O.avw96GeGmpnriIG2PEDW1cDg5lS-I_0HIqqBaBJ032GNe5kGt92U5njasa0qnoKOIFK2gmYBcXBUVSoqjhHpgOhLfJ_iB6Eko6HS3CBy_0jk5c0_dkzgs1MG\n```\nmore",
+      "encrypted": false
+    },
+    {
+      "name": "two lines inside",
+      "body": "```pai-e2e\npe1.s.2_f4NpDKr7U.Tu-zp-Mtpk-_sN8O.avw96GeGmpnriIG2PEDW1cDg5lS-I_0HIqqBaBJ032GNe5kGt92U5njasa0qnoKOIFK2gmYBcXBUVSoqjhHpgOhLfJ_iB6Eko6HS3CBy_0jk5c0_dkzgs1MG\nextra\n```",
+      "encrypted": false
+    },
+    {
+      "name": "another info word",
+      "body": "```text\npe1.s.2_f4NpDKr7U.Tu-zp-Mtpk-_sN8O.avw96GeGmpnriIG2PEDW1cDg5lS-I_0HIqqBaBJ032GNe5kGt92U5njasa0qnoKOIFK2gmYBcXBUVSoqjhHpgOhLfJ_iB6Eko6HS3CBy_0jk5c0_dkzgs1MG\n```",
+      "encrypted": false
+    },
+    {
+      "name": "a tilde fence",
+      "body": "~~~pai-e2e\npe1.s.2_f4NpDKr7U.Tu-zp-Mtpk-_sN8O.avw96GeGmpnriIG2PEDW1cDg5lS-I_0HIqqBaBJ032GNe5kGt92U5njasa0qnoKOIFK2gmYBcXBUVSoqjhHpgOhLfJ_iB6Eko6HS3CBy_0jk5c0_dkzgs1MG\n~~~",
+      "encrypted": false
+    },
+    {
+      "name": "a malformed envelope inside",
+      "body": "```pai-e2e\npe2.s.2_f4NpDKr7U.Tu-zp-Mtpk-_sN8O.avw96GeGmpnriIG2PEDW1cDg5lS-I_0HIqqBaBJ032GNe5kGt92U5njasa0qnoKOIFK2gmYBcXBUVSoqjhHpgOhLfJ_iB6Eko6HS3CBy_0jk5c0_dkzgs1MG\n```",
+      "encrypted": false
+    },
+    {
+      "name": "empty",
+      "body": "",
+      "encrypted": false
+    }
+  ],
+  "key_texts": [
+    {
+      "name": "the key",
+      "text": "pai-key-v1.HrH8uZWINHGx1EO3qved34YRwO5MDZv78aB-iJrQ6Tk.8KLt",
+      "valid": true
+    },
+    {
+      "name": "with surrounding whitespace",
+      "text": "  pai-key-v1.HrH8uZWINHGx1EO3qved34YRwO5MDZv78aB-iJrQ6Tk.8KLt\n",
+      "valid": true
+    },
+    {
+      "name": "one character changed",
+      "text": "pai-key-v1.HrH8uZWINAGx1EO3qved34YRwO5MDZv78aB-iJrQ6Tk.8KLt",
+      "valid": false
+    },
+    {
+      "name": "check cut off",
+      "text": "pai-key-v1.HrH8uZWINHGx1EO3qved34YRwO5MDZv78aB-iJrQ6Tk",
+      "valid": false
+    },
+    {
+      "name": "without the prefix",
+      "text": "HrH8uZWINHGx1EO3qved34YRwO5MDZv78aB-iJrQ6Tk.8KLt",
+      "valid": false
+    }
+  ]
+}

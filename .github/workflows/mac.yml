@@ -250,9 +250,12 @@ jobs:
       #
       # The notes cache's file storage runs here too: atomic renames, directory listings and file
       # sizes are Foundation's platform shims, which differ between the two.
+      #
+      # So do the end-to-end vectors: Linux runs them against swift-crypto, and only here do they
+      # meet CryptoKit, which is what seals and opens on the phone.
       - name: Test what Linux cannot
         if: ${{ !inputs.only && !inputs.script }}
-        run: swift test --package-path PAIKit --filter 'Sse|Terminal|NotesCacheStorage'
+        run: swift test --package-path PAIKit --filter 'Sse|Terminal|NotesCacheStorage|E2EVectors'
 
       - name: Wait for the simulator
         if: inputs.run_app != false
