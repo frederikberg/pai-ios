@@ -153,14 +153,18 @@ public struct MePresenter: Sendable {
 
     /// What an entry's words read as: dictated text carries the `stt-rec: ` marker (it tells a
     /// session the words came from speech), which the diary keeps in storage but never shows.
-    /// `spoken` is true when the marker was there.
+    /// `spoken` is true when the marker was there. `locked` is an encrypted entry whose words do
+    /// not open with the key at hand (or without one).
     public struct EntryWords: Equatable, Sendable {
         public let text: String?
         public let spoken: Bool
+        public var locked = false
     }
 
-    public func words(of entry: SelfReport) -> EntryWords {
-        guard let raw = entry.text else { return EntryWords(text: nil, spoken: false) }
+    public func words(of entry: SelfReport, key: E2EKey?) -> EntryWords {
+        guard let raw = entry.readableText(with: key) else {
+            return EntryWords(text: nil, spoken: false, locked: entry.encrypted && entry.sealed != nil)
+        }
         let marker = VoiceRecordingResult.sttPrefix
         let spoken = raw.contains(marker)
         let cleaned = (spoken ? raw.replacingOccurrences(of: marker, with: "") : raw)
@@ -170,8 +174,8 @@ public struct MePresenter: Sendable {
 
     /// 🎙 spoken, ⌚ watch: only a source that is not plain typing gets a chip. Words that were
     /// dictated into the composer are spoken whatever the entry's source says.
-    public func sourceChip(_ entry: SelfReport) -> (emoji: String, text: String)? {
-        if words(of: entry).spoken { return ("🎙", "spoken") }
+    public func sourceChip(_ entry: SelfReport, key: E2EKey?) -> (emoji: String, text: String)? {
+        if words(of: entry, key: key).spoken { return ("🎙", "spoken") }
         switch entry.source {
         case .computer: return ("🎙", "spoken")
         case .watch: return ("⌚", "watch")

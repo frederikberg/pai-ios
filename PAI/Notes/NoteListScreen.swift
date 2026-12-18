@@ -10,6 +10,7 @@ import SwiftUI
 struct NoteListScreen: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(NotesStore.self) private var notes
+    @Environment(EncryptionStore.self) private var encryption
     @Environment(NotesBrowseStore.self) private var browse
     @Environment(NoteMeaningSearchStore.self) private var meaning
     @Environment(ToastCenter.self) private var toasts
@@ -201,7 +202,8 @@ struct NoteListScreen: View {
                 target in
                 NavigationStack {
                     NoteBodyView(
-                        body: notes.detail(for: target.value)?.body ?? "",
+                        body: notes.text(for: target.value)
+                            ?? "🔒 *Encrypted note.* " + EncryptionWords.lockedHint(hasKey: encryption.key != nil),
                         nameToId: buildNameToId(notes.notes), containerId: notes.detail(for: target.value)?.containerId,
                         selfName: notes.summary(for: target.value)?.name,
                         onTagTap: { tag in
@@ -632,6 +634,11 @@ private struct NoteRow: View {
                 }
             }
             Spacer(minLength: 0)
+            if note.encrypted == true {
+                Image(systemName: "lock.fill")
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+                    .accessibilityLabel("Encrypted")
+            }
             if note.shared == true {
                 Image(systemName: "link")
                     .foregroundStyle(PaiPalette.Semantic.textMuted)

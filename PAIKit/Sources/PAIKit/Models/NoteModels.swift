@@ -26,10 +26,13 @@ public struct NoteSummary: Codable, Sendable, Equatable, Identifiable, Hashable 
     /// At least one share link exists for this note — drives the list's share mark. `nil` from a
     /// backend that predates sharing, read as not shared.
     public let shared: Bool?
+    /// The body is the fence of an encrypted note: the list marks it with a lock.
+    public let encrypted: Bool?
 
     public init(
         id: String, name: String, summary: String?, containerId: String?, favourite: Bool,
-        tags: [String], updatedAtMs: Int, pendingDelete: Bool, shared: Bool? = nil, editedAtMs: Int? = nil
+        tags: [String], updatedAtMs: Int, pendingDelete: Bool, shared: Bool? = nil, editedAtMs: Int? = nil,
+        encrypted: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -41,6 +44,7 @@ public struct NoteSummary: Codable, Sendable, Equatable, Identifiable, Hashable 
         self.editedAtMs = editedAtMs
         self.pendingDelete = pendingDelete
         self.shared = shared
+        self.encrypted = encrypted
     }
 
     /// What the list sorts and its time filter windows by: when the note's text last changed,
@@ -53,11 +57,11 @@ public struct NoteSummary: Codable, Sendable, Equatable, Identifiable, Hashable 
         NoteSummary(
             id: id, name: name, summary: summary, containerId: containerId, favourite: favourite,
             tags: tags, updatedAtMs: updatedAtMs, pendingDelete: pendingDelete, shared: shared,
-            editedAtMs: editedAtMs)
+            editedAtMs: editedAtMs, encrypted: encrypted)
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, summary, favourite, tags, shared
+        case id, name, summary, favourite, tags, shared, encrypted
         case containerId = "container_id"
         case updatedAtMs = "updated_at_ms"
         case editedAtMs = "edited_at_ms"
@@ -177,7 +181,7 @@ public struct NoteDetail: Codable, Sendable, Equatable, Identifiable, Hashable {
         NoteSummary(
             id: id, name: name, summary: summary, containerId: containerId, favourite: favourite,
             tags: tags, updatedAtMs: updatedAtMs, pendingDelete: pendingDelete, shared: shared,
-            editedAtMs: editedAtMs)
+            editedAtMs: editedAtMs, encrypted: E2ENoteBody.isEncrypted(body))
     }
 }
 

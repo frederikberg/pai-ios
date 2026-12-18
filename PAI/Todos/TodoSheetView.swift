@@ -77,6 +77,8 @@ struct TodoScreen: View {
     @State private var undoToast: UUID?
     /// Counts ticks made here, for the haptic that confirms each.
     @State private var ticks = 0
+    @State private var confirmingEncrypt = false
+    @State private var confirmingDecrypt = false
 
     private var store: TodosStore { environment.todos }
 
@@ -167,6 +169,18 @@ struct TodoScreen: View {
             if let todo { TodoDescriptionScreen(todo: todo, canEdit: blocked == nil, store: store) }
         }
         .filePreview($preview)
+        .confirmationDialog("Encrypt this todo?", isPresented: $confirmingEncrypt, titleVisibility: .visible) {
+            Button("Encrypt") { if let todo { encrypt(todo) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(EncryptionWords.firstThenWrite)
+        }
+        .confirmationDialog("Decrypt this todo?", isPresented: $confirmingDecrypt, titleVisibility: .visible) {
+            Button("Decrypt", role: .destructive) { if let todo { decrypt(todo) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its title and description are saved in the clear again: in search, nudges and for agents.")
+        }
         .task(id: store.readTick) { await store.loadSheet(todoId) }
         .task { openFixtureState() }
         .fixtureFact("todosSheet", todo?.ref ?? "")
@@ -384,7 +398,8 @@ struct TodoScreen: View {
                 .accessibilityLabel(drawnDone(todo) ? "Reopen" : "Complete")
                 TodoTitleField(
                     text: $title, placeholder: "Title", dimmed: TodoTitles.overflow(of: title),
-                    isFocused: titleFocused, isEditable: fields.canEdit, maxLines: 8, returnKey: .done,
+                    isFocused: titleFocused, isEditable: fields.canEdit && !todo.isLocked, maxLines: 8,
+                    returnKey: .done,
                     onFocusChange: { focused in
                         if titleFocused != focused { titleFocused = focused }
                         if !focused { commitTitle(todo) }
@@ -397,15 +412,19 @@ struct TodoScreen: View {
                             })
                     })
             }
+            if todo.isEncrypted {
+                TodoLockLine(locked: todo.isLocked, hasKey: store.key != nil).padding(.leading, 36)
+            }
             Button {
                 leaveTitle()
-                editingDescription = true
+                editingDescription = !todo.isLocked
             } label: {
                 description(todo)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(todo.isLocked)
             .padding(.leading, 36)
             TodoFieldChips(chips: chips, tagColor: tagColor) { chip in
                 if let next = TodoPicker.of(chipKind: chip.kind) { openPicker(next) }
@@ -465,11 +484,35 @@ struct TodoScreen: View {
     /// Saves a changed title. However long it is, it goes out whole: the server keeps what fits
     /// and puts the rest on top of the description.
     private func commitTitle(_ todo: Todo) {
-        guard title != todo.title, let op = TodoFieldOps.title(todo.id, title) else {
+        let op: TodoOp?
+        if todo.isEncrypted {
+            op = store.key.flatMap { TodoSealedOps.title(todo.id, title, key: $0) }
+        } else {
+            op = TodoFieldOps.title(todo.id, title)
+        }
+        guard title != todo.title, !todo.isLocked, let op else {
             title = todo.title
             return
         }
         undoable([op], "Title changed")
+    }
+
+    /// The whole description is needed to encrypt or decrypt it, and the sheet's read has it.
+    private func wholeBody(_ todo: Todo) -> String? { store.details[todo.id]?.todo.body }
+
+    private func canEncrypt(_ todo: Todo) -> Bool {
+        store.key != nil && !todo.isEncrypted && TodoSealedOps.canHold(list) && todo.status != .deleted
+            && wholeBody(todo) != nil
+    }
+
+    private func encrypt(_ todo: Todo) {
+        guard let key = store.key, let body = wholeBody(todo) else { return }
+        undoable([TodoSealedOps.encrypt(todo.id, title: todo.title, body: body, key: key)], "Encrypted this todo")
+    }
+
+    private func decrypt(_ todo: Todo) {
+        guard !todo.isLocked, let body = wholeBody(todo) else { return }
+        undoable([TodoSealedOps.decrypt(todo.id, title: todo.title, body: body)], "Decrypted this todo")
     }
 
     private func moreMenu(_ todo: Todo) -> some View {
@@ -498,6 +541,11 @@ struct TodoScreen: View {
                             "\u{201C}\(todo.title)\u{201D} is a top-level todo now")
                     }
                 }
+            }
+            if blocked == nil, canEncrypt(todo) {
+                Button("Encrypt\u{2026}", systemImage: "lock") { confirmingEncrypt = true }
+            } else if blocked == nil, todo.isEncrypted, !todo.isLocked, wholeBody(todo) != nil {
+                Button("Decrypt\u{2026}", systemImage: "lock.open") { confirmingDecrypt = true }
             }
             if todo.status != .deleted && blocked == nil {
                 // The screen leaves a deleted todo, so the toast with Undo is the way back.
@@ -814,5 +862,27 @@ struct TodoScreen: View {
             $0.formatted(.dateTime.day().month(.abbreviated).hour(.twoDigits(amPM: .omitted)).minute())
         }
         return [change.actor.label, when].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// Under an encrypted todo's title: that it is encrypted, and when its words do not open here, how
+/// to read them.
+struct TodoLockLine: View {
+    let locked: Bool
+    let hasKey: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label("Encrypted", systemImage: "lock.fill")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+            if locked {
+                Text(EncryptionWords.lockedHint(hasKey: hasKey))
+                    .font(.footnote)
+                    .foregroundStyle(PaiPalette.Semantic.textFaint)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("todo-lock-line")
     }
 }

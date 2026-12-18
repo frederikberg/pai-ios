@@ -61,7 +61,7 @@ public enum TodosOverlay {
         case "todo.create": return op.string("id").map { [$0] } ?? []
         case "desk.remove", "desk.move": return op.string("item").map { [$0] } ?? []
         case "todo.update", "todo.body", "todo.complete", "todo.skip", "todo.reopen", "todo.delete", "todo.restore",
-            "todo.move", "todo.tag", "desk.add", "nudge.set", "attachment.add":
+            "todo.move", "todo.tag", "desk.add", "nudge.set", "attachment.add", "todo.encrypt", "todo.decrypt":
             return op.string("todo").map { [$0] } ?? []
         default: return []
         }
@@ -97,7 +97,8 @@ public enum TodosOverlay {
                 source: source, sessionId: nil),
             updatedAt: context.now, updatedSeq: 0, version: 0, asleep: false, inBand: false,
             onDesk: op.bool("desk") ?? false,
-            hasNudge: !(op.decoded("nudges", as: [PaiJSONValue].self) ?? []).isEmpty, context: nil, foldedIds: nil)
+            hasNudge: !(op.decoded("nudges", as: [PaiJSONValue].self) ?? []).isEmpty, context: nil, foldedIds: nil,
+            sealedTitle: op.string("sealed_title"), sealedBody: op.string("sealed_body"))
     }
 
     private static func withTags(_ tags: [String], add: [String], remove: [String]) -> [String] {
@@ -119,6 +120,7 @@ public enum TodosOverlay {
         case "todo.update":
             guard let set = op.object("set") else { return todo }
             if let title = set.string("title") { next.title = title }
+            if let sealed = set.string("sealed_title") { next.sealedTitle = sealed }
             if let horizon = set.string("horizon") {
                 next.horizon = TodoHorizon.knownValues[horizon] ?? .unrecognized(horizon)
             }
@@ -135,6 +137,21 @@ public enum TodosOverlay {
                 next.body = body
                 next.bodyPreview = bodyPreview(body)
             }
+            if let sealed = op.string("sealed") { next.sealedBody = sealed }
+        case "todo.encrypt":
+            next.sealedTitle = op.string("sealed_title")
+            next.sealedBody = op.string("sealed_body")
+            next.title = Todo.encryptedTitle
+            next.body = next.body.map { _ in "" }
+            next.bodyPreview = ""
+        case "todo.decrypt":
+            next.sealedTitle = nil
+            next.sealedBody = nil
+            next.openedHere = false
+            if let title = op.string("title") { next.title = title }
+            let body = op.string("body") ?? ""
+            next.body = body
+            next.bodyPreview = bodyPreview(body)
         case "todo.complete":
             if todo.repeat != nil { return todo }
             next.status = op.string("as") == "dropped" ? .dropped : .done

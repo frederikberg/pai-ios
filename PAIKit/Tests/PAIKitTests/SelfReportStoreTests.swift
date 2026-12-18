@@ -6,6 +6,7 @@ private actor FakeSelfReportApi: SelfReportApiClient {
     var failing = true
     var rejectWith: PaiError?
     private(set) var sentIds: [String] = []
+    private(set) var sentBodies: [SelfReportCreateBody] = []
 
     func setFailing(_ value: Bool) { failing = value }
     func setReject(_ error: PaiError?) { rejectWith = error }
@@ -21,7 +22,10 @@ private actor FakeSelfReportApi: SelfReportApiClient {
         if let rejectWith { throw rejectWith }
         if failing { throw PaiError.transport("offline") }
         sentIds.append(body.id)
-        return SelfReport(id: body.id, at: body.at, text: body.text, feel: nil, isPrivate: body.isPrivate)
+        sentBodies.append(body)
+        return SelfReport(
+            id: body.id, at: body.at, text: body.text, encrypted: body.sealed != nil, sealed: body.sealed, feel: nil,
+            isPrivate: body.isPrivate)
     }
 
     func patchSelfReport(id: String, _ body: SelfReportPatchBody) async throws -> SelfReport {
@@ -57,6 +61,34 @@ final class SelfReportStoreTests: XCTestCase {
         // The words live in the draft store, which shares the storage like the app's does.
         let drafts = listedDraftStore(api: NoDraftRoutes(), localPersistence: storage)
         return SelfReportStore(api: api, storage: storage, drafts: drafts, makeId: { "id-1" })
+    }
+
+    /// With the key on the phone a private entry never exists in the clear outside the screen:
+    /// it waits in the outbox and reaches the server as its envelope, and the diary still shows
+    /// its words.
+    func testAPrivateEntryWithTheKeyWaitsAndGoesOutSealed() async throws {
+        let api = FakeSelfReportApi()
+        let storage = SettingsInMemoryKeyValueStore()
+        let store = store(api, storage)
+        let key = E2EKey.generate()
+        store.key = key
+        store.updateDraft {
+            $0.text = "Nobody needs to read this"
+            $0.isPrivate = true
+        }
+        XCTAssertTrue(store.send())
+        await store.flush()
+
+        let kept = try XCTUnwrap(storage.data(forKey: SelfReportStore.outboxKey))
+        XCTAssertFalse(String(decoding: kept, as: UTF8.self).contains("Nobody"))
+        XCTAssertEqual(store.items.first?.report.readableText(with: key), "Nobody needs to read this")
+
+        await api.setFailing(false)
+        await store.flush()
+        let bodies = await api.sentBodies
+        let sent = try XCTUnwrap(bodies.first)
+        XCTAssertNil(sent.text)
+        XCTAssertEqual(try key.open(XCTUnwrap(sent.sealed), .text), "Nobody needs to read this")
     }
 
     func testAnEntryWrittenOfflineSurvivesARelaunchAndIsSentUnderTheSameId() async {

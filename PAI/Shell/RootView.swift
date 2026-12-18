@@ -260,6 +260,7 @@ struct RootView: View {
                 .task(id: connection.me.me?.identity) { await offerWelcomeGuide(connection) }
                 .task { showFixtureArrival() }
                 .environment(environment)
+                .environment(environment.encryption)
                 .environment(connection.sessions)
                 .environment(connection.machines)
                 .environment(connection.usage)

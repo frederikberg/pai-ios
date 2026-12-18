@@ -136,6 +136,8 @@ actor FakeTodosServer: TodosBackend {
                 row.number = number
                 row.ref = "T-\(number)"
                 row.title = op.string("title")!
+                row.sealedTitle = op.string("sealed_title")
+                row.sealedBody = op.string("sealed_body")
                 row.tags = op.strings("tags") ?? []
                 madeTags += row.tags.filter { name in !madeTags.contains { $0.lowercased() == name.lowercased() } }
                 row.parentId = op.string("parent")
@@ -162,6 +164,7 @@ actor FakeTodosServer: TodosBackend {
                     throw try refusal("error-404-not-found", status: 404)
                 }
                 if let title = op.object("set")?.string("title") { row.title = title }
+                if let sealed = op.object("set")?.string("sealed_title") { row.sealedTitle = sealed }
                 row.updatedSeq = seq
                 staged[row.id] = row
                 touched[row.id] = row

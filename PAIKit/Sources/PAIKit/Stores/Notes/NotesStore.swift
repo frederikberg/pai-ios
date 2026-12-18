@@ -122,6 +122,23 @@ public final class NotesStore {
     /// rebuild the editor under the reader a second after they stopped typing.
     public private(set) var externalBodyRevision: [String: Int] = [:]
 
+    // MARK: Encrypted notes
+
+    /// The person's key on this phone. An encrypted note's body stays the fence everywhere the
+    /// store keeps it (drafts, the outbox, the cache, every save); the editor reads and writes its
+    /// words through ``text(for:)`` and ``write(id:text:)``. A new key redraws every open note.
+    public var key: E2EKey? {
+        didSet {
+            guard key != oldValue else { return }
+            opened.removeAll()
+            for id in Set(details.keys).union(drafts.keys) where lock(for: id) != .clear { bumpExternalRevision(id) }
+        }
+    }
+    /// The last body each encrypted note was opened from or sealed to, with its words, so a
+    /// redraw does not open it again and a publish of unchanged words does not seal it again
+    /// (two seals of the same words differ, and would read as an edit).
+    @ObservationIgnored var opened: [String: (body: String, text: String)] = [:]
+
     // MARK: The link index, per note — a snapshot rather than something kept live, matching the
     // web's own choice (`RightPanel.tsx`): cutting and pasting a link around should not disturb
     // this list while the user types, so it only ever refreshes on an explicit reload.
@@ -369,7 +386,7 @@ public final class NotesStore {
                 notes[index] = NoteSummary(
                     id: n.id, name: n.name, summary: n.summary, containerId: n.containerId,
                     favourite: n.favourite, tags: n.tags, updatedAtMs: n.updatedAtMs, pendingDelete: true,
-                    shared: n.shared, editedAtMs: n.editedAtMs)
+                    shared: n.shared, editedAtMs: n.editedAtMs, encrypted: n.encrypted)
             }
             return true
         } catch {
@@ -696,7 +713,9 @@ public final class NotesStore {
                 return
             }
             if let draft = drafts[id], let base = details[id] {
-                switch NoteBodyDivergence.of(server: detail.body, base: base.body, local: draft) {
+                switch NoteBodyDivergence.of(
+                    server: comparable(detail.body), base: comparable(base.body), local: comparable(draft) ?? draft)
+                {
                 case .none:
                     break
                 case .alreadyOurs:
@@ -914,7 +933,10 @@ public final class NotesStore {
                 // putting in front of anyone — see ``NoteBodyDivergence``. Adopt the server's
                 // hash and write again; the frontmatter that moved is the server's own, and the
                 // route merges its stored copy whatever a client sends.
-                switch NoteBodyDivergence.of(server: conflict.body, base: baseline.body, local: pending) {
+                switch NoteBodyDivergence.of(
+                    server: comparable(conflict.body), base: comparable(baseline.body),
+                    local: comparable(pending) ?? pending)
+                {
                 case .none where adoptedHashRetries > 0:
                     setDetail(baseline.adoptingHash(conflict), for: id)
                     await performSave(id: id, adoptedHashRetries: adoptedHashRetries - 1)

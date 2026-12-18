@@ -131,6 +131,9 @@ public struct TodoRowModel: Equatable, Sendable {
     public let horizon: TodoHorizonMark
     /// Ticked by the person during the tick grace: the circle springs in once and a haptic says so.
     public var justTicked = false
+    /// An encrypted todo, drawn with a lock; `locked` when its title did not open on this phone.
+    public var encrypted = false
+    public var locked = false
 
     /// How many tags a row names before it counts the rest.
     public static let visibleTags = 1
@@ -155,7 +158,8 @@ public struct TodoRowModel: Equatable, Sendable {
             day: day,
             deadline: today.flatMap { TodoDates.deadlineMark(todo.deadline, today: $0) },
             repeats: todo.repeat != nil, hasNudge: todo.hasNudge, done: todo.status != .open || ticked != nil,
-            onDesk: todo.onDesk, horizon: TodoHorizonMark.of(todo.horizon), justTicked: ticked != nil)
+            onDesk: todo.onDesk, horizon: TodoHorizonMark.of(todo.horizon), justTicked: ticked != nil,
+            encrypted: todo.isEncrypted, locked: todo.isLocked)
     }
 }
 

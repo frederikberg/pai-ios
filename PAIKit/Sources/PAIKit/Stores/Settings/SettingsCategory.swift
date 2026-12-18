@@ -34,6 +34,8 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
     case microphone, notifications, voices, appearance, location, devices, history, thisPhone, help
     // Administration
     case system, alerts, mail, providers, models, integrations, voiceSound, agents, people, diagnostics
+    // Yours, listed after the rest of its half
+    case encryption
 
     public var id: String { rawValue }
 
@@ -44,6 +46,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .system, .alerts, .mail, .providers, .models, .integrations, .voiceSound, .agents, .people,
             .diagnostics:
             .administration
+        case .encryption: .yours
         }
     }
 
@@ -55,6 +58,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .appearance: "Appearance"
         case .location: "Location"
         case .devices: "Devices & sign-ins"
+        case .encryption: "Encryption"
         case .history: "History"
         case .thisPhone: "This iPhone"
         case .help: "Help"
@@ -79,6 +83,8 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .appearance: "How PAI looks on this iPhone."
         case .location: "The iPhone that keeps your location current, for the weather and places."
         case .devices: "The phones and browsers signed in as you, and the keys your watch reaches your alarms with."
+        case .encryption:
+            "Your key for encrypted todos, notes and private entries: only devices holding it read their words."
         case .history: "What this iPhone remembers of what you dictated and sent."
         case .thisPhone: "Notes kept for offline use, and what the app captured when it last crashed."
         case .help: "What each part of PAI is, and what its signs and words mean."
@@ -103,6 +109,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .appearance: "paintpalette.fill"
         case .location: "location.fill"
         case .devices: "iphone"
+        case .encryption: "lock.shield.fill"
         case .history: "clock.arrow.circlepath"
         case .thisPhone: "iphone.gen3"
         case .help: "lifepreserver"
@@ -127,6 +134,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .voices: 0x7C3AED
         case .appearance, .history, .thisPhone: 0x475569
         case .location: 0x0284C7
+        case .encryption: 0x6D28D9
         case .devices: 0x059669
         case .help: 0x0D9488
         case .system, .alerts, .mail, .providers, .models, .integrations, .voiceSound, .agents, .people,
@@ -144,6 +152,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .yours:
             switch self {
             case .notifications: return capabilities.canRegisterPush
+            case .encryption: return capabilities.canOpenPersonSettings
             case .voices, .devices: return capabilities.canOpenPersonSettings
             case .location: return capabilities.canOpenWeather
             case .microphone, .appearance, .history, .thisPhone, .help: return true

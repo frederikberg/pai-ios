@@ -42,20 +42,20 @@ final class MePresenterTests: XCTestCase {
 
     func testDictatedWordsShowWithoutTheMarkerAndGetAVoiceChip() {
         let dictated = SelfReport(id: "1", at: "x", text: "stt-rec: slept badly, head is full", source: .ios)
-        let words = presenter.words(of: dictated)
+        let words = presenter.words(of: dictated, key: nil)
         XCTAssertEqual(words.text, "slept badly, head is full")
         XCTAssertTrue(words.spoken)
-        XCTAssertEqual(presenter.sourceChip(dictated)?.text, "spoken")
+        XCTAssertEqual(presenter.sourceChip(dictated, key: nil)?.text, "spoken")
 
         let mixed = SelfReport(id: "2", at: "x", text: "typed first stt-rec: then spoken", source: .ios)
-        XCTAssertEqual(presenter.words(of: mixed).text, "typed first then spoken")
+        XCTAssertEqual(presenter.words(of: mixed, key: nil).text, "typed first then spoken")
 
         let typed = SelfReport(id: "3", at: "x", text: "just typed", source: .ios)
-        XCTAssertFalse(presenter.words(of: typed).spoken)
-        XCTAssertNil(presenter.sourceChip(typed))
+        XCTAssertFalse(presenter.words(of: typed, key: nil).spoken)
+        XCTAssertNil(presenter.sourceChip(typed, key: nil))
 
         let onlyMarker = SelfReport(id: "4", at: "x", text: "stt-rec: ", source: .ios)
-        XCTAssertNil(presenter.words(of: onlyMarker).text)
+        XCTAssertNil(presenter.words(of: onlyMarker, key: nil).text)
     }
 
     func testTodayDrawsOnlyWhatExistsAndTheNumbersAboutPaiComeLast() {
