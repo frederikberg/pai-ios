@@ -709,7 +709,8 @@ struct CreateSessionView: View {
                     onPasteImages: { images in stagePastedImages(images, voiceController: voiceController) },
                     skillNames: skillNames(createSession),
                     skillSuggestionsPaused: liveTakeOwnsBox(voiceController),
-                    onCaretChange: { composerCaret = $0 }
+                    onCaretChange: { composerCaret = $0 },
+                    focusRequest: drafts.composerFocusNonce(for: DraftKey.newSession)
                 )
                 .focused($isComposerFocused)
                 .frame(height: textHeight)

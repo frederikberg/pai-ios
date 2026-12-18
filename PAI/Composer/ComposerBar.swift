@@ -327,7 +327,7 @@ struct ComposerBar: View {
                     skillNames: skillNames,
                     skillSuggestionsPaused: liveTakeOwnsBox(voiceController),
                     onCaretChange: { composerCaret = $0 },
-                    focusRequest: draftStore.composerFocusNonce
+                    focusRequest: draftStore.composerFocusNonce(for: sessionID)
                 )
                 .frame(height: textHeight)
                 .background(PaiPalette.Semantic.raisedSurface)

@@ -32,5 +32,7 @@ struct AddToMessageButton: View {
     private func write() {
         guard let key = owner.draftKey, let drafts = environment.connection?.drafts else { return }
         drafts.setDraftText(key: key, text: AddToMessage.apply(items, to: drafts.draftText(for: key)))
+        // Typing goes on after the lines, in the owner's composer when it is on screen.
+        drafts.requestComposerFocus(key: key)
     }
 }

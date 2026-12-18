@@ -36,9 +36,9 @@ struct ComposerTextEditor: UIViewRepresentable {
     /// The caret as the reader last placed it (`nil` for a selection), so the mentions row can
     /// leave out the token the keyboard bar is completing.
     var onCaretChange: (Int?) -> Void = { _ in }
-    /// A caller that wants the keyboard up bumps this (`DraftStore.composerFocusNonce`): each
-    /// change focuses the field with the caret at the end of the text. The value the field is
-    /// created with asks for nothing.
+    /// A caller that wants the keyboard up bumps this (`DraftStore.requestComposerFocus(key:)`):
+    /// each change focuses the field with the caret at the end of the text, if the field is on
+    /// screen. The value the field is created with asks for nothing.
     var focusRequest = 0
 
     func makeUIView(context: Context) -> UITextView {
@@ -75,6 +75,8 @@ struct ComposerTextEditor: UIViewRepresentable {
         if coordinator.focusRequest != focusRequest {
             coordinator.focusRequest = focusRequest
             DispatchQueue.main.async {
+                // A composer of the same draft under a pushed screen is not in the window.
+                guard uiView.window != nil else { return }
                 uiView.becomeFirstResponder()
                 let end = NSRange(location: (uiView.text as NSString).length, length: 0)
                 uiView.selectedRange = end
