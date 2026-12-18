@@ -43,6 +43,12 @@ struct RootView: View {
         content
             .preferredColorScheme(colorScheme)
             .task(id: environment.connection == nil) {
+                // Signed out: the stream of the sign-in that ended would retry for as long as the
+                // app runs.
+                if environment.connection == nil {
+                    notificationStream?.disconnect()
+                    notificationStream = nil
+                }
                 await environment.loadStartupState()
                 // Set once, unconditionally, rather than left to the `.onChange` below — that
                 // only fires on an actual change, so a badge APNs set while the app was
@@ -335,7 +341,9 @@ struct RootView: View {
                         Task { await replay.returned() }
                         UserActivityRecognizer.installOnAllWindows()
                         AppVoiceDiagnosticsLog.shared.log(.info, .lifecycle, "app active")
-                        connectNotificationStream(connection)
+                        // Back from `.inactive` the stream was never closed; `StreamWake` below
+                        // replaces it if it went quiet.
+                        if notificationStream == nil { connectNotificationStream(connection) }
                         connection.openItems.retryPicks()
                         connection.wakeWordSamples.drain()
                         // A send or a dictation still owed to the server picks up at once rather
@@ -757,6 +765,9 @@ struct RootView: View {
     /// caught up with, and re-reads the open centre's loaded rows. `onNotification` updates the
     /// counts and puts the row at the top of an open centre whose filter shows it.
     private func connectNotificationStream(_ connection: AppEnvironment.Connection) {
+        // A client's own task keeps it and its connection alive until it is told to stop, so one
+        // that is only replaced goes on delivering every event a second time.
+        notificationStream?.disconnect()
         let store = connection.notifications
         let client = PaiNotificationStreamClient(
             requestFactory: connection.requestFactory,
