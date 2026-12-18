@@ -280,4 +280,14 @@ final class DeepLinkInboxTests: XCTestCase {
         inbox.receive(.note(id: "second"))
         XCTAssertEqual(inbox.consume(), .note(id: "second"))
     }
+
+    /// What opens unasked has to know a link brought the app up even after it was acted on.
+    func testTheInboxRemembersALinkArrivedAfterItIsConsumed() async {
+        let inbox = DeepLinkInbox()
+        XCTAssertFalse(inbox.hasReceived)
+        inbox.receive(.note(id: "n1"))
+        _ = inbox.consume()
+        XCTAssertNil(inbox.pending)
+        XCTAssertTrue(inbox.hasReceived)
+    }
 }

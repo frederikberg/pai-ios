@@ -610,13 +610,15 @@ struct RootView: View {
     }
 
     /// Opens the welcome guide once for a person signing in on this phone. A fixture run shows it
-    /// only when asked to, or it would stand over every screenshot.
+    /// only when asked to, or it would stand over every screenshot. A run a link brought the app up
+    /// in does not show it: the link's screen is what the person came for, and the guide is
+    /// offered again the next time the app starts on its own.
     private func offerWelcomeGuide(_ connection: AppEnvironment.Connection) async {
-        guard let identity = connection.me.me?.identity else { return }
+        guard let identity = connection.me.me?.identity, !deepLinks.hasReceived else { return }
         #if DEBUG
             if PaiFixtureLaunch.isEnabled(), !PaiFixtureLaunch.showsWelcomeGuide() { return }
         #endif
-        await connection.help.offerGuide(to: identity)
+        await connection.help.offerGuide(to: identity) { deepLinks.hasReceived }
     }
 
     /// A start of the app that nothing else steers stays on the start screen, the apps as tiles

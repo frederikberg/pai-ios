@@ -10,6 +10,7 @@ struct MeTodayView: View {
     let showDiary: () -> Void
     @Environment(AppEnvironment.self) private var environment
     @Environment(SelfReportStore.self) private var reports
+    @Environment(EncryptionStore.self) private var encryption
 
     var body: some View {
         if let overview = store.overview {
@@ -55,7 +56,8 @@ struct MeTodayView: View {
 
     private func tasksCard(_ overview: MeOverview, _ presenter: MePresenter, now: Date) -> MeTodayCard? {
         presenter.todayCard(
-            tasks: store.todayTasks, events: store.today?.events ?? [], now: now, todayKey: overview.today)
+            tasks: store.todayTasks, events: store.today?.events ?? [], now: now, todayKey: overview.today,
+            key: encryption.key)
     }
 
     @ViewBuilder

@@ -4,6 +4,19 @@ import Foundation
 /// holding an envelope, the title and everything else stay in the clear. Encrypting and
 /// decrypting are ordinary body saves, so autosave, conflicts, the outbox and the offline policy
 /// work on the fence unchanged; only the words shown and typed pass through the key.
+extension NotesApiClient {
+    /// A save of fields other than the body's words, which never decrypts.
+    func patchNote(
+        id: String, body: String?, frontmatter: String?, name: String?, summary: String?,
+        favourite: Bool?, containerId: String?, expectedHash: String?, source: String?
+    ) async throws -> NoteSaveResult {
+        try await patchNote(
+            id: id, body: body, frontmatter: frontmatter, name: name, summary: summary,
+            favourite: favourite, containerId: containerId, expectedHash: expectedHash, source: source,
+            decrypts: false)
+    }
+}
+
 extension NotesStore {
     public enum NoteLock: Equatable, Sendable {
         /// The body is in the clear.
@@ -83,6 +96,14 @@ extension NotesStore {
         bumpExternalRevision(id)
         await flush(id: id)
         return true
+    }
+
+    /// Whether saving `body` over what the server holds turns an encrypted note into text in the
+    /// clear. The server refuses that change unless the request says it decrypts, so only a save
+    /// that really is the decryption (or an edit queued on one) says so.
+    func decrypts(sending body: String?, over server: String?) -> Bool {
+        guard let body, let server else { return false }
+        return E2ENoteBody.isEncrypted(server) && !E2ENoteBody.isEncrypted(body)
     }
 
     /// A body as two versions are compared: an encrypted one by its words, since every seal of the

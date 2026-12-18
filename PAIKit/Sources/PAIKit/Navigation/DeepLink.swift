@@ -387,11 +387,15 @@ public final class DeepLinkInbox {
     public static let shared = DeepLinkInbox()
 
     public private(set) var pending: DeepLink?
+    /// Whether a link has arrived in this run, consumed or not: what the app opened on is then the
+    /// link's target, and nothing that offers itself unasked (the welcome guide) stands over it.
+    public private(set) var hasReceived = false
 
     public init() {}
 
     public func receive(_ link: DeepLink) {
         pending = link
+        hasReceived = true
     }
 
     /// Take the pending link, if there is one, clearing it.

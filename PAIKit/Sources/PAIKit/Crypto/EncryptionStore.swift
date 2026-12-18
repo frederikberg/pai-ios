@@ -53,6 +53,10 @@ public final class EncryptionStore {
     private let vault: any E2EKeyVault
     @ObservationIgnored private var api: (any E2EKeyApi)?
     @ObservationIgnored private var person: String?
+    /// A key made and sent whose answer did not arrive: the server may hold it, so the next try
+    /// sends the same key again (the server takes that as a repeat) instead of a second one the
+    /// server would refuse while this one is lost.
+    @ObservationIgnored private var unanswered: E2EKey?
 
     public init(vault: any E2EKeyVault) {
         self.vault = vault
@@ -78,21 +82,42 @@ public final class EncryptionStore {
         self.person = person
     }
 
-    /// Asks the server for the person's key. A key held here under another key id is no longer
-    /// theirs and is dropped: nothing sealed under it would be taken.
+    /// Asks the server for the person's key. A key held here under another key id the server
+    /// names is no longer theirs and is dropped: nothing sealed under it would be taken. An answer
+    /// of "none" (a 404, which a wrong address or a proxy gives as readily as the server does)
+    /// never drops a key: a person who had to paste it again from their password manager loses
+    /// more than a useless key costs.
     public func refresh() async {
         guard let api else { return }
         do {
             let answer = try await api.getE2EKey()
             server = answer.map { .exists(kid: $0.kid, createdAt: $0.createdAt) } ?? .none
-            if let key, key.kid != answer?.kid { forget() }
+            if let key, let answer, key.kid != answer.kid { forget() }
         } catch {
             // Unanswered: what is held stays, and the screen says it could not ask.
         }
     }
 
-    /// Stores a key made on this phone with the server and keeps it here. The person has seen its
-    /// text form before this is called.
+    /// The key's text form for the person to see again, nil while this phone holds no key.
+    public var keyText: String? { key.map { E2EKeyText.text(of: $0.secret) } }
+
+    /// Makes a key, stores it with the server and only then keeps it here and returns it to be
+    /// shown: a key the server refuses is never shown, so no person saves a key that opens
+    /// nothing. After a failure without an answer the same key is sent again.
+    public func makeKey() async throws(Failure) -> E2EKey {
+        let made = unanswered ?? E2EKey.generate()
+        unanswered = made
+        do {
+            try await create(made)
+        } catch {
+            if case .exists(let kid, _) = server, kid != made.kid { unanswered = nil }
+            throw error
+        }
+        unanswered = nil
+        return made
+    }
+
+    /// Stores a key made on this phone with the server and keeps it here.
     public func create(_ made: E2EKey) async throws(Failure) {
         guard let api else { throw Failure("Not connected to PAI Cloud.") }
         do {

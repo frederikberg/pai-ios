@@ -39,6 +39,7 @@ struct HelpSymbolView: View {
         "feedback": "heart.text.square",
         "guest-usage": "hourglass",
         "plan-alert": "exclamationmark.triangle.fill",
+        "lock": "lock",
     ]
 
     private static func systemImage(_ name: String) -> String? {

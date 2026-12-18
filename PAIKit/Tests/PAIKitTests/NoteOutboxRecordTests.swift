@@ -148,7 +148,7 @@ private struct UnreachableNotesApi: NotesApiClient {
     func getNote(id: String) async throws -> NoteDetail { try fail() }
     func patchNote(
         id: String, body: String?, frontmatter: String?, name: String?, summary: String?,
-        favourite: Bool?, containerId: String?, expectedHash: String?, source: String?
+        favourite: Bool?, containerId: String?, expectedHash: String?, source: String?, decrypts: Bool
     ) async throws -> NoteSaveResult { try fail() }
     func createNote(name: String, summary: String?, body: String?, containerId: String?) async throws -> NoteDetail {
         try fail()

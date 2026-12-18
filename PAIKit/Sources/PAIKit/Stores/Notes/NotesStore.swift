@@ -8,7 +8,7 @@ public protocol NotesApiClient: Sendable {
     func getNote(id: String) async throws -> NoteDetail
     func patchNote(
         id: String, body: String?, frontmatter: String?, name: String?, summary: String?,
-        favourite: Bool?, containerId: String?, expectedHash: String?, source: String?
+        favourite: Bool?, containerId: String?, expectedHash: String?, source: String?, decrypts: Bool
     ) async throws -> NoteSaveResult
     func createNote(name: String, summary: String?, body: String?, containerId: String?) async throws -> NoteDetail
     func deleteNote(id: String) async throws -> Bool
@@ -915,7 +915,8 @@ public final class NotesStore {
             let result = try await api.patchNote(
                 id: id, body: pending, frontmatter: baseline.frontmatter, name: nil, summary: nil,
                 favourite: nil, containerId: nil, expectedHash: baseline.contentHash,
-                source: catchingUp ? NoteWriteSource.offline : NoteWriteSource.phone)
+                source: catchingUp ? NoteWriteSource.offline : NoteWriteSource.phone,
+                decrypts: decrypts(sending: pending, over: baseline.body))
             requestSucceeded()
             switch result {
             case .saved(let detail):
@@ -981,7 +982,7 @@ public final class NotesStore {
                 let result = try await api.patchNote(
                     id: id, body: pending, frontmatter: baseline.frontmatter, name: nil,
                     summary: nil, favourite: nil, containerId: nil, expectedHash: conflict.currentHash,
-                    source: NoteWriteSource.phone)
+                    source: NoteWriteSource.phone, decrypts: decrypts(sending: pending, over: baseline.body))
                 requestSucceeded()
                 switch result {
                 case .saved(let detail):

@@ -131,6 +131,34 @@ final class MeDayPresenterTests: XCTestCase {
 
     // MARK: Cards
 
+    /// An encrypted todo on the day's list keeps the lock whether or not the key opens it, and its
+    /// words show only where the key does. A server that sends neither field changes nothing.
+    func testAnEncryptedTaskIsLockedAndOpenedOnlyByTheKey() throws {
+        let key = E2EKey.generate()
+        let sealed = key.seal(.title, "Call the lawyer")
+        let json = """
+            {"date": "\(day)", "status": "ok", "source": "todos",
+             "open": [
+               {"id": "1", "title": "Encrypted todo", "encrypted": true, "sealed_title": "\(sealed)"},
+               {"id": "2", "title": "Laundry"}],
+             "done": []}
+            """
+        let tasks = try JSONDecoder().decode(MeTasks.self, from: Data(json.utf8))
+        let now = date("2026-11-24T10:33:00+00:00")
+
+        let opened = try XCTUnwrap(presenter.todayCard(tasks: tasks, events: [], now: now, todayKey: day, key: key))
+        XCTAssertEqual(opened.open.map(\.title), ["Call the lawyer", "Laundry"])
+        XCTAssertEqual(opened.open.map(\.encrypted), [true, false])
+
+        let locked = try XCTUnwrap(presenter.todayCard(tasks: tasks, events: [], now: now, todayKey: day))
+        XCTAssertEqual(locked.open.map(\.title), ["Encrypted todo", "Laundry"])
+        XCTAssertEqual(locked.open.map(\.encrypted), [true, false])
+
+        let other = try XCTUnwrap(
+            presenter.todayCard(tasks: tasks, events: [], now: now, todayKey: day, key: E2EKey.generate()))
+        XCTAssertEqual(other.open.first?.title, "Encrypted todo")
+    }
+
     func testTheTodayCardHoldsFixedOpenAndDoneAndSaysWhenTheReadFailed() throws {
         let tasks = MeTasks(
             date: day, status: .unavailable, asOf: "2026-11-24T13:02:00+00:00",

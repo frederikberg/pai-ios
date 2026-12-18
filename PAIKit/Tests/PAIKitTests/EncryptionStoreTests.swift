@@ -10,6 +10,8 @@ private actor FakeKeyApi: E2EKeyApi {
 
     init(stored: E2EServerKey? = nil) { self.stored = stored }
 
+    func set(_ key: E2EServerKey?) { stored = key }
+
     func getE2EKey() async throws -> E2EServerKey? {
         gets += 1
         return stored
@@ -94,5 +96,78 @@ final class EncryptionStoreTests: XCTestCase {
         }
         XCTAssertNil(store.key)
         if case .exists = store.server {} else { XCTFail("the server's key is not known: \(store.server)") }
+    }
+
+    /// A key the server refuses is never handed back to be shown; one it takes is already kept
+    /// and shown again from its text form. A refused key is not retried.
+    func testAKeyIsStoredBeforeItIsShownAndARefusedOneNever() async throws {
+        let refusing = EncryptionStore(vault: InMemoryE2EKeyVault())
+        refusing.connect(FakeKeyApi(stored: serverKey(E2EKey.generate())))
+        do {
+            _ = try await refusing.makeKey()
+            XCTFail("a key the server refused was returned")
+        } catch {
+            XCTAssertTrue(error.message.contains("already"))
+        }
+        XCTAssertNil(refusing.key)
+        XCTAssertNil(refusing.keyText)
+
+        let api = FakeKeyApi()
+        let store = EncryptionStore(vault: InMemoryE2EKeyVault())
+        store.connect(api)
+        let made = try await store.makeKey()
+        let puts = await api.puts
+        XCTAssertEqual(puts, 1)
+        XCTAssertEqual(store.key, made)
+        XCTAssertEqual(store.keyText, E2EKeyText.text(of: made.secret))
+        let stored = await api.stored
+        XCTAssertEqual(stored?.kid, made.kid)
+    }
+
+    /// An answer that never arrived leaves the server possibly holding the key, so the try after
+    /// it sends that same key and not a new one the server would refuse.
+    func testAKeyWhoseAnswerWasLostIsSentAgainNotReplaced() async throws {
+        let api = LossyKeyApi()
+        let store = EncryptionStore(vault: InMemoryE2EKeyVault())
+        store.connect(api)
+        do {
+            _ = try await store.makeKey()
+            XCTFail("the first answer was lost")
+        } catch {}
+        XCTAssertNil(store.key)
+        let made = try await store.makeKey()
+        let sent = await api.sent
+        XCTAssertEqual(sent.map(\.kid), [made.kid, made.kid])
+    }
+
+    /// A 404 may come from a wrong address or a proxy, so it never takes the key off the phone;
+    /// only the server naming another key does.
+    func testOnlyAnotherKeyIdTakesTheKeyOffThePhone() async throws {
+        let key = E2EKey.generate()
+        let api = FakeKeyApi(stored: serverKey(key))
+        let store = EncryptionStore(vault: InMemoryE2EKeyVault())
+        store.connect(api)
+        try await store.enter(E2EKeyText.text(of: key.secret))
+
+        await api.set(nil)
+        await store.refresh()
+        XCTAssertEqual(store.key, key)
+        XCTAssertEqual(store.server, .none)
+
+        await api.set(serverKey(E2EKey.generate()))
+        await store.refresh()
+        XCTAssertNil(store.key)
+    }
+}
+
+private actor LossyKeyApi: E2EKeyApi {
+    private(set) var sent: [E2EKey.Upload] = []
+
+    func getE2EKey() async throws -> E2EServerKey? { nil }
+
+    func putE2EKey(_ upload: E2EKey.Upload) async throws -> E2EServerKey {
+        sent.append(upload)
+        if sent.count == 1 { throw PaiError.transport("connection lost") }
+        return E2EServerKey(kid: upload.kid, publicKey: upload.publicKey, wrappedPrivate: upload.wrappedPrivate)
     }
 }
