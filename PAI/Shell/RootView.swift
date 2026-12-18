@@ -468,7 +468,9 @@ struct RootView: View {
         case .createSession:
             CreateSessionRouteScreen()
         case .subagents(let parentID):
+            // Keyed on the parent, like `.session`: the list and its pages belong to one parent.
             SubagentListScreen(parentSessionId: parentID)
+                .id(parentID)
         case .notes:
             NoteListScreen()
         case .note(let id):
