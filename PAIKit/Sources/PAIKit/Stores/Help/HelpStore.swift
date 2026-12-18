@@ -62,10 +62,12 @@ public final class HelpStore {
         return result
     }
 
-    /// Shows the guide to `identity` unless they dismissed it on this phone.
-    public func offerGuide(to identity: String) async {
+    /// Shows the guide to `identity` unless they dismissed it on this phone. `holdingBack` is asked
+    /// once the words are loaded, since a link can arrive while they load: when it says yes the
+    /// guide stays away and nothing is remembered, so the next start offers it again.
+    public func offerGuide(to identity: String, holdingBack: @MainActor () -> Bool = { false }) async {
         guard !guideSeen(by: identity) else { return }
-        guard let loaded = await load(), !loaded.guide.isEmpty else { return }
+        guard let loaded = await load(), !loaded.guide.isEmpty, !holdingBack() else { return }
         isGuideShowing = true
     }
 

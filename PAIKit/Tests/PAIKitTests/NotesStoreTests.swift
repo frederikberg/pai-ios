@@ -10,6 +10,7 @@ private final class FakeNotesApi: NotesApiClient, @unchecked Sendable {
     private(set) var createNoteCalls: [(name: String, containerId: String?)] = []
     private(set) var patchNoteCalls: [(id: String, name: String?)] = []
     private(set) var patchNoteBodies: [String?] = []
+    private(set) var patchNoteDecrypts: [Bool] = []
 
     var deleteNoteResult: Bool = true
     var deleteNoteError: (any Error)?
@@ -133,10 +134,11 @@ private final class FakeNotesApi: NotesApiClient, @unchecked Sendable {
 
     func patchNote(
         id: String, body: String?, frontmatter: String?, name: String?, summary: String?,
-        favourite: Bool?, containerId: String?, expectedHash: String?, source: String?
+        favourite: Bool?, containerId: String?, expectedHash: String?, source: String?, decrypts: Bool
     ) async throws -> NoteSaveResult {
         patchNoteCalls.append((id: id, name: name))
         patchNoteBodies.append(body)
+        patchNoteDecrypts.append(decrypts)
         if patchNoteGateEnabled {
             let started = gateLock.withLock {
                 patchNoteHasStarted = true
@@ -289,6 +291,35 @@ final class NotesStoreTests: XCTestCase {
         store.key = nil
         XCTAssertEqual(store.lock(for: "n"), .locked)
         XCTAssertNil(store.text(for: "n"))
+    }
+
+    /// The server refuses an encrypted note's body turning into text in the clear unless the
+    /// request says it decrypts: the decryption says so, and neither an edit of the words nor
+    /// encrypting does.
+    func testOnlyDecryptingAnEncryptedNoteSaysItDecrypts() async throws {
+        let api = FakeNotesApi()
+        let key = E2EKey.generate()
+        api.getNoteResult = NoteFixture.detail(id: "n", body: E2ENoteBody.sealed("Secret plan", with: key))
+        let store = NotesStore(api: api)
+        store.key = key
+        await store.loadNote(id: "n")
+
+        store.write(id: "n", text: "Secret plan, second draft")
+        await store.flush(id: "n")
+        XCTAssertEqual(api.patchNoteDecrypts, [false])
+
+        api.getNoteResult = NoteFixture.detail(
+            id: "n", body: E2ENoteBody.sealed("Secret plan, second draft", with: key), contentHash: "h2")
+        await store.loadNote(id: "n")
+        api.patchNoteResult = .saved(NoteFixture.detail(id: "n", body: "Secret plan, second draft", contentHash: "h3"))
+        let decrypted = await store.decrypt(id: "n")
+        XCTAssertTrue(decrypted)
+        XCTAssertEqual(api.patchNoteBodies.last, "Secret plan, second draft")
+        XCTAssertEqual(api.patchNoteDecrypts.last, true)
+
+        let encrypted = await store.encrypt(id: "n")
+        XCTAssertTrue(encrypted)
+        XCTAssertEqual(api.patchNoteDecrypts.last, false)
     }
 
     func testAFetchedAttachmentIsServedFromMemoryUntilItIsDeleted() async throws {

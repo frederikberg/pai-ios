@@ -378,7 +378,7 @@ extension NotesStore {
                 result = try await api.patchNote(
                     id: id, body: body, frontmatter: baseline.frontmatter, name: nil, summary: nil,
                     favourite: nil, containerId: nil, expectedHash: current.currentHash,
-                    source: NoteWriteSource.offline)
+                    source: NoteWriteSource.offline, decrypts: decrypts(sending: body, over: baseline.body))
                 requestSucceeded()
             } catch {
                 handleSaveFailure(id: id, error: error)

@@ -3,14 +3,17 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Settings › Encryption: making the key, entering it on this iPhone, taking it off again, and
-/// what it covers. The key's text form is shown once, when it is made; after that it lives in the
-/// person's password manager, and the entry field is a password field so 1Password offers it.
+/// what it covers. The key's text form is shown when it is made and, behind Face ID, again whenever
+/// this iPhone holds the key; it lives in the person's password manager, and the entry field is a
+/// password field so 1Password offers it.
 struct EncryptionSections: View {
     @Environment(EncryptionStore.self) private var encryption
     @Environment(ToastCenter.self) private var toasts
 
-    /// A key made on this phone and shown, not yet stored with the server.
+    /// A key made on this phone, stored with the server and being shown for the person to save.
     @State private var made: E2EKey?
+    /// The key's text while "Show key" has it open.
+    @State private var shownText: String?
     @State private var saved = false
     @State private var entered = ""
     @State private var working = false
@@ -20,9 +23,7 @@ struct EncryptionSections: View {
     var body: some View {
         Group {
             if let key = encryption.key {
-                onSection(key)
-            } else if let made {
-                newKeySection(made)
+                if made != nil { newKeySection(key) } else { onSection(key) }
             } else {
                 switch encryption.server {
                 case .unknown: checkingSection
@@ -33,6 +34,7 @@ struct EncryptionSections: View {
             coverageSection
         }
         .task { await encryption.refresh() }
+        .onDisappear { shownText = nil }
         .confirmationDialog(
             "Remove the key from this iPhone?", isPresented: $confirmingRemove, titleVisibility: .visible
         ) {
@@ -59,8 +61,33 @@ struct EncryptionSections: View {
                     .font(PaiTypography.caption.font)
                     .foregroundStyle(PaiPalette.Semantic.errorText)
             }
+            showKeyRows
             Button("Remove key from this iPhone", role: .destructive) { confirmingRemove = true }
                 .accessibilityIdentifier("encryption-remove")
+        }
+    }
+
+    /// The key again, after Face ID: to copy into a password manager that lost it, or to type on
+    /// another device.
+    @ViewBuilder private var showKeyRows: some View {
+        if let shownText {
+            Text(shownText)
+                .font(.system(.footnote, design: .monospaced))
+                .textSelection(.enabled)
+                .accessibilityIdentifier("encryption-shown-key")
+            Button {
+                copy(shownText)
+            } label: {
+                Label("Copy key", systemImage: "doc.on.doc")
+            }
+            Button("Hide key") { self.shownText = nil }
+        } else {
+            Button {
+                showKey()
+            } label: {
+                Label("Show key", systemImage: "eye")
+            }
+            .accessibilityIdentifier("encryption-show")
         }
     }
 
@@ -77,14 +104,12 @@ struct EncryptionSections: View {
 
     private var createSection: some View {
         ScopedSection(title: "Your key", footer: Self.createFooter) {
-            Button {
-                made = E2EKey.generate()
-                saved = false
-                failure = nil
-            } label: {
+            Button(action: create) {
                 Label("Create encryption key", systemImage: "key.fill")
             }
+            .disabled(working)
             .accessibilityIdentifier("encryption-create")
+            failureLine
         }
     }
 
@@ -102,18 +127,12 @@ struct EncryptionSections: View {
             }
             Toggle("I saved it in my password manager", isOn: $saved)
                 .accessibilityIdentifier("encryption-saved")
-            Button {
-                run { try await encryption.create(key) }
-            } label: {
-                Label("Turn on encryption", systemImage: "lock.shield")
-            }
-            .disabled(!saved || working)
-            .accessibilityIdentifier("encryption-turn-on")
-            Button("Cancel", role: .cancel) {
+            Button("Done") {
                 made = nil
-                failure = nil
+                toasts.show("Encryption is on for this iPhone", kind: .success)
             }
-            failureLine
+            .disabled(!saved)
+            .accessibilityIdentifier("encryption-done")
         }
     }
 
@@ -171,7 +190,8 @@ struct EncryptionSections: View {
         "Encryption is optional. Your key is made on this iPhone and never sent to PAI Cloud; you keep it in "
         + "your password manager and enter it on your other devices."
     private static let saveFooter =
-        "There is no recovery: lose this key and what it encrypted cannot be read again. It is shown only now."
+        "Encryption is on as soon as this page is shown. There is no recovery: lose this key everywhere and "
+        + "what it encrypted cannot be read again. This iPhone shows it again, after Face ID, while it holds it."
     private static let enterFooter =
         "You have a key. Paste it from your password manager to read and write encrypted todos, notes and "
         + "private entries on this iPhone."
@@ -186,6 +206,30 @@ struct EncryptionSections: View {
 
     private func enter() {
         run { try await encryption.enter(entered) }
+    }
+
+    /// The server takes the key before it is shown, so a key it refuses is never one to save.
+    private func create() {
+        working = true
+        failure = nil
+        Task {
+            do {
+                made = try await encryption.makeKey()
+                saved = false
+            } catch let error as EncryptionStore.Failure {
+                failure = error.message
+            } catch {
+                failure = error.localizedDescription
+            }
+            working = false
+        }
+    }
+
+    private func showKey() {
+        Task {
+            guard await DeviceOwnerCheck.confirm(reason: "Show your encryption key") else { return }
+            shownText = encryption.keyText
+        }
     }
 
     private func run(_ action: @escaping @MainActor () async throws -> Void) {

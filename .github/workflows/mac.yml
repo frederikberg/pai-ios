@@ -121,7 +121,7 @@ jobs:
             || { echo '::error::NSCameraUsageDescription is missing — iOS kills the app when the camera opens'; \
                  cat /tmp/built-info.txt; exit 1; }
           for key in NSLocationWhenInUseUsageDescription NSLocationAlwaysAndWhenInUseUsageDescription \
-            NSPhotoLibraryAddUsageDescription; do
+            NSPhotoLibraryAddUsageDescription NSFaceIDUsageDescription; do
             grep -q "$key" /tmp/built-info.txt \
               || { echo "::error::$key is missing — iOS kills the app when that permission is requested"; \
                    cat /tmp/built-info.txt; exit 1; }

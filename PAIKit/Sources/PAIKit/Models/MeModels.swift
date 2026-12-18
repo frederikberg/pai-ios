@@ -680,11 +680,16 @@ public struct MeTaskOpen: Decodable, Sendable, Equatable {
     public let deadline: String?
     /// Whole days past its date; 0 when not overdue.
     public let overdueDays: Int
+    /// An end-to-end encrypted todo: `title` is the placeholder for every reader without the key.
+    /// False from a server that does not send it.
+    public let encrypted: Bool
+    /// The envelope of the title, on the owner's own answers only; nil otherwise.
+    public let sealedTitle: String?
 
     public init(
         id: String, url: String? = nil, title: String, position: Int = 0, desk: Bool = false,
         section: String? = nil, labels: [String] = [], dueTime: String? = nil, deadline: String? = nil,
-        overdueDays: Int = 0
+        overdueDays: Int = 0, encrypted: Bool = false, sealedTitle: String? = nil
     ) {
         self.id = id
         self.url = url
@@ -696,12 +701,15 @@ public struct MeTaskOpen: Decodable, Sendable, Equatable {
         self.dueTime = dueTime
         self.deadline = deadline
         self.overdueDays = overdueDays
+        self.encrypted = encrypted
+        self.sealedTitle = sealedTitle
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, url, title, position, desk, section, labels, deadline
+        case id, url, title, position, desk, section, labels, deadline, encrypted
         case dueTime = "due_time"
         case overdueDays = "overdue_days"
+        case sealedTitle = "sealed_title"
     }
 
     public init(from decoder: Decoder) throws {
@@ -716,6 +724,8 @@ public struct MeTaskOpen: Decodable, Sendable, Equatable {
         dueTime = try? container.decodeIfPresent(String.self, forKey: .dueTime)
         deadline = try? container.decodeIfPresent(String.self, forKey: .deadline)
         overdueDays = container.decodeLenientInt(forKey: .overdueDays) ?? 0
+        sealedTitle = try? container.decodeIfPresent(String.self, forKey: .sealedTitle)
+        encrypted = ((try? container.decodeIfPresent(Bool.self, forKey: .encrypted)) ?? false) || sealedTitle != nil
     }
 }
 
@@ -738,9 +748,13 @@ public struct MeTaskDone: Decodable, Sendable, Equatable {
     public let fromAt: String?
     /// A group's size.
     public let count: Int?
+    /// As on ``MeTaskOpen``.
+    public let encrypted: Bool
+    public let sealedTitle: String?
 
     public init(
-        kind: Kind = .task, id: String, title: String, completedAt: String, fromAt: String? = nil, count: Int? = nil
+        kind: Kind = .task, id: String, title: String, completedAt: String, fromAt: String? = nil, count: Int? = nil,
+        encrypted: Bool = false, sealedTitle: String? = nil
     ) {
         self.kind = kind
         self.id = id
@@ -748,12 +762,15 @@ public struct MeTaskDone: Decodable, Sendable, Equatable {
         self.completedAt = completedAt
         self.fromAt = fromAt
         self.count = count
+        self.encrypted = encrypted
+        self.sealedTitle = sealedTitle
     }
 
     enum CodingKeys: String, CodingKey {
-        case kind, id, title, count
+        case kind, id, title, count, encrypted
         case completedAt = "completed_at"
         case fromAt = "from_at"
+        case sealedTitle = "sealed_title"
     }
 
     public init(from decoder: Decoder) throws {
@@ -764,6 +781,8 @@ public struct MeTaskDone: Decodable, Sendable, Equatable {
         completedAt = try container.decode(String.self, forKey: .completedAt)
         fromAt = try? container.decodeIfPresent(String.self, forKey: .fromAt)
         count = container.decodeLenientInt(forKey: .count)
+        sealedTitle = try? container.decodeIfPresent(String.self, forKey: .sealedTitle)
+        encrypted = ((try? container.decodeIfPresent(Bool.self, forKey: .encrypted)) ?? false) || sealedTitle != nil
     }
 
     /// A recurring task can be ticked twice in a day under one id, so a row is told apart by its time too.

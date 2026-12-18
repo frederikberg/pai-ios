@@ -91,6 +91,10 @@ public struct MeTodayCard: Equatable, Sendable {
         public let title: String
         /// `17:00 · latest Fri · overdue 2 d`, the parts that exist.
         public let suffix: String?
+        /// An encrypted todo: drawn with a lock, its title opened when the key does.
+        public let encrypted: Bool
+        /// Encrypted, and the key on this phone does not open it: the title is the placeholder.
+        public let locked: Bool
     }
 
     public struct Done: Equatable, Sendable {
@@ -99,6 +103,8 @@ public struct MeTodayCard: Equatable, Sendable {
         /// `09:42`, or `16:02–16:25` for a group.
         public let time: String
         public let isGroup: Bool
+        public let encrypted: Bool
+        public let locked: Bool
     }
 
     /// A run of Desk rows under one section name; nil for the rows above the first section.
@@ -434,7 +440,9 @@ extension MePresenter {
 
     /// The Today card of the task list. Nil when its store is not connected or nothing has been read yet; a failed
     /// read still shows the rows it holds, with a footer saying when they are from.
-    public func todayCard(tasks: MeTasks?, events: [MeEvent], now: Date, todayKey: String) -> MeTodayCard? {
+    public func todayCard(
+        tasks: MeTasks?, events: [MeEvent], now: Date, todayKey: String, key: E2EKey? = nil
+    ) -> MeTodayCard? {
         guard let tasks, tasks.isConfigured else { return nil }
         let fixed = fixedRows(events, now: now)
         var desk: [MeTodayCard.DeskSection] = []
@@ -442,9 +450,11 @@ extension MePresenter {
         var run: [MeTodayCard.Open] = []
         var runTitle: String?
         for task in tasks.open {
+            let words = Self.words(sealed: task.sealedTitle, encrypted: task.encrypted, key: key)
             let row = MeTodayCard.Open(
-                id: task.id, url: task.url.flatMap(URL.init(string:)), title: task.title,
-                suffix: openSuffix(task, todayKey))
+                id: task.id, url: task.url.flatMap(URL.init(string:)), title: words ?? task.title,
+                suffix: openSuffix(task, todayKey), encrypted: task.encrypted,
+                locked: task.encrypted && words == nil)
             guard task.desk else {
                 open.append(row)
                 continue
@@ -461,7 +471,7 @@ extension MePresenter {
         var ticked = 0
         for row in tasks.done {
             ticked += row.size
-            done.append(doneRow(row))
+            done.append(doneRow(row, key: key))
         }
         var counts: [String] = []
         if ticked > 0 { counts.append("\(ticked) done") }
@@ -515,16 +525,26 @@ extension MePresenter {
         return date(forKey: key).map { format($0, "d MMM") } ?? key
     }
 
-    private func doneRow(_ row: MeTaskDone) -> MeTodayCard.Done {
+    /// An encrypted todo's own words where the key opens them; nil for any other, and for one that
+    /// does not open here, which keeps the server's placeholder.
+    static func words(sealed: String?, encrypted: Bool, key: E2EKey?) -> String? {
+        guard encrypted, let sealed else { return nil }
+        return try? key?.open(sealed, .title)
+    }
+
+    private func doneRow(_ row: MeTaskDone, key: E2EKey?) -> MeTodayCard.Done {
         if case .group = row.kind {
             let first = clock(wire: row.fromAt)
             let last = clock(wire: row.completedAt) ?? ""
             let time = first.map { $0 == last ? last : "\($0)–\(last)" } ?? last
             return MeTodayCard.Done(
-                key: row.rowKey, title: "🛒 \(row.size) \(row.title) items", time: time, isGroup: true)
+                key: row.rowKey, title: "🛒 \(row.size) \(row.title) items", time: time, isGroup: true,
+                encrypted: false, locked: false)
         }
+        let words = Self.words(sealed: row.sealedTitle, encrypted: row.encrypted, key: key)
         return MeTodayCard.Done(
-            key: row.rowKey, title: row.title, time: clock(wire: row.completedAt) ?? "", isGroup: false)
+            key: row.rowKey, title: words ?? row.title, time: clock(wire: row.completedAt) ?? "", isGroup: false,
+            encrypted: row.encrypted, locked: row.encrypted && words == nil)
     }
 
     /// The Plan card; nil without stored words. Counts alone are not a plan to show.

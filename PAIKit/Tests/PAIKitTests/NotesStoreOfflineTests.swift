@@ -160,7 +160,7 @@ private final class FakeNotesServer: NotesApiClient, @unchecked Sendable {
 
     func patchNote(
         id: String, body: String?, frontmatter: String?, name: String?, summary: String?,
-        favourite: Bool?, containerId: String?, expectedHash: String?, source: String?
+        favourite: Bool?, containerId: String?, expectedHash: String?, source: String?, decrypts: Bool
     ) async throws -> NoteSaveResult {
         patches.append(
             Patch(id: id, body: body, name: name, favourite: favourite, expectedHash: expectedHash, source: source))

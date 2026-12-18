@@ -143,7 +143,8 @@ extension PaiApiClient {
         favourite: Bool? = nil,
         containerId: String? = nil,
         expectedHash: String?,
-        source: String? = nil
+        source: String? = nil,
+        decrypts: Bool = false
     ) async throws -> NoteSaveResult {
         var payload: [String: JSONValue] = [:]
         if let body { payload["body"] = .string(body) }
@@ -154,6 +155,7 @@ extension PaiApiClient {
         if let containerId { payload["container_id"] = .string(containerId) }
         if let expectedHash { payload["expected_hash"] = .string(expectedHash) }
         if let source { payload["source"] = .string(source) }
+        if decrypts { payload["decrypt"] = .bool(true) }
 
         let (status, data) = try await sendPassingThrough(
             path: "/api/notes/\(id)", method: "PATCH", body: try Self.encodeJSON(payload),

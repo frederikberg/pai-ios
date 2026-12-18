@@ -181,6 +181,7 @@ struct MeTodayCardView: View {
         rowFrame {
             HStack(spacing: 10) {
                 Circle().stroke(PaiPalette.surface500, lineWidth: 1.5).frame(width: 15, height: 15)
+                lockMark(row.encrypted, locked: row.locked)
                 titleWithSuffix(row.title, row.suffix)
             }
             .contentShape(Rectangle())
@@ -193,6 +194,7 @@ struct MeTodayCardView: View {
                 Image(systemName: "checkmark.circle")
                     .font(.system(size: 15))
                     .foregroundStyle(MeColor.done)
+                lockMark(row.encrypted, locked: row.locked)
                 Text(row.title)
                     .font(.system(size: 14))
                     .foregroundStyle(PaiPalette.Semantic.textSecondary)
@@ -203,6 +205,17 @@ struct MeTodayCardView: View {
                     .monospacedDigit()
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
             }
+        }
+    }
+
+    /// The lock before an encrypted todo's title, filled while the key on this phone does not open it.
+    @ViewBuilder
+    private func lockMark(_ encrypted: Bool, locked: Bool) -> some View {
+        if encrypted {
+            Image(systemName: locked ? "lock.fill" : "lock")
+                .font(.system(size: 12))
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+                .accessibilityLabel(locked ? "Encrypted, locked" : "Encrypted")
         }
     }
 

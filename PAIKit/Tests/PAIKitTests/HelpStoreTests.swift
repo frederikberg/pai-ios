@@ -40,6 +40,20 @@ final class HelpStoreTests: XCTestCase {
         XCTAssertTrue(relaunched.isGuideShowing, "another person signing in on this phone still gets it")
     }
 
+    /// A link that brought the app up is what the person came for: the guide stays away and is
+    /// offered again at the next start.
+    func testAGuideHeldBackForALinkShowsNothingAndRemembersNothing() async throws {
+        let storage = SettingsInMemoryKeyValueStore()
+        let held = try store(storage)
+        await held.offerGuide(to: "alex", holdingBack: { true })
+        XCTAssertFalse(held.isGuideShowing)
+        XCTAssertFalse(held.guideSeen(by: "alex"))
+
+        let next = try store(storage)
+        await next.offerGuide(to: "alex")
+        XCTAssertTrue(next.isGuideShowing)
+    }
+
     func testAFailedLoadShowsNothingAndRemembersNothing() async throws {
         let storage = SettingsInMemoryKeyValueStore()
         let offline = try store(storage, failing: true)
