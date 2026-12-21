@@ -187,7 +187,7 @@ struct TodoAddSheet: View {
                 )
                 .color
                 tone = (color.chip, color.chipText)
-            case "when":
+            case "when", "duration":
                 tone = (PaiPalette.primary500.opacity(0.16), PaiPalette.primary500)
             default:
                 tone = (PaiPalette.Semantic.raisedSurface, PaiPalette.Semantic.textPrimary)
@@ -742,6 +742,11 @@ struct TodoAddSheet: View {
         TodoFieldEditing(
             values: values, today: today, isNew: true, canMove: parent == nil,
             setWhen: { when in picks.setWhen(when) },
+            setLength: { minutes in
+                guard var when = values.when, when.time != nil else { return }
+                when.minutes = minutes
+                picks.setWhen(when)
+            },
             setSomeday: { on in
                 picks.someday = on
                 if on { picks.when = nil }

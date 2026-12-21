@@ -126,6 +126,16 @@ public enum TodosOverlay {
             }
             if set.has("when") {
                 next.when = set.decoded("when", as: TodoWhen.self)
+                // The server's rule for the length: left out it stays while a time remains, null
+                // clears it, and a day without a time has none.
+                if var when = next.when {
+                    if when.time == nil {
+                        when.minutes = nil
+                    } else if set.object("when")?.has("minutes") != true {
+                        when.minutes = todo.when?.minutes
+                    }
+                    next.when = when
+                }
                 // A repeat counts from the day: without one a todo repeats no longer.
                 if next.when == nil { next.repeat = nil }
             }

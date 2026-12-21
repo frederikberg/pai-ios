@@ -63,6 +63,8 @@ struct TodoFieldEditing {
     var canMove = true
     /// Nil clears the day.
     var setWhen: (TodoWhen?) -> Void
+    /// Nil takes the length off; only offered for a todo with a time.
+    var setLength: (Int?) -> Void
     var setSomeday: (Bool) -> Void
     var setRepeat: ([String: PaiJSONValue]?) -> Void
     /// Nil clears the deadline.
