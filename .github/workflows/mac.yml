@@ -114,6 +114,9 @@ jobs:
           grep -q '"remote-notification"' /tmp/built-info.txt \
             || { echo '::error::UIBackgroundModes is missing "remote-notification" — a silent push never wakes the app, which reads as the read-sync push not working rather than as a missing declaration'; \
                  cat /tmp/built-info.txt; exit 1; }
+          grep -q '"location"' /tmp/built-info.txt \
+            || { echo '::error::UIBackgroundModes is missing "location" — turning on background location updates for a location request would terminate the app'; \
+                 cat /tmp/built-info.txt; exit 1; }
           grep -q 'NSMicrophoneUsageDescription' /tmp/built-info.txt \
             || { echo '::error::the generated Info.plist keys were not merged in'; \
                  cat /tmp/built-info.txt; exit 1; }

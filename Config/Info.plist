@@ -40,10 +40,17 @@
 	     and delivered notifications simply never correct themselves when read elsewhere, which
 	     reads as the read-sync push not working rather than as a missing declaration. Unlike
 	     `audio`, this grants no continuous background execution — only a brief wake window when
-	     a push actually arrives — so it needs no audit of what else runs in the background. -->
+	     a push actually arrives — so it needs no audit of what else runs in the background.
+
+	     `location` lets the fix a location-request push asks for be taken while the app is in
+	     the background: `LocationReporter` turns `allowsBackgroundLocationUpdates` on only for
+	     that one fix and off when it is sent or given up on, and setting it without this mode
+	     terminates the app. While it is off the mode keeps nothing running, and with Always
+	     access iOS shows no location pill, since `showsBackgroundLocationIndicator` stays off. -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>location</string>
 		<string>remote-notification</string>
 	</array>
 

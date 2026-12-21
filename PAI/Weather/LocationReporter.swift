@@ -145,6 +145,10 @@ final class LocationReporter: NSObject, CLLocationManagerDelegate {
         guard requestCompletions.count == 1 else { return }
         requestAskedAt = Date()
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        // Lets the push-woken app take the fix from the background (the `location` mode in
+        // Info.plist), for this one fix only: on all the time, a later foreground fix would keep
+        // the app running in the background.
+        manager.allowsBackgroundLocationUpdates = true
         manager.requestLocation()
         requestTimeout = Task { [weak self] in
             try? await Task.sleep(for: LocationRequestPush.fixTimeout)
@@ -160,6 +164,7 @@ final class LocationReporter: NSObject, CLLocationManagerDelegate {
         requestTimeout?.cancel()
         requestTimeout = nil
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        manager.allowsBackgroundLocationUpdates = false
         for completion in waiting { completion(result) }
     }
 
