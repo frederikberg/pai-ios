@@ -28,7 +28,7 @@ final class LocationPermission {
 /// prefers what costs the least battery: significant-change monitoring (cell and Wi-Fi, about
 /// 500 m and not more than every 5 minutes), visits (arrival and departure from the motion
 /// coprocessor) and region monitoring of the owner's named places, plus one fix each time the app
-/// comes to the front. Nothing here runs continuous updates.
+/// comes to the front and one when the server asks by push. Nothing here runs continuous updates.
 @MainActor
 final class LocationReporter: NSObject, CLLocationManagerDelegate {
     static let shared = LocationReporter()
@@ -52,6 +52,11 @@ final class LocationReporter: NSObject, CLLocationManagerDelegate {
     private let defaults = UserDefaults.standard
     private var serviceSession: CLServiceSession?
     private var pending: [Pending] = []
+    /// The location-request pushes waiting for a fix, when the first of them was asked, and the
+    /// timer that gives up on it.
+    private var requestCompletions: [(UIBackgroundFetchResult) -> Void] = []
+    private var requestAskedAt: Date?
+    private var requestTimeout: Task<Void, Never>?
 
     private var store: LocationReportStore? { AppEnvironment.shared.connection?.location }
 
@@ -120,6 +125,50 @@ final class LocationReporter: NSObject, CLLocationManagerDelegate {
         }
         guard permission.access == .whenInUse || permission.access == .always else { return }
         manager.requestLocation()
+    }
+
+    /// A location-request push (``LocationRequestPush``) on the chosen phone: one fix at about ten
+    /// metres, sent like any other. `completion` tells iOS the wake-up is done once a fix taken
+    /// for the request reached the server, the fix failed, or ``LocationRequestPush/fixTimeout``
+    /// passed. Pushes arriving while one is waiting share its fix.
+    ///
+    /// Without a store yet (a push that relaunched the app) the fix waits in `pending` like any
+    /// event of a relaunch, and the timeout answers iOS if it is not sent in time.
+    func answerLocationRequest(completion: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard store?.usesThisDevice != false,
+            permission.access == .always || permission.access == .whenInUse
+        else {
+            completion(.noData)
+            return
+        }
+        requestCompletions.append(completion)
+        guard requestCompletions.count == 1 else { return }
+        requestAskedAt = Date()
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        manager.requestLocation()
+        requestTimeout = Task { [weak self] in
+            try? await Task.sleep(for: LocationRequestPush.fixTimeout)
+            guard !Task.isCancelled else { return }
+            self?.finishLocationRequest(.failed)
+        }
+    }
+
+    private func finishLocationRequest(_ result: UIBackgroundFetchResult) {
+        let waiting = requestCompletions
+        requestCompletions = []
+        requestAskedAt = nil
+        requestTimeout?.cancel()
+        requestTimeout = nil
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        for completion in waiting { completion(result) }
+    }
+
+    /// Ends a waiting location request when `fix` was taken for it.
+    private func fixSent(_ fix: LocationFix, reached: Bool) {
+        guard let askedAt = requestAskedAt,
+            LocationRequestPush.answers(fixTakenAt: fix.timestamp, askedAt: askedAt)
+        else { return }
+        finishLocationRequest(reached ? .newData : .failed)
     }
 
     /// The locality at a coordinate, kept within the server's limit for a place name.
@@ -207,7 +256,9 @@ final class LocationReporter: NSObject, CLLocationManagerDelegate {
     private func send(_ item: Pending, to store: LocationReportStore) {
         Task {
             switch item {
-            case .fix(let fix): await store.report(fix)
+            case .fix(let fix):
+                let reached = await store.report(fix)
+                fixSent(fix, reached: reached)
             case .visit(let visit): await store.recordVisit(visit)
             case .region(let placeId, let entered, let date):
                 await store.recordRegion(placeId: placeId, entered: entered, at: date)
@@ -272,8 +323,13 @@ final class LocationReporter: NSObject, CLLocationManagerDelegate {
     ) {}
 
     /// `requestLocation()` requires the delegate to implement this; a failed one-shot fix is
-    /// retried by the next foreground or significant change.
-    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+    /// retried by the next foreground or significant change, and ends a waiting location request.
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor in
+            guard self.requestAskedAt != nil else { return }
+            self.finishLocationRequest(.failed)
+        }
+    }
 }
 
 /// The location manager's region monitoring as ``PlaceMonitor``: a place is a circle of its

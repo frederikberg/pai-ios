@@ -228,6 +228,11 @@ final class PushRegistrar: NSObject, UIApplicationDelegate, UNUserNotificationCe
             }
             return
         }
+        // The server asks the picked phone where it is: one fix, sent like any other.
+        if LocationRequestPush.isRequest(Self.stringPayload(userInfo)) {
+            LocationReporter.shared.answerLocationRequest(completion: completionHandler)
+            return
+        }
         guard let store = Self.notificationsStore else {
             completionHandler(.noData)
             return
