@@ -13,6 +13,8 @@ public enum TodoBulk {
         case untag(String)
         /// A day for all, each keeping its own time unless one is given; nil clears the day.
         case when(TodoWhen?)
+        /// A length for the ones that have a time; nil takes it off them.
+        case length(Int?)
         case someday(Bool)
         /// A deadline for all, each keeping its own lead days; nil clears it.
         case deadline(date: String?)
@@ -111,6 +113,14 @@ public enum TodoBulk {
                     id, date: when.date, time: when.time ?? todos[id]?.when?.time.map { String($0.prefix(5)) })
             }
             return Change(ops: ops, toast: "Set the day of \(all)")
+        case .length(let minutes):
+            let ops = known.compactMap { id in
+                todos[id]?.when.flatMap { TodoFieldOps.length(id, of: $0, minutes: minutes) }
+            }
+            guard !ops.isEmpty else { return nil }
+            let timed = plural(ops.count, "todo")
+            return Change(
+                ops: ops, toast: minutes == nil ? "Cleared the length of \(timed)" : "Set the length of \(timed)")
         case .someday(let on):
             return Change(
                 ops: known.map { TodoFieldOps.someday($0, on) },
@@ -166,7 +176,10 @@ public enum TodoBulk {
         let chosen = ids.compactMap { todos[$0] }
         var values = TodoEntryValues()
         guard let first = chosen.first else { return values }
-        if chosen.allSatisfy({ $0.when == first.when }) { values.when = first.when }
+        if chosen.allSatisfy({ $0.when?.date == first.when?.date && $0.when?.time == first.when?.time }) {
+            values.when = first.when
+            if !chosen.allSatisfy({ $0.when?.minutes == first.when?.minutes }) { values.when?.minutes = nil }
+        }
         values.someday = chosen.allSatisfy(\.someday)
         if chosen.allSatisfy({ $0.deadline?.date == first.deadline?.date }) { values.deadline = first.deadline }
         if chosen.allSatisfy({ $0.horizon == first.horizon }) { values.horizon = first.horizon }

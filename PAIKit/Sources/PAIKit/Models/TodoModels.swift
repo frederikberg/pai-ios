@@ -142,10 +142,22 @@ public enum TodoDeskItemKind: TodosWireEnum {
 public struct TodoWhen: Codable, Equatable, Sendable {
     public var date: String
     public var time: String?
+    /// How long a timed todo lasts, 1...1440. Nil without a time, for a todo nobody gave a length,
+    /// and from a server that does not know the field.
+    public var minutes: Int?
 
-    public init(date: String, time: String? = nil) {
+    public init(date: String, time: String? = nil, minutes: Int? = nil) {
         self.date = date
         self.time = time
+        self.minutes = minutes
+    }
+
+    /// The field as an op carries it. The length is left out when there is none, which on an
+    /// update keeps the stored one; `TodoFieldOps.when` is where a length is cleared on purpose.
+    public var json: PaiJSONValue {
+        var fields: [String: PaiJSONValue] = ["date": .string(date), "time": time.map(PaiJSONValue.string) ?? .null]
+        if time != nil, let minutes { fields["minutes"] = .number(Decimal(minutes)) }
+        return .object(fields)
     }
 }
 

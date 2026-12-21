@@ -12,7 +12,7 @@ struct TodoPickerPanel: View {
     let onDone: () -> Void
 
     enum Step: String {
-        case time, nudge, repeats
+        case time, length, nudge, repeats
     }
 
     @State private var step: Step?
@@ -62,6 +62,7 @@ struct TodoPickerPanel: View {
     private var heading: String {
         switch step {
         case .time: "Time"
+        case .length: "Length"
         case .nudge: "Nudge me"
         case .repeats: "Repeat"
         case nil: picker.title
@@ -71,6 +72,7 @@ struct TodoPickerPanel: View {
     @ViewBuilder private var content: some View {
         switch step {
         case .time: TodoTimeChoices(editing: editing) { step = nil }
+        case .length: TodoLengthChoices(editing: editing) { step = nil }
         case .nudge: TodoNudgeChoices(editing: editing)
         case .repeats: TodoRepeatChoices(rule: editing.values.repeatRule, set: editing.setRepeat)
         case nil:
@@ -87,13 +89,20 @@ struct TodoPickerPanel: View {
     private var when: some View {
         VStack(spacing: 8) {
             TodoDayChoices(picked: editing.values.when?.date, today: editing.today) { date in
-                editing.setWhen(TodoWhen(date: date, time: editing.values.when?.time))
+                let kept = editing.values.when
+                editing.setWhen(TodoWhen(date: date, time: kept?.time, minutes: kept?.minutes))
             }
             TodoPanelRow(
                 systemImage: "clock", title: "Time",
                 value: editing.values.when?.time.map { String($0.prefix(5)) } ?? "None",
                 disabled: editing.values.when == nil
             ) { step = .time }
+            if editing.values.when?.time != nil {
+                TodoPanelRow(
+                    systemImage: "timer", title: "Length",
+                    value: editing.values.when?.minutes.map(TodoDates.length) ?? "None"
+                ) { step = .length }
+            }
             TodoPanelRow(systemImage: "bell", title: "Nudge", value: nudgeLine) { step = .nudge }
             TodoPanelRow(
                 systemImage: "repeat", title: "Repeat",
@@ -286,8 +295,8 @@ struct TodoTimeChoices: View {
     private var current: String? { editing.values.when?.time.map { String($0.prefix(5)) } }
 
     private func set(_ time: String?) {
-        guard let date = editing.values.when?.date else { return }
-        editing.setWhen(TodoWhen(date: date, time: time))
+        guard let kept = editing.values.when else { return }
+        editing.setWhen(TodoWhen(date: kept.date, time: time, minutes: time == nil ? nil : kept.minutes))
     }
 
     var body: some View {
@@ -329,6 +338,74 @@ struct TodoTimeChoices: View {
                 .frame(minHeight: 44)
             }
             Text("A time places the todo on its day; only a nudge tells you.")
+                .font(.footnote)
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+        }
+    }
+}
+
+/// How long a timed todo lasts: the usual lengths as a tap, any other count of minutes, or none.
+struct TodoLengthChoices: View {
+    let editing: TodoFieldEditing
+    let onPicked: () -> Void
+
+    @State private var custom = ""
+
+    private static let usual = [15, 30, 45, 60, 90, 120]
+
+    private var current: Int? { editing.values.when?.minutes }
+
+    private var customMinutes: Int? { Int(custom).flatMap { (1...1440).contains($0) ? $0 : nil } }
+
+    private func pick(_ minutes: Int?) {
+        editing.setLength(minutes)
+        onPicked()
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                ForEach(Self.usual, id: \.self) { minutes in
+                    Button {
+                        pick(minutes)
+                    } label: {
+                        Text(TodoDates.length(minutes))
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 42)
+                            .foregroundStyle(current == minutes ? Color.white : PaiPalette.Semantic.textStrong)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .fill(
+                                        current == minutes ? PaiPalette.primary500 : PaiPalette.Semantic.raisedSurface))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            HStack(spacing: 8) {
+                TextField("Other, in minutes", text: $custom)
+                    .keyboardType(.numberPad)
+                    .font(.subheadline)
+                Button("Set") {
+                    if let customMinutes { pick(customMinutes) }
+                }
+                .font(.subheadline.weight(.semibold))
+                .disabled(customMinutes == nil)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            if current != nil {
+                Button {
+                    pick(nil)
+                } label: {
+                    Label("No length", systemImage: "xmark").frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.subheadline)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+            }
+            Text("A length makes the todo a block from its time to its end.")
                 .font(.footnote)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)

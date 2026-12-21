@@ -110,6 +110,8 @@ public struct TodoAddDraft: Codable, Equatable, Sendable {
     /// choosing "No date" also takes those off this todo; a day chosen again leaves them off.
     public mutating func setWhen(_ chosen: TodoWhen?) {
         when = chosen
+        // A length goes with its time.
+        if when?.time == nil { when?.minutes = nil }
         noDay = chosen == nil
         guard chosen == nil else {
             someday = nil
@@ -188,8 +190,7 @@ extension TodoCreate {
     public static func withDraft(_ op: TodoOp, _ draft: TodoAddDraft) -> TodoOp {
         var out = op
         if let when = draft.when {
-            out = out.setting(
-                "when", .object(["date": .string(when.date), "time": when.time.map(PaiJSONValue.string) ?? .null]))
+            out = out.setting("when", when.json)
             out = out.setting("someday", .bool(false))
         } else if draft.noDay {
             out = out.setting("when", .null)
@@ -328,7 +329,7 @@ extension TodoAddChip {
     public static func picked(_ draft: TodoAddDraft, today: String, listName: (String) -> String?) -> [TodoAddChip] {
         var chips: [TodoAddChip] = []
         if let when = draft.when {
-            let label = TodoDates.relativeDay(when.date, today: today) + (when.time.map { " \($0.prefix(5))" } ?? "")
+            let label = TodoDates.label(when, today: today)
             chips.append(TodoAddChip(key: "pick:when", kind: "when", label: label))
         } else if draft.noDay {
             chips.append(TodoAddChip(key: "pick:when", kind: "clear", label: "No date"))
@@ -373,7 +374,7 @@ extension TodoAddChip {
     public static func fields(_ values: TodoEntryValues, today: String, listName: String?) -> [TodoAddChip] {
         var chips: [TodoAddChip] = []
         if let when = values.when {
-            let label = TodoDates.relativeDay(when.date, today: today) + (when.time.map { " \($0.prefix(5))" } ?? "")
+            let label = TodoDates.label(when, today: today)
             chips.append(TodoAddChip(key: "when", kind: "when", label: label))
         } else if values.someday {
             chips.append(TodoAddChip(key: "when", kind: "when", label: "Someday"))

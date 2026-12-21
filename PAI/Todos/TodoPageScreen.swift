@@ -432,6 +432,7 @@ struct TodoPageScreen: View {
         TodoFieldEditing(
             values: TodoBulk.common(selectedIds, todos: store.todos), today: store.personsToday,
             setWhen: { (when: TodoWhen?) in runBulk(TodoBulk.Action.when(when), keepsSelection: true) },
+            setLength: { (minutes: Int?) in runBulk(TodoBulk.Action.length(minutes), keepsSelection: true) },
             setSomeday: { (on: Bool) in runBulk(TodoBulk.Action.someday(on), keepsSelection: true) },
             setRepeat: { (rule: [String: PaiJSONValue]?) in
                 runBulk(TodoBulk.Action.repeatRule(rule), keepsSelection: true)

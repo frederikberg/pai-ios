@@ -269,6 +269,10 @@ struct TodoScreen: View {
                         : [TodoFieldOps.when(id, date: when?.date, time: when?.time)],
                     when == nil ? "Day cleared" : "Day changed")
             },
+            setLength: { (minutes: Int?) in
+                guard let when = todo.when, let op = TodoFieldOps.length(id, of: when, minutes: minutes) else { return }
+                undoable([op], minutes == nil ? "Length cleared" : "Length changed")
+            },
             setSomeday: { (on: Bool) in
                 undoable([TodoFieldOps.someday(id, on)], on ? "Set to someday" : "No longer someday")
             },

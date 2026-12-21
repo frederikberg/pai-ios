@@ -48,7 +48,7 @@ public enum TodoCreate {
         if !fields.tags.isEmpty { typed["tags"] = .array(fields.tags.map(PaiJSONValue.string)) }
         if let horizon = fields.horizon { typed["horizon"] = .string(horizon.rawValue) }
         if let when = fields.when {
-            typed["when"] = .object(["date": .string(when.date), "time": when.time.map(PaiJSONValue.string) ?? .null])
+            typed["when"] = when.json
         }
         if fields.someday == true { typed["someday"] = .bool(true) }
         if let deadline = fields.deadline {
@@ -186,7 +186,7 @@ public struct TodoAddChip: Equatable, Sendable, Identifiable {
         let fields = answer.fields
         var chips: [TodoAddChip] = []
         if let when = fields.when {
-            let label = TodoDates.relativeDay(when.date, today: today) + (when.time.map { " \($0)" } ?? "")
+            let label = TodoDates.label(when, today: today)
             chips.append(TodoAddChip(key: "when", kind: "when", label: label))
         }
         if let deadline = fields.deadline {
@@ -330,8 +330,35 @@ public enum TodoDates {
     /// The day a todo is planned for, with its time.
     public static func dayMark(_ when: TodoWhen?, today: String, clock: String? = nil) -> Mark? {
         guard let when else { return nil }
-        let label = relativeDay(when.date, today: today) + (when.time.map { " \($0.prefix(5))" } ?? "")
-        return Mark(label: label, light: light(date: when.date, time: when.time, today: today, clock: clock))
+        return Mark(
+            label: label(when, today: today),
+            light: light(date: when.date, time: when.time, today: today, clock: clock))
+    }
+
+    /// A day with its time, and with its end when the todo has a length: "Today 17:00-18:30".
+    public static func label(_ when: TodoWhen, today: String) -> String {
+        relativeDay(when.date, today: today) + (when.time.map { " " + clockRange($0, minutes: when.minutes) } ?? "")
+    }
+
+    /// "17:00", or "17:00-18:30" for a length; an end past midnight reads as the next morning's clock.
+    public static func clockRange(_ time: String, minutes: Int?) -> String {
+        let start = String(time.prefix(5))
+        guard let minutes, let at = minuteOfDay(start) else { return start }
+        let end = (at + minutes) % 1440
+        return "\(start)-" + String(format: "%02d:%02d", end / 60, end % 60)
+    }
+
+    private static func minuteOfDay(_ clock: String) -> Int? {
+        let parts = clock.split(separator: ":").compactMap { Int($0) }
+        return parts.count == 2 ? parts[0] * 60 + parts[1] : nil
+    }
+
+    /// A length in words: "45 min", "1 h", "1 h 30 min".
+    public static func length(_ minutes: Int) -> String {
+        let hours = minutes / 60
+        let rest = minutes % 60
+        if hours == 0 { return "\(rest) min" }
+        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
     }
 
     /// The day a todo is owed, in its short form: a deadline days back counts them ("3 d ago").

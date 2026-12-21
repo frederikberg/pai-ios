@@ -17,7 +17,18 @@ public enum TodoFieldOps {
         update(todoId, ["horizon": .string(horizon.rawValue)])
     }
 
-    /// Setting or clearing the day: one `todo.update`, never a nudge.
+    /// The length of a timed todo, set or (nil) cleared on purpose: the one op that sends `minutes`.
+    /// Nil for a day without a time, which has no length to set.
+    public static func length(_ todoId: String, of when: TodoWhen, minutes: Int?) -> TodoOp? {
+        guard let time = when.time else { return nil }
+        let field: [String: PaiJSONValue] = [
+            "date": .string(when.date), "time": .string(time), "minutes": minutes.map { .number(Decimal($0)) } ?? .null,
+        ]
+        return update(todoId, ["when": .object(field)])
+    }
+
+    /// Setting or clearing the day: one `todo.update`, never a nudge. The length is not sent, so
+    /// the server keeps the stored one while a time remains and drops it with the time.
     public static func when(_ todoId: String, date: String?, time: String? = nil) -> TodoOp {
         update(
             todoId,
