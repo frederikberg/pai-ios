@@ -116,6 +116,9 @@ public struct TodoCalendarChoice: Codable, Equatable, Sendable, Identifiable {
     /// A link of this person already syncs it.
     public let linked: Bool
     public let tooLarge: Bool
+    /// Events of the person's own todos that an earlier connection left in it: connecting it again
+    /// pairs them with their todos. A floor, and 0 from a server that does not say.
+    public let todoEvents: Int
 
     public var id: String { url }
 
@@ -124,6 +127,21 @@ public struct TodoCalendarChoice: Codable, Equatable, Sendable, Identifiable {
         case sharedWith = "shared_with"
         case holdsEvents = "holds_events"
         case tooLarge = "too_large"
+        case todoEvents = "todo_events"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        url = try values.decode(String.self, forKey: .url)
+        name = try values.decode(String.self, forKey: .name)
+        color = try values.decodeIfPresent(String.self, forKey: .color)
+        items = try values.decodeIfPresent(Int.self, forKey: .items)
+        sharedWith = try values.decode(Int.self, forKey: .sharedWith)
+        writable = try values.decode(Bool.self, forKey: .writable)
+        holdsEvents = try values.decode(Bool.self, forKey: .holdsEvents)
+        linked = try values.decode(Bool.self, forKey: .linked)
+        tooLarge = try values.decode(Bool.self, forKey: .tooLarge)
+        todoEvents = try values.decodeIfPresent(Int.self, forKey: .todoEvents) ?? 0
     }
 }
 

@@ -157,6 +157,8 @@ public enum Route: Hashable, Sendable {
     case todosPage(TodoPage)
     /// Todos' one search.
     case todosSearch
+    /// Todos' Settings, opened on its Calendar section — reached from a calendar notice.
+    case todosCalendarSettings
     /// The Trainer app: one session shown as an app of its own, reached from Apps' "Trainer" row,
     /// the Control Center control and `pai://trainer`. Carries no session id: which session the
     /// app shows is the server's answer (``Router/appSessionIDs``), and it can be replaced.
@@ -206,6 +208,7 @@ public enum Route: Hashable, Sendable {
         case (.todosBrowse, .todosBrowse): return true
         case (.todosPage(let a), .todosPage(let b)): return a == b
         case (.todosSearch, .todosSearch): return true
+        case (.todosCalendarSettings, .todosCalendarSettings): return true
         case (.sessions, .sessions): return true
         case (.trainer, .trainer): return true
         default: return false
@@ -306,6 +309,8 @@ public enum Route: Hashable, Sendable {
             hasher.combine(37)
         case .trainer:
             hasher.combine(38)
+        case .todosCalendarSettings:
+            hasher.combine(39)
         }
     }
 }
@@ -323,7 +328,7 @@ extension Route {
             .openItems, .browserList, .browser, .reports, .report, .sessions, .trainer:
             true
         case .settings, .notes, .note, .noteContainers, .notePreview, .apps, .quickActions, .canteen, .alarm,
-            .weather, .cameraImport, .me, .todos, .todosBrowse, .todosPage, .todosSearch:
+            .weather, .cameraImport, .me, .todos, .todosBrowse, .todosPage, .todosSearch, .todosCalendarSettings:
             false
         }
     }
@@ -344,7 +349,7 @@ extension Route {
         "reports", "report", "schedulerList", "schedulerTask", "reminder", "quickActions", "computerCall", "canteen",
         "usage", "decisions",
         "subagentSession", "alarm", "weather", "cameraImport", "me", "todos", "todosBrowse", "todosView", "todosList",
-        "todosGroceries", "todosUpcoming", "todosLogbook", "todosSearch", "trainer",
+        "todosGroceries", "todosUpcoming", "todosLogbook", "todosSearch", "todosCalendarSettings", "trainer",
     ]
 
     /// The subagent of the fixture session (`PaiFixtures.sessionSubagent`), what the
@@ -423,6 +428,7 @@ extension Route {
         case "todosUpcoming": return .todosPage(.view(PaiFixtures.todosUpcomingView))
         case "todosLogbook": return .todosPage(.view(PaiFixtures.todosLogbookView))
         case "todosSearch": return .todosSearch
+        case "todosCalendarSettings": return .todosCalendarSettings
         case "trainer": return .trainer
         default: return nil
         }
@@ -706,7 +712,7 @@ public final class Router {
                 .schedulerList, .schedulerTask, .reminder, .quickActions, .computerCall, .canteen, .usage,
                 .openItems, .browserList, .browser, .reports, .report, .alarm, .weather, .cameraImport, .me, .todos,
                 .todosBrowse,
-                .todosPage, .todosSearch, .sessions:
+                .todosPage, .todosSearch, .todosCalendarSettings, .sessions:
                 continue
             }
         }

@@ -2,9 +2,11 @@ import Foundation
 
 /// The calendar sync's routes for fixture mode, answering in the wire's shapes. Which state the
 /// section starts in is `-PaiFixtureTodosCalendar`: `empty`, `connected`, `held`, `refused`,
-/// `broken`, `closing` or `unused` (an account no link uses). The answers do not change between calls: a sign-in is accepted
-/// whatever is typed, and every step answers as the first run would. The caller's role makes no
-/// difference: a guest has the same calendar section.
+/// `broken`, `closing`, `undone` (a capture taken back, its events offered as todos) or `unused`
+/// (an account no link uses); a `connect-N` state with the suffix `-earlier` lists a calendar an
+/// earlier connection left events of the person's todos in. The answers do not change between
+/// calls: a sign-in is accepted whatever is typed, and every step answers as the first run would.
+/// The caller's role makes no difference: a guest has the same calendar section.
 extension PaiFixtures {
 
     static let calendarAccountId = "0190f000-0000-7000-8000-00000000ca01"
@@ -39,7 +41,7 @@ extension PaiFixtures {
             "items": items.enumerated().map { index, item -> [String: Any] in
                 [
                     "uid": "uid-\(reason)-\(index)", "title": item.0, "day": item.1 as Any? ?? NSNull(),
-                    "importable": reason == "existing_at_start",
+                    "importable": ["existing_at_start", "capture_undone", "import_off"].contains(reason),
                 ]
             },
         ]
@@ -139,6 +141,17 @@ extension PaiFixtures {
         ]
     }
 
+    /// A running link whose capture was undone: the events stay, and each can be made a todo again.
+    private static func calendarUndone(_ link: [String: Any]) -> [String: Any] {
+        var link = link
+        link["held_pairs"] = [[String: Any]]()
+        link["left_alone"] = [
+            calendarGroup("capture_undone", 2, [("Pick up the parcel", "2026-12-18"), ("Return the ladder", nil)]),
+            calendarGroup("import_off", 1, [("Choir rehearsal", "2026-12-19")]),
+        ]
+        return link
+    }
+
     /// A running link whose last good pass was a night ago: with the error the last try met, or
     /// with none (the sync itself did not run).
     private static func calendarStalled(_ link: [String: Any], failed: Bool) -> [String: Any] {
@@ -170,6 +183,9 @@ extension PaiFixtures {
         case "closing":
             accounts = [calendarAccount()]
             links = [calendarLink("closing")]
+        case "undone":
+            accounts = [calendarAccount()]
+            links = [calendarUndone(calendarLink("active"))]
         case "stalled", "stalled-quiet":
             accounts = [calendarAccount()]
             links = [calendarStalled(calendarLink("active"), failed: mode == "stalled")]
@@ -190,11 +206,12 @@ extension PaiFixtures {
 
     private static func calendarChoice(
         _ name: String, items: Int?, shared: Int, writable: Bool = true, linked: Bool = false, tooLarge: Bool = false,
-        url: String
+        todoEvents: Int = 0, url: String
     ) -> [String: Any] {
         [
             "url": url, "name": name, "color": NSNull(), "items": items as Any? ?? NSNull(), "shared_with": shared,
             "writable": writable, "holds_events": true, "linked": linked, "too_large": tooLarge,
+            "todo_events": todoEvents,
         ]
     }
 
@@ -219,13 +236,14 @@ extension PaiFixtures {
         default: break
         }
         if tail.hasPrefix("/accounts/"), tail.hasSuffix("/calendars") {
+            let earlier = mode.hasSuffix("-earlier")
             if method == "POST" {
                 return ok(calendarChoice("Todos", items: 0, shared: 0, url: calendarUrl))
             }
             return ok([
                 "calendars": [
                     calendarChoice(
-                        "Personal", items: 123, shared: 0,
+                        "Personal", items: earlier ? 4 : 123, shared: 0, todoEvents: earlier ? 3 : 0,
                         url: "https://cloud.example.org/remote.php/dav/calendars/sam/personal/"),
                     calendarChoice(
                         "Family", items: nil, shared: 2,

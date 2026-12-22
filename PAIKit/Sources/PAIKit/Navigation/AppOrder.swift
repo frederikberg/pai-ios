@@ -180,7 +180,7 @@ extension Route {
         case .cameraImport: "camera-import"
         case .usage: "usage"
         case .openItems: AppRegistry.reportsID
-        case .todos, .todosBrowse, .todosPage, .todosSearch: "todos"
+        case .todos, .todosBrowse, .todosPage, .todosSearch, .todosCalendarSettings: "todos"
         case .reports, .report: "reports"
         case .browserList, .browser: "browser"
         case .notifications: AppRegistry.notificationsID

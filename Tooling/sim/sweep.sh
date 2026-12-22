@@ -625,6 +625,8 @@ if want todos-screens; then
   todos_screen settings-calendar-connect-3 "todosSettings=calendar todosCalendar=connect-scope" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connect-3
   todos_screen settings-calendar-connect-4 "todosSettings=calendar todosCalendar=connect-preview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connect-4
   todos_screen settings-calendar-guest "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connected -PaiFixtureRole guest
+  # What a tapped calendar notice opens: Settings with the Calendar section pushed on it.
+  todos_screen settings-calendar-notice "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todosCalendarSettings -PaiFixtureTodosCalendar connected
   # Calendar, below the first screen: `-PaiFixtureScrollTo` names an `.id` in the form (a link's
   # rows carry the last four characters of its id), `-PaiFixtureTodosCalendarOpen` unfolds every
   # folded group, and `crowded` is four links with long names and many events.
@@ -637,6 +639,8 @@ if want todos-screens; then
   calendar=-PaiFixtureTodosCalendar
   to=-PaiFixtureScrollTo
   open=-PaiFixtureTodosCalendarOpen
+  calendar_screen undone overview $calendar undone $open
+  calendar_screen connect-2-earlier connect-calendar $calendar connect-2-earlier
   calendar_screen connected-counts overview $calendar connected $open $to calCounts-cb01
   calendar_screen connected-activity overview $calendar connected $to calActivity-cb01
   calendar_screen connected-account overview $calendar connected $to calAccount-cb01

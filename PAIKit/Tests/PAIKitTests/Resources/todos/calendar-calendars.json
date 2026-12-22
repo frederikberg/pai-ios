@@ -9,7 +9,8 @@
       "writable": true,
       "holds_events": true,
       "linked": false,
-      "too_large": false
+      "too_large": false,
+      "todo_events": 0
     },
     {
       "url": "https://cloud.example.org/remote.php/dav/calendars/sam/family/",
@@ -20,7 +21,8 @@
       "writable": true,
       "holds_events": true,
       "linked": false,
-      "too_large": false
+      "too_large": false,
+      "todo_events": 0
     }
   ]
 }
