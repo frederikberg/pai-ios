@@ -288,7 +288,7 @@ public struct TodoCalendarProblem: Equatable, Sendable {
         }
     }
 
-    static func sentence(code: String?, field: String? = nil, server: String) -> String {
+    public static func sentence(code: String?, field: String? = nil, server: String) -> String {
         switch (code, field) {
         case ("bad_request", "tag"?):
             return "This list has no such tag. Pick one of its tags, or empty the field."
