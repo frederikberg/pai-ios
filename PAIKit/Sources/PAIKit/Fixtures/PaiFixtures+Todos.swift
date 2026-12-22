@@ -298,6 +298,7 @@ extension PaiFixtures {
         case ("POST", "/apply"): return (200, todosJSON(todosApplied(request ?? [:])))
         default: break
         }
+        if let answer = todosCalendarRoute(method: method, rest: rest) { return answer }
         if method == "GET", rest.hasPrefix("/views/"), rest.hasSuffix("/run") {
             let id = String(rest.dropFirst("/views/".count).dropLast("/run".count))
             return (200, todosJSON(todosRun(viewId: id)))

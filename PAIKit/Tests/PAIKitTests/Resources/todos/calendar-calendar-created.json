@@ -1,0 +1,11 @@
+{
+  "url": "https://cloud.example.org/remote.php/dav/calendars/sam/todos/",
+  "name": "Todos",
+  "color": "#0082c9",
+  "items": 0,
+  "shared_with": 0,
+  "writable": true,
+  "holds_events": true,
+  "linked": false,
+  "too_large": false
+}

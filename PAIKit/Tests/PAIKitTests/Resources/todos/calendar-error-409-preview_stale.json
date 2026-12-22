@@ -1,0 +1,67 @@
+{
+  "error": "preview_stale",
+  "message": "The preview is out of date.",
+  "preview": {
+    "id": "pv-7f3a",
+    "link_id": "0190f000-0000-7000-8000-000000002817",
+    "creates": 40,
+    "updates": 0,
+    "removes": 0,
+    "paired": 2,
+    "effects": [
+      {
+        "kind": "move",
+        "todo_id": "0190f000-0000-7000-8000-000000000119",
+        "todo_number": 12,
+        "title": "Call the plumber",
+        "text": "Moves to Fri 25 Dec 17:00."
+      },
+      {
+        "kind": "import",
+        "todo_id": "0190f000-0000-7000-8000-000000000120",
+        "todo_number": null,
+        "title": "Dentist",
+        "text": "A new todo from the event on 28 Dec."
+      }
+    ],
+    "effects_total": 2,
+    "importable": 5,
+    "left_alone": [
+      {
+        "reason": "repeat",
+        "count": 3,
+        "items": [
+          {
+            "uid": "uid-repeat-0",
+            "title": "Standup",
+            "day": "2026-12-23"
+          },
+          {
+            "uid": "uid-repeat-1",
+            "title": "Pilates",
+            "day": null
+          }
+        ]
+      },
+      {
+        "reason": "guests",
+        "count": 1,
+        "items": [
+          {
+            "uid": "uid-guests-0",
+            "title": "Dinner with Kim",
+            "day": "2026-12-24"
+          }
+        ]
+      }
+    ],
+    "other_connection": {
+      "count": 3,
+      "newest": "2026-12-01T08:00:00+00:00"
+    },
+    "timezone": "Europe/Berlin",
+    "zone_warning": "The calendar says Europe/London.",
+    "shared_with": 2,
+    "guard": null
+  }
+}
