@@ -82,7 +82,7 @@ enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lists: "Where todos live, and who shares them"
         case .tags: "Colours, quiet tags, merging and deleting"
         case .views: "New views, their names, order and favourites"
-        case .calendar: "Show todos with a day in a calendar, and take its changes back"
+        case .calendar: "Show todos with a day in a calendar; changes made there come back into Todos"
         case .help: "Fields, asleep and awake, searching, subtasks, scopes, the desk"
         }
     }

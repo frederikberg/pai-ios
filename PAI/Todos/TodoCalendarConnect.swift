@@ -20,6 +20,7 @@ struct TodoCalendarConnect: View {
     @State private var username = ""
     @State private var password = ""
     @FocusState private var focus: Field?
+    @State private var askingDiscard = false
 
     var body: some View {
         Group {
@@ -30,22 +31,57 @@ struct TodoCalendarConnect: View {
             case .preview: previewStep
             }
         }
+        // The system arrow (and the edge swipe it carries) would leave the whole section and drop
+        // what was typed: the bar's own Back goes one step, and leaving is Cancel or Discard.
+        .navigationBarBackButtonHidden(true)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(store.wizard?.link == nil ? "Cancel" : "Discard") {
-                    Task { await store.cancelConnect() }
+            ToolbarItem(placement: .topBarLeading) { leadingButton }
+            if store.wizard?.step != .account {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(store.wizard?.link == nil ? "Cancel" : "Discard") {
+                        Task { await store.cancelConnect() }
+                    }
                 }
             }
         }
+        .confirmationDialog("Discard what you typed?", isPresented: $askingDiscard, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) { Task { await store.cancelConnect() } }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("The server address, user name and app password are not kept.")
+        }
         .onChange(of: store.wizard?.step) { _, _ in password = "" }
         .onDisappear { password = "" }
+    }
+
+    /// Step 1 has nothing before it: the button leaves, asking first when something was typed.
+    @ViewBuilder private var leadingButton: some View {
+        if store.wizard?.step == .account || store.wizard == nil {
+            Button("Cancel") {
+                if address.isEmpty && username.isEmpty && password.isEmpty {
+                    Task { await store.cancelConnect() }
+                } else {
+                    askingDiscard = true
+                }
+            }
+        } else {
+            Button {
+                store.stepBack()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left").fontWeight(.semibold)
+                    Text("Back")
+                }
+            }
+            .disabled(wizard?.busy == true)
+        }
     }
 
     private var wizard: TodoCalendarStore.Wizard? { store.wizard }
 
     @ViewBuilder private func problem(_ text: String?) -> some View {
         if let text {
-            Section { Text(text).foregroundStyle(PaiPalette.Semantic.errorText) }
+            Section { Text(text).foregroundStyle(PaiPalette.Semantic.errorText).id("calProblem") }
         }
     }
 
@@ -61,15 +97,11 @@ struct TodoCalendarConnect: View {
             if store.accountsFull {
                 fullSection
             } else {
-                signInSection
                 suggestedHosts
-                problem(wizard?.problem)
-                Section {
-                    Button(wizard?.busy == true ? "Signing in…" : "Sign in") { signIn() }
-                        .disabled(!canSignIn)
-                }
+                signInSection
             }
         }
+        .fixtureScrollsToAnchor()
         .task { if !store.accountsFull { focus = .server } }
         .onChange(of: wizard?.signInFailures) { _, _ in
             // Focus follows what is wrong: the password after a refused sign-in, the address after any other refusal.
@@ -145,6 +177,14 @@ struct TodoCalendarConnect: View {
                 .focused($focus, equals: .password)
                 .submitLabel(.go)
                 .onSubmit { if canSignIn { signIn() } }
+            // Under the fields, where the caret is, and above the long help text: a keyboard covers
+            // everything lower.
+            if let text = wizard?.problem {
+                Text(text).foregroundStyle(PaiPalette.Semantic.errorText).id("calProblem")
+            }
+            Button(wizard?.busy == true ? "Signing in…" : "Sign in") { signIn() }
+                .disabled(!canSignIn)
+                .id("calSignIn")
         } header: {
             Text("Step 1 of 4 · Your calendar account")
         } footer: {
@@ -183,14 +223,24 @@ struct TodoCalendarConnect: View {
             }
             problem(wizard?.problem)
             Section {
-                Button(wizard?.busy == true ? "Working…" : "Continue") { Task { await store.continueFromCalendar() } }
-                    .disabled(wizard?.busy == true || wizard?.needsPassword == true || !canContinueCalendar)
+                Button(wizard?.busy == true ? "Working…" : continueLabel) {
+                    Task { await store.continueFromCalendar() }
+                }
+                .disabled(wizard?.busy == true || wizard?.needsPassword == true || !canContinueCalendar)
+                .id("calContinue")
                 if wizard?.calendars.isEmpty == true, wizard?.problem != nil, let account = wizard?.account {
                     Button("Try again") { Task { await store.chooseAccount(account) } }
                 }
-                Button("Back") { store.backToAccount() }
             }
         }
+        .fixtureScrollsToAnchor()
+    }
+
+    /// Continuing with a new calendar makes it on the server, so the button says so.
+    private var continueLabel: String {
+        guard wizard?.pick == .new else { return "Continue" }
+        let name = (wizard?.newName ?? "").trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? "Continue" : "Create “\(name)” and continue"
     }
 
     private var calendarsSection: some View {
@@ -247,7 +297,7 @@ struct TodoCalendarConnect: View {
                 HStack {
                     Text("Create a new calendar").foregroundStyle(PaiPalette.Semantic.textStrong)
                     Spacer()
-                    if wizard?.pick == .new { Image(systemName: "checkmark") }
+                    if wizard?.pick == .new { Image(systemName: "checkmark").foregroundStyle(.tint) }
                 }
                 .contentShape(Rectangle())
             }
@@ -277,7 +327,9 @@ struct TodoCalendarConnect: View {
                     }
                 }
                 Spacer()
-                if wizard?.pick == .existing(calendar.url) { Image(systemName: "checkmark") }
+                if wizard?.pick == .existing(calendar.url) {
+                    Image(systemName: "checkmark").foregroundStyle(.tint)
+                }
             }
             .contentShape(Rectangle())
         }
@@ -294,7 +346,7 @@ struct TodoCalendarConnect: View {
         if !calendar.writable { notes.append("Read-only") }
         if calendar.tooLarge {
             notes.append("Over \(store.answer?.limits.calendarItems ?? 5000) items: too large to sync")
-        } else if let items = calendar.items, items > 0, !calendar.linked {
+        } else if let items = calendar.items, items > 0, !calendar.linked, calendar.writable {
             notes.append("Not empty: its events are left alone unless you choose otherwise in step 4")
         }
         return notes
@@ -334,12 +386,14 @@ struct TodoCalendarConnect: View {
                 )
             }
             Section {
-                Toggle("Done todos stay, marked ✓", isOn: keepDone)
+                Toggle("Done todos stay, marked ✓", isOn: keepDone).id("calOptions")
                 Toggle("New events become todos", isOn: importNew)
                 Picker("Deleting an event", selection: onDeleted) {
                     Text("Takes the day off the todo").tag(TodoCalendarOnDeleted.unschedule)
                     Text("Deletes the todo").tag(TodoCalendarOnDeleted.delete)
                 }
+            } footer: {
+                Text(onDeletedWords)
             }
             problem(wizard?.problem)
             Section {
@@ -347,37 +401,42 @@ struct TodoCalendarConnect: View {
                     Task { await store.continueFromScope(knownTags: listTags) }
                 }
                 .disabled(wizard?.busy == true || (wizard?.listId.isEmpty ?? true) || tagIsUnknown)
-                Button(wizard?.revising == true ? "Back to the preview" : "Back") {
-                    if wizard?.revising == true { store.backToPreview() } else { store.backToCalendars() }
-                }
             } footer: {
                 Text("The preview shows what would happen. Nothing is written until you start.")
             }
         }
+        .fixtureScrollsToAnchor()
+    }
+
+    private var onDeletedWords: String {
+        if wizard?.options.onDeleted == .delete {
+            return
+                "Deleting an event in the calendar deletes its todo, never one with open subtasks or a repeat. You can undo it."
+        }
+        return "Deleting an event in the calendar takes the day off its todo; a repeating todo skips that occurrence."
     }
 
     /// What the tag field says about itself: a tag the list lacks, a list with no tags, and the
     /// list's tags to pick from.
     @ViewBuilder private var tagNotes: some View {
         let typed = wizard?.tag ?? ""
+        let suggestions = TodoCalendarTag.suggestions(for: typed, in: listTags)
         if tagIsUnknown {
-            Text(
-                "This list has no tag “\(typed.trimmingCharacters(in: .whitespaces))”. Pick one below or empty the field."
-            )
-            .font(.footnote).foregroundStyle(PaiPalette.Semantic.errorText)
+            Text(TodoCalendarTag.unknownNote(typed, suggestions: suggestions))
+                .font(.footnote)
+                .foregroundStyle(
+                    suggestions.isEmpty ? PaiPalette.Semantic.errorText : PaiPalette.Semantic.warningText)
         }
         if listTags.isEmpty {
             Text("This list has no tags yet, so every open todo with a day of the list goes in.")
                 .font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
         }
-        let suggestions = TodoCalendarTag.suggestions(for: typed, in: listTags)
         if !suggestions.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(suggestions, id: \.self) { name in
                         Button(name) { store.setScope(tag: name) }
                             .buttonStyle(.bordered)
-                            .controlSize(.small)
                     }
                 }
             }
@@ -426,6 +485,19 @@ struct TodoCalendarConnect: View {
     // MARK: 4 Preview
 
     private var previewStep: some View {
+        ScrollViewReader { proxy in
+            previewForm
+                // A start the server found stale shows the new preview at the top, while the person
+                // is at the button: bring it into view.
+                .onChange(of: wizard?.staleAnswers) { _, _ in
+                    withAnimation { proxy.scrollTo(Self.staleAnchor, anchor: .top) }
+                }
+        }
+    }
+
+    private static let staleAnchor = "calStale"
+
+    private var previewForm: some View {
         Form {
             staleSection
             if let preview = wizard?.preview {
@@ -435,11 +507,17 @@ struct TodoCalendarConnect: View {
             }
             problem(wizard?.problem)
             Section {
-                Button(wizard?.busy == true ? "Working…" : "Start syncing") { Task { await store.start() } }
+                if let stale = wizard?.stale {
+                    Text(TodoCalendarWords.staleAtStart(stale))
+                        .foregroundStyle(PaiPalette.Semantic.warningText)
+                } else if wizard?.preview?.otherConnection != nil, wizard?.besideOther != true {
+                    Text("Tick “They are left alone; start anyway” above to start.")
+                        .font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
+                }
+                Button(wizard?.busy == true ? "Working…" : startLabel) { Task { await store.start() } }
                     .disabled(wizard?.canStart != true)
+                    .id("calStart")
                 Button("Read it again") { Task { await store.refreshPreview() } }
-                    .disabled(wizard?.busy == true)
-                Button("Back: change the list or options") { store.backFromPreview() }
                     .disabled(wizard?.busy == true)
             } footer: {
                 Text(
@@ -447,6 +525,12 @@ struct TodoCalendarConnect: View {
                 )
             }
         }
+        .fixtureScrollsToAnchor()
+    }
+
+    /// After a changed preview the button names what it would start.
+    private var startLabel: String {
+        wizard?.stale == nil ? "Start syncing" : "Start with this preview"
     }
 
     @ViewBuilder private var staleSection: some View {
@@ -455,11 +539,12 @@ struct TodoCalendarConnect: View {
             Section {
                 Text("This changed while you were reading")
                     .font(.headline).foregroundStyle(PaiPalette.Semantic.warningText)
+                    .id(Self.staleAnchor)
                 Text(TodoCalendarProblem.sentence(code: "preview_stale", server: "")).font(.footnote)
             }
         case .chosen:
             Section {
-                Text("Here is what your choice does").font(.headline)
+                Text("Here is what your choice does").font(.headline).id(Self.staleAnchor)
                 Text("Nothing has started. Read the list below, then press Start syncing.").font(.footnote)
             }
         case nil:
@@ -490,6 +575,7 @@ struct TodoCalendarConnect: View {
             } label: {
                 LabeledContent("Times are read in", value: preview.timezone)
             }
+            .id("calZone")
             if let warning = preview.zoneWarning {
                 Text(warning).font(.footnote).foregroundStyle(PaiPalette.Semantic.warningText)
             }

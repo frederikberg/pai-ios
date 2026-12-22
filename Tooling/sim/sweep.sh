@@ -625,6 +625,36 @@ if want todos-screens; then
   todos_screen settings-calendar-connect-3 "todosSettings=calendar todosCalendar=connect-scope" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connect-3
   todos_screen settings-calendar-connect-4 "todosSettings=calendar todosCalendar=connect-preview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connect-4
   todos_screen settings-calendar-guest "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connected -PaiFixtureRole guest
+  # Calendar, below the first screen: `-PaiFixtureScrollTo` names an `.id` in the form (a link's
+  # rows carry the last four characters of its id), `-PaiFixtureTodosCalendarOpen` unfolds every
+  # folded group, and `crowded` is four links with long names and many events.
+  calendar_screen() {
+    local shot=$1 expect=$2
+    shift 2
+    todos_screen "settings-calendar-$shot" "todosSettings=calendar todosCalendar=$expect" \
+      -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar "$@"
+  }
+  calendar=-PaiFixtureTodosCalendar
+  to=-PaiFixtureScrollTo
+  open=-PaiFixtureTodosCalendarOpen
+  calendar_screen connected-counts overview $calendar connected $open $to calCounts-cb01
+  calendar_screen connected-activity overview $calendar connected $to calActivity-cb01
+  calendar_screen connected-account overview $calendar connected $to calAccount-cb01
+  calendar_screen held-open overview $calendar held $open
+  calendar_screen held-resolve overview $calendar held $to calResolve
+  calendar_screen crowded overview $calendar crowded
+  calendar_screen crowded-counts overview $calendar crowded $open $to calCounts-cb01
+  calendar_screen crowded-second overview $calendar crowded $to calCounts-cb02
+  calendar_screen crowded-fourth overview $calendar crowded $to calAccount-cb03
+  calendar_screen crowded-end overview $calendar crowded $to calAccount-cb04
+  calendar_screen connect-1-refused connect-account $calendar connect-1-refused
+  calendar_screen connect-2-continue connect-calendar $calendar connect-2 $to calContinue
+  calendar_screen connect-3-options connect-scope $calendar connect-3 $to calOptions
+  calendar_screen connect-3-guest connect-scope $calendar connect-3 -PaiFixtureRole guest
+  calendar_screen connect-4-zone connect-preview $calendar connect-4 $to calZone
+  calendar_screen connect-4-start connect-preview $calendar connect-4 $to calStart
+  calendar_screen connect-4-stale connect-preview $calendar connect-4-stale
+  calendar_screen connect-4-stale-start connect-preview $calendar connect-4-stale $to calStart
   todos_screen add-files "todosAddMode=line todosAddFiles=30" -PaiFixtureRoute todos -PaiFixtureTodosAdd "Send the scans" -PaiFixtureTodosFiles 30
   todos_screen sheet-move "todosSheet=T-9" -PaiFixtureRoute todosList -PaiFixtureTodosOpen -PaiFixtureTodosPicker parent -PaiFixtureTodosSearch plumber
   todos_screen tick-undo "todosUndoToast=shown" -PaiFixtureRoute todos -PaiFixtureTodosTick

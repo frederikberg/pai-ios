@@ -51,6 +51,8 @@ public final class TodoCalendarStore {
         public var problem: String?
         /// The preview changed under the person: it says so beside the new one.
         public var stale: Stale?
+        /// Counts every stale answer to a start, so a screen can bring the new preview into view.
+        public var staleAnswers = 0
         public var busy = false
         /// Counts every refused or failed sign-in, so a screen can answer each one.
         public var signInFailures = 0
@@ -106,8 +108,21 @@ public final class TodoCalendarStore {
     public private(set) var previews: [String: TodoCalendarPreview] = [:]
     public private(set) var undoPlan: UndoPlan?
     public private(set) var disconnectPlan: DisconnectPlan?
-    /// What the last action said that the person should read ("A sync is running").
-    public private(set) var notice: String?
+    /// Where a note is drawn: beside the thing the press was on, so an answer is never a screen
+    /// away from the control that asked.
+    public enum NoteSpot: Hashable, Sendable {
+        /// Sync now: a sync was queued or could not finish.
+        case sync(String)
+        /// Make a todo: whether one was made.
+        case madeTodo(String)
+        /// Undo on an activity line.
+        case activity(String)
+        /// A new password was saved.
+        case account(String)
+    }
+
+    /// What the last action said that the person should read, by where it belongs.
+    public private(set) var notes: [NoteSpot: String] = [:]
     /// The last refusal of an action on a link, by link id; the wizard keeps its own.
     public private(set) var problems: [String: String] = [:]
     /// Link ids with an action in flight.
@@ -170,18 +185,20 @@ public final class TodoCalendarStore {
         await attentionMayHaveChanged?()
     }
 
-    /// While a link is closing (its events being deleted 50 at a time) reads the section again
-    /// every `interval` seconds, so the count goes down; ends with the closing, or the task.
-    public func followClosing(
-        interval: TimeInterval = 5,
+    /// Keeps the section current while it is on screen: reads it again every `interval` seconds,
+    /// every `closingInterval` while a link is removing its events (so the count goes down), and
+    /// not while the connect steps are open. Ends with the task.
+    public func follow(
+        interval: TimeInterval = 20, closingInterval: TimeInterval = 5,
         sleep: (TimeInterval) async -> Void = {
             _ = try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
         }
     ) async {
-        while !Task.isCancelled, answer?.links.contains(where: { $0.state == .closing }) == true {
-            await sleep(interval)
+        while !Task.isCancelled {
+            let closing = answer?.links.contains(where: { $0.state == .closing }) == true
+            await sleep(closing ? closingInterval : interval)
             if Task.isCancelled { return }
-            await reload()
+            if wizard == nil { await reload() }
         }
     }
 
@@ -390,6 +407,19 @@ public final class TodoCalendarStore {
         wizard?.problem = nil
     }
 
+    /// One step back, the way the bar's Back reads. Step 1 has none, and nothing moves while a
+    /// request is in flight.
+    public func stepBack() {
+        guard let wizard, !wizard.busy else { return }
+        if wizard.step == .calendar {
+            backToAccount()
+        } else if wizard.step == .scope {
+            if wizard.revising { backToPreview() } else { backToCalendars() }
+        } else if wizard.step == .preview {
+            backFromPreview()
+        }
+    }
+
     public func setNewName(_ name: String) { wizard?.newName = name }
 
     /// Choosing what happens to events already in the calendar reads the preview again, so it shows
@@ -433,10 +463,12 @@ public final class TodoCalendarStore {
         wizard?.busy = true
         wizard?.problem = nil
         do {
-            _ = try await backend.calendarStart(
+            let done = try await backend.calendarStart(
                 linkId: link.id,
                 TodoCalendarStartRequest(
                     previewId: preview.id, existing: current.existing, besideOther: current.besideOther))
+            // The running link is drawn the moment the steps close; the read that follows confirms it.
+            replace(done.link)
             wizard = nil
             await reload()
         } catch {
@@ -446,6 +478,7 @@ public final class TodoCalendarStore {
                 let imports = { (of: TodoCalendarPreview) in of.effects.filter { $0.kind == "import" }.count }
                 let chosen = current.existing == .fromToday && imports(fresh) > imports(preview)
                 wizard?.stale = chosen ? .chosen : .moved
+                wizard?.staleAnswers += 1
                 show(fresh)
                 wizard?.besideOther = false
             } else {
@@ -472,6 +505,7 @@ public final class TodoCalendarStore {
         guard let backend else { return .failed }
         working.insert(accountId)
         problems[accountId] = nil
+        notes[.account(accountId)] = nil
         let outcome: PasswordOutcome
         do {
             _ = try await backend.calendarSetPassword(
@@ -479,7 +513,7 @@ public final class TodoCalendarStore {
             outcome = .saved
         } catch {
             let problem = TodoCalendarProblem.of(error)
-            problems[accountId] = problem.message
+            problems[accountId] = problem.isRefusedSignIn ? TodoCalendarProblem.passwordRefused : problem.message
             outcome = problem.isRefusedSignIn ? .refused : .failed
         }
         working.remove(accountId)
@@ -492,7 +526,7 @@ public final class TodoCalendarStore {
         }
         let running = answer?.links.filter { $0.accountId == accountId && $0.state == .active } ?? []
         if running.isEmpty {
-            notice = "The new password is saved."
+            notes[.account(accountId)] = "The new password is saved."
         } else {
             for link in running { await syncNow(link) }
         }
@@ -540,9 +574,10 @@ public final class TodoCalendarStore {
             let done = try await backend.calendarSync(linkId: link.id)
             self.replace(done.link)
             switch done.status {
-            case .busy: self.notice = "A sync is running. Yours is queued and runs right after it."
-            case .failed: self.notice = "The sync could not finish. The reason is shown on this connection."
-            default: self.notice = nil
+            case .busy: self.notes[.sync(link.id)] = "A sync is running. Yours is queued and runs right after it."
+            case .failed:
+                self.notes[.sync(link.id)] = "The sync could not finish. The reason is shown on this connection."
+            default: self.notes[.sync(link.id)] = nil
             }
         }
         await reload()
@@ -574,7 +609,7 @@ public final class TodoCalendarStore {
                     self.previews[link.id] = try await backend.calendarPreview(
                         linkId: link.id, existing: nil, pairs: nil)
                 }
-                self.problems[link.id] = problem.message
+                self.problems[link.id] = TodoCalendarProblem.heldStale
             }
         }
         await reload()
@@ -582,7 +617,7 @@ public final class TodoCalendarStore {
     }
 
     /// "Make a todo" for one left-alone event. The server's answer says whether the event is still
-    /// left alone; the notice says which happened.
+    /// left alone; its note says which happened.
     public func makeTodo(_ link: TodoCalendarLink, uid: String) async {
         guard let backend else { return }
         let title = link.leftAlone.flatMap(\.items).first { $0.uid == uid }?.title ?? ""
@@ -593,7 +628,7 @@ public final class TodoCalendarStore {
                 linkId: link.id, TodoCalendarResolveRequest(previewId: fresh.id, action: .apply, pairs: [uid]))
             self.replace(done.link)
             let still = done.link.leftAlone.contains { $0.items.contains { $0.uid == uid } }
-            self.notice =
+            self.notes[.madeTodo(link.id)] =
                 still
                 ? "No todo was made from \(name): the event is still left alone." : "A todo was made from \(name)."
         }
@@ -615,12 +650,12 @@ public final class TodoCalendarStore {
     /// Undo of one line: its one todo's change, through Todos' own undo.
     public func undoLine(_ link: TodoCalendarLink, _ line: TodoCalendarActivityLine) async {
         guard let changeId = line.changeId, let undoChange else { return }
-        problems[link.id] = nil
+        notes[.activity(link.id)] = nil
         switch await undoChange(changeId) {
-        case .undone: notice = nil
-        case .nothingToUndo: problems[link.id] = "There is nothing left to undo for that line."
-        case .refused(let message): problems[link.id] = message
-        case .failed: problems[link.id] = "No connection to the server. Nothing was changed."
+        case .undone: break
+        case .nothingToUndo: notes[.activity(link.id)] = "There is nothing left to undo for that line."
+        case .refused(let message): notes[.activity(link.id)] = message
+        case .failed: notes[.activity(link.id)] = "No connection to the server. Nothing was changed."
         }
         await loadActivity(link)
     }
