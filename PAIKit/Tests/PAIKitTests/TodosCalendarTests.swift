@@ -809,7 +809,9 @@ final class TodosCalendarTests: XCTestCase {
     /// Fixture mode answers in the wire's shapes: every state the screen can start in reads into
     /// the models, and the route answers the calls the connect steps make.
     func testTheFixtureAnswersReadIntoTheModels() throws {
-        for mode in ["empty", "connected", "held", "refused", "broken", "closing", "crowded"] {
+        for mode in [
+            "empty", "connected", "held", "refused", "broken", "closing", "crowded", "stalled", "stalled-quiet",
+        ] {
             let data = try JSONSerialization.data(withJSONObject: PaiFixtures.calendarAnswer(mode))
             let answer = try JSONDecoder().decode(TodoCalendarAnswer.self, from: data)
             let expected = ["empty": 0, "crowded": 4][mode] ?? 1
@@ -891,6 +893,22 @@ final class TodosCalendarTests: XCTestCase {
     }
 
     // MARK: - Words
+
+    func testAStalledLinkSaysSoWithTheErrorOrWithoutOne() async throws {
+        let backend = FakeCalendarBackend()
+        await backend.set(reads: ["calendar-answer-stalled"])
+        let store = makeStore(backend)
+        await store.reload()
+        let link = try XCTUnwrap(store.answer?.links.first)
+        XCTAssertNotNil(link.stalledSince)
+        XCTAssertTrue(store.needsAttention)
+        XCTAssertTrue(TodoCalendarWords.checked(link).hasPrefix("Not syncing. Last successful check "))
+        XCTAssertTrue(
+            TodoCalendarWords.stalledNext(lastError: link.lastError).contains("the last one said: The calendar"))
+        XCTAssertTrue(TodoCalendarWords.stalledNext(lastError: nil).hasPrefix("No sync has finished for hours"))
+        let working = try TodosWireSamples.decode(TodoCalendarAnswer.self, "calendar-answer-connected").links[0]
+        XCTAssertNil(working.stalledSince, "a link that works carries none")
+    }
 
     func testApplyingStoppedChangesAsksWithTheCountAndIsRedWhenItDeletes() throws {
         let preview = try TodosWireSamples.decode(TodoCalendarPreview.self, "calendar-preview")

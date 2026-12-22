@@ -640,6 +640,8 @@ if want todos-screens; then
   calendar_screen connected-counts overview $calendar connected $open $to calCounts-cb01
   calendar_screen connected-activity overview $calendar connected $to calActivity-cb01
   calendar_screen connected-account overview $calendar connected $to calAccount-cb01
+  calendar_screen stalled overview $calendar stalled
+  calendar_screen stalled-quiet overview $calendar stalled-quiet
   calendar_screen held-open overview $calendar held $open
   calendar_screen held-resolve overview $calendar held $to calResolve
   calendar_screen crowded overview $calendar crowded

@@ -174,6 +174,7 @@ struct TodoCalendarLinkSections: View {
             if let message = problemLine {
                 Text(message).font(.footnote).foregroundStyle(PaiPalette.Semantic.errorText)
             }
+            if link.stalledSince != nil { stalledAlert }
             if let note = store.notes[.sync(link.id)] {
                 Text(note).font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
             }
@@ -212,7 +213,7 @@ struct TodoCalendarLinkSections: View {
 
     private var statusColor: Color {
         switch link.state {
-        case .active: PaiPalette.Semantic.textMuted
+        case .active: link.stalledSince == nil ? PaiPalette.Semantic.textMuted : PaiPalette.Semantic.errorText
         case .held, .broken: PaiPalette.Semantic.errorText
         default: PaiPalette.Semantic.warningText
         }
@@ -222,8 +223,18 @@ struct TodoCalendarLinkSections: View {
     private var problemLine: String? {
         // A stopped link shows its refusal beside the buttons it concerns.
         if let refusal = store.problems[link.id], link.state != .held { return refusal }
-        guard let error = link.lastError, link.state != .closing else { return nil }
+        guard let error = link.lastError, link.state != .closing, link.stalledSince == nil else { return nil }
         return "The latest check failed: \(error)"
+    }
+
+    /// Stands in place of "The latest check failed": the same error, with what to do about it.
+    private var stalledAlert: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(TodoCalendarWords.stalledTitle).font(.subheadline.weight(.semibold))
+            Text(TodoCalendarWords.stalledNext(lastError: link.lastError)).font(.footnote)
+        }
+        .foregroundStyle(PaiPalette.Semantic.errorText)
+        .accessibilityElement(children: .combine)
     }
 
     private var startSection: some View {
