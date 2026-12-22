@@ -236,10 +236,14 @@ public struct TodoCalendarLink: Codable, Equatable, Sendable, Identifiable {
     public let lastPassAt: String?
     public let lastOkAt: String?
     public let lastError: String?
+    /// Since when no pass has finished, or only failed ones: the sync is not syncing, though no
+    /// guard stopped it. Absent while it works.
+    public let stalledSince: String?
     public let createdAt: String
 
     enum CodingKeys: String, CodingKey {
         case id, tag, options, state, hold, broken, counts
+        case stalledSince = "stalled_since"
         case accountId = "account_id"
         case calendarUrl = "calendar_url"
         case calendarName = "calendar_name"

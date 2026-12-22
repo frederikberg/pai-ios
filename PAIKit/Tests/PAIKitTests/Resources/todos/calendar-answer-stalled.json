@@ -1,0 +1,112 @@
+{
+  "accounts": [
+    {
+      "id": "0190f000-0000-7000-8000-000000002561",
+      "label": "Nextcloud",
+      "server_url": "https://cloud.example.org",
+      "username": "sam",
+      "state": "ok",
+      "last_error": null,
+      "hosts": [
+        "cloud.example.org"
+      ],
+      "created_at": "2026-12-22T09:30:00.123456+00:00"
+    }
+  ],
+  "links": [
+    {
+      "id": "0190f000-0000-7000-8000-000000002817",
+      "account_id": "0190f000-0000-7000-8000-000000002561",
+      "calendar_url": "https://cloud.example.org/remote.php/dav/calendars/sam/todos/",
+      "calendar_name": "Todos",
+      "list_id": "0190f000-0000-7000-8000-000000003073",
+      "tag": null,
+      "options": {
+        "keep_done": true,
+        "on_deleted": "unschedule",
+        "import_new": true
+      },
+      "state": "active",
+      "hold": null,
+      "broken": null,
+      "counts": {
+        "synced": 38,
+        "held": 1,
+        "left_alone": 5,
+        "frozen": 6,
+        "waiting": 0
+      },
+      "held_pairs": [
+        {
+          "uid": "pai-todos-0190f000-aaaaaaaa",
+          "todo_id": "0190f000-0000-7000-8000-000000000119",
+          "todo_number": 12,
+          "title": "Call the plumber",
+          "reason": "repeat",
+          "lift": "Remove the repeat in the calendar.",
+          "since": "2026-12-22T09:30:00.123456+00:00"
+        }
+      ],
+      "left_alone": [
+        {
+          "reason": "repeat",
+          "count": 3,
+          "items": [
+            {
+              "uid": "uid-repeat-0",
+              "title": "Standup",
+              "day": "2026-12-23",
+              "importable": false
+            },
+            {
+              "uid": "uid-repeat-1",
+              "title": "Pilates",
+              "day": null,
+              "importable": false
+            }
+          ]
+        },
+        {
+          "reason": "guests",
+          "count": 1,
+          "items": [
+            {
+              "uid": "uid-guests-0",
+              "title": "Dinner with Kim",
+              "day": "2026-12-24",
+              "importable": false
+            }
+          ]
+        },
+        {
+          "reason": "existing_at_start",
+          "count": 1,
+          "items": [
+            {
+              "uid": "uid-existing-0",
+              "title": "Dentist",
+              "day": "2026-12-30",
+              "importable": true
+            }
+          ]
+        }
+      ],
+      "closing_left": null,
+      "session_id": "0190f000-0000-7000-8000-000000003329",
+      "last_pass_at": "2026-12-22T09:30:00.123456+00:00",
+      "last_ok_at": "2026-12-21T19:30:00.123456+00:00",
+      "last_error": "The calendar server took too long to answer.",
+      "created_at": "2026-12-22T09:30:00.123456+00:00",
+      "stalled_since": "2026-12-22T09:30:00.123456+00:00"
+    }
+  ],
+  "limits": {
+    "accounts": 3,
+    "links": 10,
+    "calendar_items": 5000
+  },
+  "suggested_hosts": [
+    "cloud.example.org"
+  ],
+  "timezone": "Europe/Berlin"
+}

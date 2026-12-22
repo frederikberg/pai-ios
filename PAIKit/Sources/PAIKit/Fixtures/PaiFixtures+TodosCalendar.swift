@@ -139,6 +139,16 @@ extension PaiFixtures {
         ]
     }
 
+    /// A running link whose last good pass was a night ago: with the error the last try met, or
+    /// with none (the sync itself did not run).
+    private static func calendarStalled(_ link: [String: Any], failed: Bool) -> [String: Any] {
+        var link = link
+        link["stalled_since"] = "2026-11-25T21:30:00.000001+00:00"
+        link["last_ok_at"] = "2026-11-25T19:30:00.000001+00:00"
+        if failed { link["last_error"] = "The calendar server took too long to answer." }
+        return link
+    }
+
     static func calendarAnswer(_ mode: String) -> [String: Any] {
         var accounts: [[String: Any]] = []
         var links: [[String: Any]] = []
@@ -160,6 +170,9 @@ extension PaiFixtures {
         case "closing":
             accounts = [calendarAccount()]
             links = [calendarLink("closing")]
+        case "stalled", "stalled-quiet":
+            accounts = [calendarAccount()]
+            links = [calendarStalled(calendarLink("active"), failed: mode == "stalled")]
         case "crowded":
             accounts = [calendarAccount(crowded: true)]
             links = [

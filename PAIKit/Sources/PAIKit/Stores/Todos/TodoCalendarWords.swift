@@ -120,6 +120,22 @@ public enum TodoCalendarWords {
         }
     }
 
+    /// The alert on a link whose sync has stopped without a guard.
+    public static let stalledTitle = "This calendar has stopped syncing"
+
+    /// The state word of a running link that has stalled, in place of "Up to date".
+    public static let stalledWord = "Not syncing"
+
+    /// What happened and what to do, by whether the last try failed (`lastError`) or none ran.
+    public static func stalledNext(lastError: String?) -> String {
+        if let lastError, !lastError.isEmpty {
+            return
+                "Every try since then failed; the last one said: \(lastError) The sync tries again every hour by itself, and nothing is lost meanwhile. Check that your calendar server is up, then press Sync now."
+        }
+        return
+            "No sync has finished for hours, and none failed: the sync itself is not running. Nothing is lost. Press Sync now; if it stays like this, PAI’s server needs a look."
+    }
+
     /// What the apply button asks before it runs: the count it names, and whether it deletes.
     public struct ApplyQuestion: Equatable, Sendable {
         public let title: String
@@ -203,6 +219,7 @@ public enum TodoCalendarWords {
 
     /// The line under a running link: when it last looked, and what it still has to write.
     public static func checked(_ link: TodoCalendarLink, now: Date = Date()) -> String {
+        if link.stalledSince != nil { return "\(stalledWord). Last successful check \(ago(link.lastOkAt, now: now))" }
         if link.lastError != nil { return "Last successful check \(ago(link.lastOkAt, now: now))" }
         let waiting = link.counts.waiting
         let lead =

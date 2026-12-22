@@ -166,7 +166,7 @@ public final class TodoCalendarStore {
         return answer.links.contains { link in
             switch link.state {
             case .held, .broken: true
-            default: !link.heldPairs.isEmpty
+            default: !link.heldPairs.isEmpty || link.stalledSince != nil
             }
         }
     }
