@@ -39,20 +39,47 @@ public final class TodoCalendarStore {
         /// Empty for no tag.
         public var tag = ""
         public var options = TodoCalendarOptions()
+        /// The calendar step 2 made, which the step lists as made a moment ago.
+        public var made: TodoCalendarChoice?
         public var link: TodoCalendarLink?
         public var preview: TodoCalendarPreview?
         public var existing = TodoCalendarExisting.leave
+        /// The most events from before the start any preview offered to make todos of: the choice
+        /// stays on screen once offered, also when the preview drawn for it has nothing left to import.
+        public var offered = 0
         public var besideOther = false
         public var problem: String?
         /// The preview changed under the person: it says so beside the new one.
-        public var stale = false
+        public var stale: Stale?
         public var busy = false
+        /// Counts every refused or failed sign-in, so a screen can answer each one.
+        public var signInFailures = 0
+        /// The last failed sign-in was the password: it is typed again, the rest is kept.
+        public var passwordRefused = false
+        /// Step 2: the server refuses the account's stored password; the screen asks for it again.
+        public var needsPassword = false
+
+        /// The calendar the link reads, from step 2's pick or, when step 3 is reopened from the
+        /// preview, from the link itself.
+        public var calendarName: String { calendar?.name ?? link?.calendarName ?? "" }
+        public var calendarUrl: String? { calendar?.url ?? link?.calendarUrl }
+
+        /// Step 3 reopened from the preview: the link exists and keeps its choices unless they change.
+        public var revising: Bool { link != nil }
 
         /// A start needs another connection's events to be accepted on purpose.
         public var canStart: Bool {
             guard let preview, !busy else { return false }
             return preview.otherConnection == nil || besideOther
         }
+    }
+
+    /// Why the preview shown is not the one the person read before pressing start.
+    public enum Stale: Equatable, Sendable {
+        /// The calendar or the todos moved.
+        case moved
+        /// Only the todos the person's own choice makes were added.
+        case chosen
     }
 
     /// What "Undo since" would take back, shown before it does.
@@ -183,7 +210,7 @@ public final class TodoCalendarStore {
         next.busy = true
         wizard = next
         do {
-            wizard?.preview = try await backend.calendarPreview(linkId: link.id)
+            show(try await backend.calendarPreview(linkId: link.id, existing: .leave, pairs: nil))
         } catch {
             wizard?.problem = TodoCalendarProblem.of(error).message
         }
@@ -213,24 +240,48 @@ public final class TodoCalendarStore {
         do {
             let account = try await backend.calendarSignIn(request)
             wizard?.account = account
+            // The account is stored now: the section reads it, so Back finds it among the accounts.
+            await reload()
             await readCalendars()
         } catch {
-            wizard?.problem = TodoCalendarProblem.of(error).message
+            let problem = TodoCalendarProblem.of(error)
+            wizard?.problem = problem.message
+            wizard?.passwordRefused = problem.isRefusedSignIn
+            wizard?.signInFailures += 1
         }
         wizard?.busy = false
     }
 
-    /// Step 2's list, with "create a new calendar" preselected.
+    /// Step 2 with an account that is already signed in.
+    public func chooseAccount(_ account: TodoCalendarAccount) async {
+        guard wizard?.busy != true else { return }
+        wizard?.account = account
+        wizard?.problem = nil
+        await readCalendars()
+    }
+
+    /// Step 2's list, with "create a new calendar" preselected. A stored password the server now
+    /// refuses is asked for in place (`needsPassword`), and the list is read again once it is saved.
     private func readCalendars() async {
         guard let backend, let account = wizard?.account else { return }
         wizard?.busy = true
+        wizard?.needsPassword = false
         do {
             let calendars = try await backend.calendarCalendars(accountId: account.id).calendars
             wizard?.calendars = calendars
             wizard?.step = .calendar
             wizard?.pick = .new
+            if wizard?.made == nil {
+                wizard?.newName = TodoCalendarWords.newCalendarName(taken: calendars.map(\.name))
+            }
         } catch {
-            wizard?.problem = TodoCalendarProblem.of(error).message
+            let problem = TodoCalendarProblem.of(error)
+            if problem.isRefusedSignIn {
+                wizard?.needsPassword = true
+                wizard?.step = .calendar
+            } else {
+                wizard?.problem = problem.message
+            }
         }
         wizard?.busy = false
     }
@@ -250,6 +301,7 @@ public final class TodoCalendarStore {
                 let name = current.newName.trimmingCharacters(in: .whitespacesAndNewlines)
                 let made = try await backend.calendarCreateCalendar(accountId: account.id, name: name)
                 wizard?.calendar = made
+                wizard?.made = made
                 wizard?.calendars.append(made)
                 wizard?.pick = .existing(made.url)
                 wizard?.createdNote = "An empty calendar “\(made.name)” was created."
@@ -271,22 +323,39 @@ public final class TodoCalendarStore {
     }
 
     /// Step 3 to 4: the link is made in `preview` (nothing is written to either side) and its
-    /// preview read.
-    public func continueFromScope() async {
-        guard let backend, let current = wizard, let account = current.account, let calendar = current.calendar,
+    /// preview read. Reached again from the preview, the same list and tag keep their link and
+    /// only its options change; another list or tag replaces it with a new one. `knownTags` are the
+    /// chosen list's tags: a typed tag is sent in the list's spelling, and one it lacks is refused here.
+    public func continueFromScope(knownTags: [String]) async {
+        guard let backend, let current = wizard, let account = current.account, let url = current.calendarUrl,
             !current.busy
         else { return }
+        let typed = current.tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tag = TodoCalendarTag.match(typed, in: knownTags)
+        if TodoCalendarTag.isUnknown(typed, in: knownTags) {
+            wizard?.problem = TodoCalendarProblem.sentence(code: "bad_request", field: "tag", server: "")
+            return
+        }
         wizard?.busy = true
         wizard?.problem = nil
         do {
-            let tag = current.tag.trimmingCharacters(in: .whitespacesAndNewlines)
-            let link = try await backend.calendarCreateLink(
-                TodoCalendarLinkRequest(
-                    accountId: account.id, calendarUrl: calendar.url, list: current.listId,
-                    tag: tag.isEmpty ? nil : tag, options: current.options))
+            let link: TodoCalendarLink
+            if let old = current.link, old.listId == current.listId, old.tag == tag {
+                link = try await backend.calendarPatchLink(id: old.id, TodoCalendarLinkPatch(options: current.options))
+            } else {
+                if let old = current.link {
+                    _ = try await backend.calendarDisconnect(linkId: old.id, removeEvents: false, dryRun: false)
+                    wizard?.link = nil
+                    wizard?.preview = nil
+                }
+                link = try await backend.calendarCreateLink(
+                    TodoCalendarLinkRequest(
+                        accountId: account.id, calendarUrl: url, list: current.listId, tag: tag,
+                        options: current.options))
+            }
             wizard?.link = link
-            wizard?.preview = try await backend.calendarPreview(linkId: link.id)
-            wizard?.stale = false
+            show(try await backend.calendarPreview(linkId: link.id, existing: current.existing, pairs: nil))
+            wizard?.stale = nil
             wizard?.step = .preview
         } catch {
             wizard?.problem = TodoCalendarProblem.of(error).message
@@ -294,16 +363,21 @@ public final class TodoCalendarStore {
         wizard?.busy = false
     }
 
-    /// Back from the preview: its link is removed (the list and tag cannot change on a link) and
-    /// step 2 reads the account's calendars again.
-    public func backFromPreview() async {
-        guard let backend, let link = wizard?.link else { return }
-        wizard?.busy = true
-        _ = try? await backend.calendarDisconnect(linkId: link.id, removeEvents: false, dryRun: false)
-        wizard?.link = nil
-        wizard?.preview = nil
-        wizard?.besideOther = false
-        await readCalendars()
+    /// Back from the preview to step 3, with the link's own list, tag and options in it.
+    public func backFromPreview() {
+        guard let link = wizard?.link else { return }
+        wizard?.listId = link.listId
+        wizard?.tag = link.tag ?? ""
+        wizard?.options = link.options
+        wizard?.problem = nil
+        wizard?.step = .scope
+    }
+
+    /// Back from a reopened step 3 to the preview it came from.
+    public func backToPreview() {
+        guard wizard?.link != nil else { return }
+        wizard?.problem = nil
+        wizard?.step = .preview
     }
 
     public func backToCalendars() {
@@ -318,22 +392,36 @@ public final class TodoCalendarStore {
 
     public func setNewName(_ name: String) { wizard?.newName = name }
 
-    public func chooseExisting(_ existing: TodoCalendarExisting) { wizard?.existing = existing }
+    /// Choosing what happens to events already in the calendar reads the preview again, so it shows
+    /// what that choice does before anything starts.
+    public func chooseExisting(_ existing: TodoCalendarExisting) async {
+        guard wizard?.existing != existing else { return }
+        wizard?.existing = existing
+        await refreshPreview()
+    }
 
     public func chooseBesideOther(_ on: Bool) { wizard?.besideOther = on }
 
     /// The preview again, as the calendar and Todos are now.
     public func refreshPreview() async {
-        guard let backend, let link = wizard?.link, wizard?.busy != true else { return }
+        guard let backend, let link = wizard?.link, wizard?.busy != true, let existing = wizard?.existing else {
+            return
+        }
         wizard?.busy = true
         do {
-            wizard?.preview = try await backend.calendarPreview(linkId: link.id)
-            wizard?.stale = false
+            show(try await backend.calendarPreview(linkId: link.id, existing: existing, pairs: nil))
+            wizard?.stale = nil
             wizard?.problem = nil
         } catch {
             wizard?.problem = TodoCalendarProblem.of(error).message
         }
         wizard?.busy = false
+    }
+
+    private func show(_ preview: TodoCalendarPreview) {
+        let offered = max(wizard?.offered ?? 0, preview.importable)
+        wizard?.preview = preview
+        wizard?.offered = offered
     }
 
     /// Step 4's "Start syncing". A preview the server found stale is replaced by the new one and
@@ -354,8 +442,11 @@ public final class TodoCalendarStore {
         } catch {
             let problem = TodoCalendarProblem.of(error)
             if problem.code == "preview_stale", let fresh = problem.preview {
-                wizard?.preview = fresh
-                wizard?.stale = true
+                // A refusal that only brings the todos the person's own choice makes is not the calendar moving.
+                let imports = { (of: TodoCalendarPreview) in of.effects.filter { $0.kind == "import" }.count }
+                let chosen = current.existing == .fromToday && imports(fresh) > imports(preview)
+                wizard?.stale = chosen ? .chosen : .moved
+                show(fresh)
                 wizard?.besideOther = false
             } else {
                 wizard?.problem = problem.message
@@ -366,26 +457,80 @@ public final class TodoCalendarStore {
 
     // MARK: - A connected link
 
-    public func setPassword(accountId: String, password: String) async -> Bool {
-        guard let backend else { return false }
+    /// What a new password came to.
+    public enum PasswordOutcome: Equatable, Sendable {
+        case saved
+        /// The server refused it: the field is typed again.
+        case refused
+        /// Anything else (no connection, a limit): what was typed is kept for another try.
+        case failed
+    }
+
+    /// Saves a new password. Where step 2 waited for it the list is read again; on a connected link
+    /// a sync runs, so a failed-check line does not outlive the password it blamed.
+    public func setPassword(accountId: String, password: String) async -> PasswordOutcome {
+        guard let backend else { return .failed }
         working.insert(accountId)
-        defer { working.remove(accountId) }
         problems[accountId] = nil
+        let outcome: PasswordOutcome
         do {
             _ = try await backend.calendarSetPassword(
                 accountId: accountId, TodoCalendarPasswordRequest(password: password))
-            await reload()
-            return true
+            outcome = .saved
         } catch {
-            problems[accountId] = TodoCalendarProblem.of(error).message
-            return false
+            let problem = TodoCalendarProblem.of(error)
+            problems[accountId] = problem.message
+            outcome = problem.isRefusedSignIn ? .refused : .failed
         }
+        working.remove(accountId)
+        guard outcome == .saved else { return outcome }
+        await reload()
+        if wizard?.needsPassword == true, wizard?.account?.id == accountId {
+            wizard?.account = account(accountId) ?? wizard?.account
+            await readCalendars()
+            return outcome
+        }
+        let running = answer?.links.filter { $0.accountId == accountId && $0.state == .active } ?? []
+        if running.isEmpty {
+            notice = "The new password is saved."
+        } else {
+            for link in running { await syncNow(link) }
+        }
+        return outcome
+    }
+
+    /// Forgets an account no link uses, and its password.
+    public func forgetAccount(_ account: TodoCalendarAccount) async {
+        guard let backend else { return }
+        working.insert(account.id)
+        problems[account.id] = nil
+        do {
+            _ = try await backend.calendarForgetAccount(accountId: account.id)
+        } catch {
+            problems[account.id] = TodoCalendarProblem.of(error).message
+        }
+        working.remove(account.id)
+        await reload()
+    }
+
+    /// Accounts no link uses: each can carry on connecting at step 2, or be forgotten.
+    public var unusedAccounts: [TodoCalendarAccount] {
+        guard let answer else { return [] }
+        return answer.accounts.filter { account in
+            account.state == .ok && !answer.links.contains { $0.accountId == account.id }
+        }
+    }
+
+    /// Every account slot is taken.
+    public var accountsFull: Bool {
+        guard let answer else { return false }
+        return answer.accounts.count >= answer.limits.accounts
     }
 
     public func setPaused(_ link: TodoCalendarLink, paused: Bool) async {
         guard let backend else { return }
         await act(on: link.id) {
-            self.replace(try await backend.calendarPatchLink(id: link.id, paused: paused))
+            self.replace(try await backend.calendarPatchLink(id: link.id, TodoCalendarLinkPatch(paused: paused)))
         }
     }
 
@@ -395,8 +540,8 @@ public final class TodoCalendarStore {
             let done = try await backend.calendarSync(linkId: link.id)
             self.replace(done.link)
             switch done.status {
-            case .busy: self.notice = "A sync is running. Its changes follow in a moment."
-            case .failed: self.notice = "The sync could not finish\(done.link.lastError.map { ": \($0)" } ?? "")."
+            case .busy: self.notice = "A sync is running. Yours is queued and runs right after it."
+            case .failed: self.notice = "The sync could not finish. The reason is shown on this connection."
             default: self.notice = nil
             }
         }
@@ -412,7 +557,7 @@ public final class TodoCalendarStore {
             if let known = self.heldPreview(of: link)?.id {
                 id = known
             } else {
-                id = try await backend.calendarPreview(linkId: link.id).id
+                id = try await backend.calendarPreview(linkId: link.id, existing: nil, pairs: nil).id
             }
             do {
                 let done = try await backend.calendarResolve(
@@ -421,8 +566,14 @@ public final class TodoCalendarStore {
                 self.previews[link.id] = nil
             } catch {
                 let problem = TodoCalendarProblem.of(error)
-                guard problem.code == "preview_stale", let fresh = problem.preview else { throw error }
-                self.previews[link.id] = fresh
+                guard problem.code == "preview_stale" else { throw error }
+                // The pass drawn is out of date: draw the one the server now has, so the buttons name what they do.
+                if let fresh = problem.preview {
+                    self.previews[link.id] = fresh
+                } else {
+                    self.previews[link.id] = try await backend.calendarPreview(
+                        linkId: link.id, existing: nil, pairs: nil)
+                }
                 self.problems[link.id] = problem.message
             }
         }
@@ -430,14 +581,21 @@ public final class TodoCalendarStore {
         if action == .apply { await todosChanged?() }
     }
 
-    /// "Make a todo" for one left-alone event, or lifting one held pair.
-    public func resolvePair(_ link: TodoCalendarLink, uid: String) async {
+    /// "Make a todo" for one left-alone event. The server's answer says whether the event is still
+    /// left alone; the notice says which happened.
+    public func makeTodo(_ link: TodoCalendarLink, uid: String) async {
         guard let backend else { return }
+        let title = link.leftAlone.flatMap(\.items).first { $0.uid == uid }?.title ?? ""
+        let name = title.isEmpty ? "that event" : "“\(title)”"
         await act(on: link.id) {
-            let fresh = try await backend.calendarPreview(linkId: link.id)
+            let fresh = try await backend.calendarPreview(linkId: link.id, existing: nil, pairs: [uid])
             let done = try await backend.calendarResolve(
                 linkId: link.id, TodoCalendarResolveRequest(previewId: fresh.id, action: .apply, pairs: [uid]))
             self.replace(done.link)
+            let still = done.link.leftAlone.contains { $0.items.contains { $0.uid == uid } }
+            self.notice =
+                still
+                ? "No todo was made from \(name): the event is still left alone." : "A todo was made from \(name)."
         }
         await reload()
         await todosChanged?()

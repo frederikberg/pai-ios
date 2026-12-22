@@ -11,11 +11,16 @@ public protocol TodosCalendarBackend: Sendable {
     func calendarSignIn(_ request: TodoCalendarAccountRequest) async throws -> TodoCalendarAccount
     func calendarSetPassword(accountId: String, _ request: TodoCalendarPasswordRequest) async throws
         -> TodoCalendarAccount
+    /// Forgets an account and its password; the server refuses while a link uses it.
+    func calendarForgetAccount(accountId: String) async throws -> TodoCalendarAccount
     func calendarCalendars(accountId: String) async throws -> TodoCalendarsAnswer
     func calendarCreateCalendar(accountId: String, name: String) async throws -> TodoCalendarChoice
     func calendarCreateLink(_ request: TodoCalendarLinkRequest) async throws -> TodoCalendarLink
-    func calendarPatchLink(id: String, paused: Bool) async throws -> TodoCalendarLink
-    func calendarPreview(linkId: String) async throws -> TodoCalendarPreview
+    func calendarPatchLink(id: String, _ patch: TodoCalendarLinkPatch) async throws -> TodoCalendarLink
+    /// `existing` previews what starting does with the events already in the calendar under that
+    /// choice; `pairs` previews a resolve naming them.
+    func calendarPreview(linkId: String, existing: TodoCalendarExisting?, pairs: [String]?) async throws
+        -> TodoCalendarPreview
     func calendarStart(linkId: String, _ request: TodoCalendarStartRequest) async throws -> TodoCalendarSyncAnswer
     func calendarResolve(linkId: String, _ request: TodoCalendarResolveRequest) async throws
         -> TodoCalendarSyncAnswer
@@ -43,6 +48,10 @@ extension PaiApiClient: TodosCalendarBackend {
             "PATCH", "/calendar/accounts/\(Self.calendarSegment(accountId))", body: Self.jsonBody(request))
     }
 
+    public func calendarForgetAccount(accountId: String) async throws -> TodoCalendarAccount {
+        try await todosSend("DELETE", "/calendar/accounts/\(Self.calendarSegment(accountId))")
+    }
+
     public func calendarCalendars(accountId: String) async throws -> TodoCalendarsAnswer {
         try await todosSend("GET", "/calendar/accounts/\(Self.calendarSegment(accountId))/calendars")
     }
@@ -57,14 +66,18 @@ extension PaiApiClient: TodosCalendarBackend {
         try await todosSend("POST", "/calendar/links", body: Self.jsonBody(request))
     }
 
-    public func calendarPatchLink(id: String, paused: Bool) async throws -> TodoCalendarLink {
+    public func calendarPatchLink(id: String, _ patch: TodoCalendarLinkPatch) async throws -> TodoCalendarLink {
         try await todosSend(
-            "PATCH", "/calendar/links/\(Self.calendarSegment(id))",
-            body: Self.jsonBody(TodoCalendarLinkPatch(paused: paused)))
+            "PATCH", "/calendar/links/\(Self.calendarSegment(id))", body: Self.jsonBody(patch))
     }
 
-    public func calendarPreview(linkId: String) async throws -> TodoCalendarPreview {
-        try await todosSend("POST", "/calendar/links/\(Self.calendarSegment(linkId))/preview")
+    public func calendarPreview(linkId: String, existing: TodoCalendarExisting?, pairs: [String]?) async throws
+        -> TodoCalendarPreview
+    {
+        try await todosSend(
+            "POST", "/calendar/links/\(Self.calendarSegment(linkId))/preview",
+            query: existing.map { [URLQueryItem(name: "existing", value: $0.rawValue)] } ?? [],
+            body: try pairs.map { try Self.jsonBody(TodoCalendarPreviewRequest(pairs: $0)) })
     }
 
     public func calendarStart(linkId: String, _ request: TodoCalendarStartRequest) async throws

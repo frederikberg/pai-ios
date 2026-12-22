@@ -618,6 +618,7 @@ if want todos-screens; then
   todos_screen settings-calendar-held "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar held
   todos_screen settings-calendar-refused "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar refused
   todos_screen settings-calendar-broken "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar broken
+  todos_screen settings-calendar-unused "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar unused
   todos_screen settings-calendar-closing "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar closing
   todos_screen settings-calendar-connect-1 "todosSettings=calendar todosCalendar=connect-account" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connect-1
   todos_screen settings-calendar-connect-2 "todosSettings=calendar todosCalendar=connect-calendar" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connect-2

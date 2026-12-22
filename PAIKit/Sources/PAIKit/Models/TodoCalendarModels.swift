@@ -177,6 +177,9 @@ public struct TodoCalendarLeftAloneItem: Codable, Equatable, Sendable, Identifia
     public let uid: String
     public let title: String
     public let day: String?
+    /// "Make a todo" works on it. False for an event the sync never reads (guests, a repeat, no
+    /// title, an unreadable time zone, another connection's) and for one whose todo exists.
+    public let importable: Bool
 
     public var id: String { uid }
 }
@@ -356,9 +359,11 @@ public struct TodoCalendarActivityLine: Codable, Equatable, Sendable, Identifiab
     public let changeId: String?
     /// The log's seq before that change: "Undo since" this line starts here.
     public let seqBefore: Int?
+    /// That change was taken back, by this line's Undo or by "Undo since".
+    public let undone: Bool
 
     enum CodingKeys: String, CodingKey {
-        case id, at, kind, text
+        case id, at, kind, text, undone
         case todoNumber = "todo_number"
         case changeId = "change_id"
         case seqBefore = "seq_before"
@@ -449,8 +454,21 @@ public struct TodoCalendarLinkRequest: Encodable, Sendable {
     }
 }
 
+/// `PATCH /calendar/links/{id}`: options, or pause and resume; what is left out stays as it is.
 public struct TodoCalendarLinkPatch: Encodable, Sendable {
-    public let paused: Bool
+    public let paused: Bool?
+    public let options: TodoCalendarOptions?
+
+    public init(paused: Bool? = nil, options: TodoCalendarOptions? = nil) {
+        self.paused = paused
+        self.options = options
+    }
+}
+
+/// `POST /calendar/links/{id}/preview`'s optional body: the held or released pairs a resolve would
+/// lift, so the preview's id is the one that resolve accepts.
+public struct TodoCalendarPreviewRequest: Encodable, Sendable {
+    public let pairs: [String]
 }
 
 /// What to do with events already in the calendar when a link starts.

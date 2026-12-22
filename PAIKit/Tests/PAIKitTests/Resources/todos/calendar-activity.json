@@ -7,7 +7,8 @@
       "todo_number": 12,
       "text": "Moved to Fri 25 Dec 17:00 in the calendar.",
       "change_id": "0190f000-0000-7000-8000-000000003841",
-      "seq_before": 4120
+      "seq_before": 4120,
+      "undone": false
     },
     {
       "id": "0190f000-0000-7000-8000-000000003586",
@@ -16,7 +17,18 @@
       "todo_number": null,
       "text": "Left alone: Standup repeats.",
       "change_id": null,
-      "seq_before": null
+      "seq_before": null,
+      "undone": false
+    },
+    {
+      "id": "0190f000-0000-7000-8000-000000003587",
+      "at": "2026-12-22T09:32:00.000001+00:00",
+      "kind": "move",
+      "todo_number": 14,
+      "text": "Todo T-14 “Pay rent” moved to Mon 28 Dec.",
+      "change_id": "0190f000-0000-7000-8000-000000003842",
+      "seq_before": 4125,
+      "undone": true
     }
   ]
 }

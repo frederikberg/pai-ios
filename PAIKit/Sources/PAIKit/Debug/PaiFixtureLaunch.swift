@@ -345,7 +345,7 @@
         }
 
         /// `-PaiFixtureTodosCalendar <state>`: the Calendar section of Todos' settings starts in that state:
-        /// `empty`, `connected`, `held`, `refused`, `broken` or `closing`; `connect-1` to `connect-4` start it
+        /// `empty`, `connected`, `held`, `refused`, `broken`, `closing` or `unused`; `connect-1` to `connect-4` start it
         /// empty with the connect steps walked to that step.
         public static func requestedTodosCalendar(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
             value(for: todosCalendarFlag, in: arguments)
