@@ -4,38 +4,66 @@ import Foundation
 /// sections). Payload shapes only — the connection/reconnect/cursor logic that decodes these
 /// lives in `PaiSseClient` and `PaiTerminalStreamClient`.
 
+/// What a session's Hermes model calls cost: `costUsd` sums the calls that have a list price,
+/// `unpricedCalls` counts the ones that have none (Kimi, SVA), which `costUsd` leaves out.
+public struct HermesSpend: Codable, Sendable, Equatable {
+    public let calls: Int
+    public let unpricedCalls: Int
+    public let costUsd: Double
+
+    enum CodingKeys: String, CodingKey {
+        case calls
+        case unpricedCalls = "unpriced_calls"
+        case costUsd = "cost_usd"
+    }
+
+    public init(calls: Int, unpricedCalls: Int, costUsd: Double) {
+        self.calls = calls
+        self.unpricedCalls = unpricedCalls
+        self.costUsd = costUsd
+    }
+}
+
 public struct SseInitEvent: Codable, Sendable, Equatable {
     public let entries: [Message]
     public let cursor: Int?
     public let hasMore: Bool
     public let sessionTokens: Int?
+    /// `nil` for a session that made no Hermes call, and from a server that predates the field.
+    public let hermesSpend: HermesSpend?
 
     enum CodingKeys: String, CodingKey {
         case entries, cursor
         case hasMore = "has_more"
         case sessionTokens = "session_tokens"
+        case hermesSpend = "hermes_spend"
     }
 
-    public init(entries: [Message], cursor: Int?, hasMore: Bool, sessionTokens: Int?) {
+    public init(entries: [Message], cursor: Int?, hasMore: Bool, sessionTokens: Int?, hermesSpend: HermesSpend? = nil) {
         self.entries = entries
         self.cursor = cursor
         self.hasMore = hasMore
         self.sessionTokens = sessionTokens
+        self.hermesSpend = hermesSpend
     }
 }
 
 public struct SseBatchEvent: Codable, Sendable, Equatable {
     public let entries: [Message]
     public let sessionTokens: Int?
+    /// As on `SseInitEvent`.
+    public let hermesSpend: HermesSpend?
 
     enum CodingKeys: String, CodingKey {
         case entries
         case sessionTokens = "session_tokens"
+        case hermesSpend = "hermes_spend"
     }
 
-    public init(entries: [Message], sessionTokens: Int?) {
+    public init(entries: [Message], sessionTokens: Int?, hermesSpend: HermesSpend? = nil) {
         self.entries = entries
         self.sessionTokens = sessionTokens
+        self.hermesSpend = hermesSpend
     }
 }
 

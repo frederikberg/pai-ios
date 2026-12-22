@@ -389,6 +389,12 @@ struct SessionDetailView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .foregroundStyle(PaiPalette.Semantic.textFaint)
 
+            if let spend = transcript.hermesSpend[sessionID] {
+                SpendCounter(spend: spend)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(PaiPalette.Semantic.textFaint)
+            }
+
             // Same figures the web's chat header carries, in the same order: model,
             // tokens, what the session has running, then the plan windows.
             if let counts = currentActivityCounts(session), counts.agents > 0 || counts.tasks > 0 {
