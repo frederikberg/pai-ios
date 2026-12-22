@@ -91,12 +91,18 @@ struct TodoCalendarUnusedAccountRow: View {
     let account: TodoCalendarAccount
     let onChoose: () -> Void
 
+    @State private var askingRemove = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(TodoCalendarWords.accountName(account))
             HStack(spacing: 16) {
-                Button("Choose a calendar", action: onChoose)
-                Button("Remove", role: .destructive) { Task { await store.forgetAccount(account) } }
+                Button(action: onChoose) { TodoCalendarTapTarget("Choose a calendar") }
+                Button(role: .destructive) {
+                    askingRemove = true
+                } label: {
+                    TodoCalendarTapTarget("Remove")
+                }
             }
             .buttonStyle(.borderless)
             .disabled(store.working.contains(account.id))
@@ -104,12 +110,20 @@ struct TodoCalendarUnusedAccountRow: View {
                 Text(problem).font(.footnote).foregroundStyle(PaiPalette.Semantic.errorText)
             }
         }
+        .confirmationDialog(
+            "Remove \(TodoCalendarWords.accountName(account))?", isPresented: $askingRemove, titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) { Task { await store.forgetAccount(account) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its password is forgotten. To use the account again you sign in again.")
+        }
     }
 }
 
 /// One link: where it stands, its counts and controls, what is held or left alone, what the
 /// calendar changed, and the account it signs in with. Several `Section`s, so it is placed straight
-/// in a `Form`; the dialogs these actions open hang on the form itself (`onDisconnect`).
+/// in a `Form`; the dialogs these actions open hang on the form itself (`onDisconnect`, `onApply`).
 struct TodoCalendarLinkSections: View {
     /// Lines of activity shown before "Show all": the newest few, so the controls stay in reach.
     private static let foldedLines = 5
@@ -119,6 +133,7 @@ struct TodoCalendarLinkSections: View {
     let account: TodoCalendarAccount?
     let listName: String
     let onDisconnect: () -> Void
+    let onApply: () -> Void
 
     @State private var showAllActivity = false
     @State private var updatingPassword = false
@@ -128,7 +143,8 @@ struct TodoCalendarLinkSections: View {
     var body: some View {
         headerSection
         if link.state == .held {
-            TodoCalendarHeldSection(store: store, link: link, account: account, onDisconnect: onDisconnect)
+            TodoCalendarHeldSection(
+                store: store, link: link, account: account, onDisconnect: onDisconnect, onApply: onApply)
         }
         if link.state == .preview { startSection }
         if link.state != .closing { countsSection }
@@ -151,15 +167,15 @@ struct TodoCalendarLinkSections: View {
             .task(id: link.lastPassAt) { await store.loadActivity(link) }
             if link.state == .broken, let reason = link.broken, let next = TodoCalendarWords.brokenNext(reason) {
                 Text(
-                    "\(next) The sync checks by itself and continues once the cause is gone. Your todos and the calendar are untouched."
+                    "\(next) Your todos and the calendar are untouched."
                 )
                 .font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
             }
             if let message = problemLine {
                 Text(message).font(.footnote).foregroundStyle(PaiPalette.Semantic.errorText)
             }
-            if let notice = store.notice {
-                Text(notice).font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
+            if let note = store.notes[.sync(link.id)] {
+                Text(note).font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
             }
         }
     }
@@ -175,7 +191,7 @@ struct TodoCalendarLinkSections: View {
         switch link.state {
         case .active: TodoCalendarWords.checked(link)
         case .paused: "Paused. Nothing is synced either way until you resume; nothing is lost meanwhile."
-        case .held: "Stopped. \(holdWords)"
+        case .held: holdWords
         case .broken: "Cannot sync. \(brokenWords)"
         case .closing:
             "Removing the events this connection created: \(link.closingLeft ?? 0) left. It runs in the background, 50 at a time. Your todos are untouched."
@@ -204,7 +220,8 @@ struct TodoCalendarLinkSections: View {
 
     /// A refusal of the last action, else what the last pass met.
     private var problemLine: String? {
-        if let refusal = store.problems[link.id] { return refusal }
+        // A stopped link shows its refusal beside the buttons it concerns.
+        if let refusal = store.problems[link.id], link.state != .held { return refusal }
         guard let error = link.lastError, link.state != .closing else { return nil }
         return "The latest check failed: \(error)"
     }
@@ -221,8 +238,8 @@ struct TodoCalendarLinkSections: View {
 
     private var countsSection: some View {
         Section {
-            LabeledContent("Synced", value: "\(link.counts.synced)")
-            if link.counts.held > 0 { LabeledContent("Held back", value: "\(link.counts.held)") }
+            LabeledContent("Synced", value: "\(link.counts.synced)").id("calCounts-\(link.id.suffix(4))")
+            if link.counts.held > 0 { LabeledContent("Held todos", value: "\(link.counts.held)") }
             if link.counts.leftAlone > 0 { LabeledContent("Events left alone", value: "\(link.counts.leftAlone)") }
             if link.counts.frozen > 0 { LabeledContent("Done todos kept", value: "\(link.counts.frozen)") }
         }
@@ -279,7 +296,11 @@ struct TodoCalendarLinkSections: View {
         } header: {
             Text("Events left alone")
         } footer: {
-            Text("The sync never changes these events.")
+            if let note = store.notes[.madeTodo(link.id)] {
+                Text(note)
+            } else {
+                Text("The sync never changes these events.")
+            }
         }
     }
 
@@ -296,6 +317,7 @@ struct TodoCalendarLinkSections: View {
                 }
                 ForEach(shownLines(lines)) { line in
                     activityRow(line)
+                        .id(line.id == lines.first?.id ? "calActivity-\(link.id.suffix(4))" : line.id)
                 }
                 if lines.count > Self.foldedLines {
                     Button(showAllActivity ? "Show fewer" : "Show all \(lines.count)") { showAllActivity.toggle() }
@@ -303,7 +325,9 @@ struct TodoCalendarLinkSections: View {
             } header: {
                 Text("Latest activity")
             } footer: {
-                if !lines.isEmpty {
+                if let note = store.notes[.activity(link.id)] {
+                    Text(note).foregroundStyle(PaiPalette.Semantic.errorText)
+                } else if !lines.isEmpty {
                     Text(
                         "Undo takes back one todo's change. Undo since takes back everything from that line on; you see the counts first."
                     )
@@ -326,11 +350,13 @@ struct TodoCalendarLinkSections: View {
             if line.undone {
                 Text("Undone").font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
             } else if line.changeId != nil {
-                Menu("Undo") {
+                Menu {
                     Button("Undo this change") { Task { await store.undoLine(link, line) } }
                     if line.seqBefore != nil {
                         Button("Undo everything since here…") { Task { await store.planUndo(link, since: line) } }
                     }
+                } label: {
+                    TodoCalendarTapTarget("Undo")
                 }
                 .disabled(busy)
             }
@@ -343,6 +369,10 @@ struct TodoCalendarLinkSections: View {
         Section {
             Text("Account \(TodoCalendarWords.accountName(account))")
                 .font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
+                .id("calAccount-\(link.id.suffix(4))")
+            if let note = store.notes[.account(account.id)] {
+                Text(note).font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
+            }
             if updatingPassword {
                 TodoCalendarPasswordForm(
                     store: store, account: account, focusOnAppear: true, onSaved: { updatingPassword = false })
@@ -361,6 +391,7 @@ struct TodoCalendarHeldSection: View {
     let link: TodoCalendarLink
     let account: TodoCalendarAccount?
     let onDisconnect: () -> Void
+    let onApply: () -> Void
 
     private var busy: Bool { store.working.contains(link.id) }
 
@@ -369,7 +400,7 @@ struct TodoCalendarHeldSection: View {
     var body: some View {
         Section {
             if let hold = link.hold {
-                Text("Stopped: \(hold.message)").foregroundStyle(PaiPalette.Semantic.warningText)
+                Text(hold.message).foregroundStyle(PaiPalette.Semantic.warningText)
                 if let next = TodoCalendarWords.holdNext(hold.reason) {
                     Text(next).font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
                 }
@@ -380,21 +411,21 @@ struct TodoCalendarHeldSection: View {
             if reason == "principal_changed", let account {
                 TodoCalendarPasswordForm(store: store, account: account)
             }
+            if let refusal = store.problems[link.id] {
+                Text(refusal).foregroundStyle(PaiPalette.Semantic.errorText)
+            }
             if TodoCalendarWords.canResolve(holdReason: reason) {
                 Button("Keep my todos and put the calendar back") {
                     Task { await store.resolve(link, action: .keepTodos) }
                 }
                 .fontWeight(.semibold)
                 .disabled(busy)
-                Button(TodoCalendarWords.applyLabel(store.heldPreview(of: link))) {
-                    Task { await store.resolve(link, action: .apply) }
-                }
-                .disabled(busy)
+                .id("calResolve")
+                Button(TodoCalendarWords.applyLabel(store.heldPreview(of: link)), action: onApply)
+                    .disabled(busy)
             }
             Button("Disconnect…", role: .destructive, action: onDisconnect)
                 .disabled(busy)
-        } header: {
-            Text("Stopped")
         } footer: {
             if TodoCalendarWords.canResolve(holdReason: reason) {
                 Text(
@@ -416,7 +447,7 @@ struct TodoCalendarLeftAloneGroups: View {
 
     var body: some View {
         ForEach(groups) { group in
-            DisclosureGroup("\(group.count) · \(TodoCalendarWords.leftAlone(group.reason))") {
+            TodoCalendarDisclosure("\(group.count) · \(TodoCalendarWords.leftAlone(group.reason))") {
                 if let why = TodoCalendarWords.leftAloneWhy(group.reason) {
                     Text(why).font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
                 }
@@ -441,9 +472,13 @@ struct TodoCalendarLeftAloneGroups: View {
             }
             Spacer(minLength: 8)
             if let onMake, item.importable {
-                Button("Make a todo") { onMake(item.uid) }
-                    .buttonStyle(.borderless)
-                    .disabled(busy)
+                Button {
+                    onMake(item.uid)
+                } label: {
+                    TodoCalendarTapTarget("Make a todo")
+                }
+                .buttonStyle(.borderless)
+                .disabled(busy)
             }
         }
     }
@@ -460,7 +495,7 @@ struct TodoCalendarPreviewRows: View {
             Text(line)
         }
         if !preview.effects.isEmpty {
-            DisclosureGroup("Todos that will change (\(preview.effectsTotal))") {
+            TodoCalendarDisclosure("Todos that will change (\(preview.effectsTotal))") {
                 ForEach(preview.effects) { effect in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(effect.title)
@@ -481,5 +516,44 @@ struct TodoCalendarPreviewRows: View {
             }
             .foregroundStyle(PaiPalette.Semantic.warningText)
         }
+    }
+}
+
+/// A folded group. A fixture launch with `-PaiFixtureTodosCalendarOpen` draws every one unfolded,
+/// so a screenshot shows the rows inside.
+struct TodoCalendarDisclosure<Content: View>: View {
+    private let title: String
+    private let content: () -> Content
+    @State private var expanded = todoCalendarDisclosuresStartOpen()
+
+    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+
+    var body: some View {
+        DisclosureGroup(title, isExpanded: $expanded) { content() }
+    }
+}
+
+private func todoCalendarDisclosuresStartOpen() -> Bool {
+    #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-PaiFixtureTodosCalendarOpen")
+    #else
+        return false
+    #endif
+}
+
+/// A word that acts, with a touch target a thumb hits: the whole 44 pt box answers, not only the
+/// letters.
+struct TodoCalendarTapTarget: View {
+    private let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
     }
 }

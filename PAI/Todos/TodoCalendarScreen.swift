@@ -57,7 +57,7 @@ struct TodoCalendarScreen: View {
         #if DEBUG
             await walkFixtureSteps()
         #endif
-        await store.followClosing()
+        await store.follow()
     }
 
     #if DEBUG
@@ -65,15 +65,20 @@ struct TodoCalendarScreen: View {
         /// fixture's answers, so a screenshot can show each one.
         private func walkFixtureSteps() async {
             guard let state = PaiFixtureLaunch.requestedTodosCalendar(), state.hasPrefix("connect-"),
-                let step = Int(state.dropFirst("connect-".count)), store.wizard == nil
+                let step = Int(state.dropFirst("connect-".count).prefix(1)), store.wizard == nil
             else { return }
             store.beginConnect(defaultList: environment.todos.me?.prefs?.defaultListId ?? writableLists.first?.id ?? "")
+            if state.hasSuffix("-refused") {
+                await store.signIn(address: "cloud.example.org", username: "sam", password: "fixture")
+                return
+            }
             guard step > 1 else { return }
             await store.signIn(address: "cloud.example.org", username: "sam", password: "fixture")
             guard step > 2 else { return }
             await store.continueFromCalendar()
             guard step > 3 else { return }
             await store.continueFromScope(knownTags: [])
+            if state.hasSuffix("-stale") { await store.start() }
         }
     #endif
 }
@@ -84,11 +89,18 @@ struct TodoCalendarOverview: View {
     let lists: [TodoList]
     let signedIn: Bool
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var disconnecting: String?
+    @State private var applying: String?
 
     var body: some View {
         Form {
             loaded
+        }
+        .fixtureScrollsToAnchor()
+        .refreshable { await store.reload() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await store.reload() } }
         }
         .confirmationDialog(
             "Disconnect this calendar?", isPresented: askingDisconnect, titleVisibility: .visible
@@ -98,7 +110,15 @@ struct TodoCalendarOverview: View {
             Text("Your todos are not touched either way.")
         }
         .confirmationDialog(
-            "Remove events?", isPresented: planningRemoval, titleVisibility: .visible, presenting: store.disconnectPlan
+            applyQuestion.title, isPresented: askingApply, titleVisibility: .visible
+        ) {
+            applyButtons
+        } message: {
+            Text(applyQuestion.message)
+        }
+        .confirmationDialog(
+            store.disconnectPlan?.removeEvents == false ? "Disconnect this calendar?" : "Remove events?",
+            isPresented: planningRemoval, titleVisibility: .visible, presenting: store.disconnectPlan
         ) { plan in
             removalButtons(plan)
         } message: { plan in
@@ -147,7 +167,7 @@ struct TodoCalendarOverview: View {
                 TodoCalendarLinkSections(
                     store: store, link: link, account: store.account(link.accountId),
                     listName: lists.first { $0.id == link.listId }?.name ?? "a list",
-                    onDisconnect: { disconnecting = link.id })
+                    onDisconnect: { disconnecting = link.id }, onApply: { applying = link.id })
             }
             if !store.unusedAccounts.isEmpty { unusedAccountsSection }
             if !answer.links.isEmpty { connectAnotherSection(answer) }
@@ -207,7 +227,27 @@ struct TodoCalendarOverview: View {
         Task { await store.beginConnect(account: account, defaultList: defaultList) }
     }
 
-    // MARK: Disconnect and undo, asked on this one stable view
+    // MARK: Apply, disconnect and undo, asked on this one stable view
+
+    private var askingApply: Binding<Bool> {
+        Binding(get: { applying != nil }, set: { if !$0 { applying = nil } })
+    }
+
+    private var applyQuestion: TodoCalendarWords.ApplyQuestion {
+        TodoCalendarWords.applyQuestion(applying.flatMap { store.link($0) }.flatMap { store.heldPreview(of: $0) })
+    }
+
+    @ViewBuilder private var applyButtons: some View {
+        if let id = applying, let link = store.link(id) {
+            Button(
+                TodoCalendarWords.applyLabel(store.heldPreview(of: link)),
+                role: applyQuestion.deletes ? .destructive : nil
+            ) {
+                Task { await store.resolve(link, action: .apply) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
 
     private var askingDisconnect: Binding<Bool> {
         Binding(get: { disconnecting != nil }, set: { if !$0 { disconnecting = nil } })
@@ -218,7 +258,7 @@ struct TodoCalendarOverview: View {
             Button("Leave the events") {
                 Task { await store.planDisconnect(link, removeEvents: false) }
             }
-            Button("Remove the events this link made", role: .destructive) {
+            Button("Remove the events this connection made", role: .destructive) {
                 Task { await store.planDisconnect(link, removeEvents: true) }
             }
             Button("Cancel", role: .cancel) {}
@@ -239,9 +279,9 @@ struct TodoCalendarOverview: View {
     private func removalMessage(_ plan: TodoCalendarStore.DisconnectPlan) -> String {
         if plan.removeEvents {
             return
-                "\(plan.events) events this link made are deleted from the calendar, 50 at a time in the background. Events people made there stay."
+                "\(plan.events) events this connection made are deleted from the calendar, in the background. Events people made there stay."
         }
-        return "The link ends. Its \(plan.events) events stay in the calendar."
+        return "The connection ends. Its \(plan.events) events stay in the calendar."
     }
 
     private var planningUndo: Binding<Bool> {

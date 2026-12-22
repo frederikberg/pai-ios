@@ -20,6 +20,8 @@ actor FakeCalendarBackend: TodosCalendarBackend {
     /// Answers of `calendarRead`, in order; the last repeats.
     var reads: [String] = ["calendar-answer-connected"]
     var signInError: Error?
+    /// Reads from this one on fail, as a server that stops answering does.
+    var failReadsFrom: Int?
     var startError: Error?
     var syncSample = "calendar-sync-busy"
     var resolveError: Error?
@@ -34,6 +36,7 @@ actor FakeCalendarBackend: TodosCalendarBackend {
     func set(previewSample: String) { self.previewSample = previewSample }
     func set(resolveSample: String?) { self.resolveSample = resolveSample }
     func set(reads: [String]) { self.reads = reads }
+    func set(failReadsFrom: Int?) { self.failReadsFrom = failReadsFrom }
     func set(signInError: Error?) { self.signInError = signInError }
     func set(startError: Error?) { self.startError = startError }
     func set(resolveError: Error?) { self.resolveError = resolveError }
@@ -49,6 +52,9 @@ actor FakeCalendarBackend: TodosCalendarBackend {
     func calendarRead() async throws -> TodoCalendarAnswer {
         calls.append("read")
         defer { readCount += 1 }
+        if let failReadsFrom, readCount >= failReadsFrom {
+            throw TodosApiError(statusCode: 503, body: .plain("down", "Down."))
+        }
         return try sample(reads[min(readCount, reads.count - 1)])
     }
 
@@ -504,6 +510,54 @@ final class TodosCalendarTests: XCTestCase {
         XCTAssertEqual(store.wizard?.preview?.effects.filter { $0.kind == "import" }.count, 2)
     }
 
+    func testTheBarsBackGoesOneStepAtATimeAndKeepsWhatWasChosen() async throws {
+        let backend = FakeCalendarBackend()
+        let store = await storeAtPreview(backend)
+        store.stepBack()
+        XCTAssertEqual(store.wizard?.step, .scope, "the preview's Back reopens step 3")
+        store.stepBack()
+        XCTAssertEqual(store.wizard?.step, .preview, "a reopened step 3 goes back to the preview it came from")
+        store.backFromPreview()
+        store.setScope(listId: "list-other")
+        store.stepBack()
+        XCTAssertEqual(store.wizard?.step, .preview)
+
+        let early = await storeAtCalendars(backend)
+        early.stepBack()
+        XCTAssertEqual(early.wizard?.step, .account)
+        early.stepBack()
+        XCTAssertEqual(early.wizard?.step, .account, "step 1 has no step before it")
+        let steps = await storeAtCalendars(backend)
+        await steps.continueFromCalendar()
+        steps.stepBack()
+        XCTAssertEqual(steps.wizard?.step, .calendar)
+    }
+
+    func testStartingPutsTheRunningLinkOnScreenBeforeTheSectionIsReadAgain() async throws {
+        let backend = FakeCalendarBackend()
+        await backend.set(reads: ["calendar-answer-empty"])
+        let store = await storeAtPreview(backend)
+        await backend.set(failReadsFrom: 0)
+        XCTAssertEqual(store.answer?.links.count, 0)
+        store.chooseBesideOther(true)
+        await store.start()
+        XCTAssertNil(store.wizard)
+        XCTAssertEqual(
+            store.answer?.links.count, 1, "the link the start answered with stays when the read that follows fails")
+    }
+
+    func testEachStaleAnswerIsCountedSoTheScreenCanBringItIntoView() async throws {
+        let backend = FakeCalendarBackend()
+        let store = await storeAtPreview(backend)
+        XCTAssertEqual(store.wizard?.staleAnswers, 0)
+        await backend.set(startError: try refusal("calendar-error-409-preview_stale", status: 409))
+        store.chooseBesideOther(true)
+        await store.start()
+        store.chooseBesideOther(true)
+        await store.start()
+        XCTAssertEqual(store.wizard?.staleAnswers, 2)
+    }
+
     // MARK: - The password and the accounts
 
     func testOnlyARefusedPasswordIsTypedAgain() async throws {
@@ -558,7 +612,9 @@ final class TodosCalendarTests: XCTestCase {
         await backend.set(passwordError: try refusal("calendar-error-400-calendar_sign_in", status: 400))
         let refused = await store.setPassword(accountId: "a", password: secret)
         XCTAssertEqual(refused, .refused)
-        XCTAssertNotNil(store.problems["a"])
+        XCTAssertEqual(
+            store.problems["a"], TodoCalendarProblem.passwordRefused,
+            "a form with one password field never says to check the user name")
         await backend.set(passwordError: TodosApiError(statusCode: 429, body: .plain("too_large", "Too many.")))
         let limited = await store.setPassword(accountId: "a", password: secret)
         XCTAssertEqual(limited, .failed)
@@ -595,7 +651,10 @@ final class TodosCalendarTests: XCTestCase {
         let store = makeStore(backend)
         await store.reload()
         await store.syncNow(try XCTUnwrap(store.answer?.links.first))
-        XCTAssertEqual(store.notice, "A sync is running. Yours is queued and runs right after it.")
+        let link = try XCTUnwrap(store.answer?.links.first)
+        XCTAssertEqual(
+            store.notes[.sync(link.id)], "A sync is running. Yours is queued and runs right after it.")
+        XCTAssertNil(store.notes[.madeTodo(link.id)], "each answer is kept where its press was")
     }
 
     func testAHeldLinkResolvesFromItsStoppedPlanAndAStalePlanIsReplaced() async throws {
@@ -685,7 +744,10 @@ final class TodosCalendarTests: XCTestCase {
         }
         await store.undoLine(link, lines[0])
         XCTAssertEqual(undone, [lines[0].changeId])
-        XCTAssertEqual(store.problems[link.id], "Can't undo: 1 field was changed since.")
+        XCTAssertEqual(
+            store.notes[.activity(link.id)], "Can't undo: 1 field was changed since.",
+            "an Undo's refusal belongs to the activity list, not the card's header")
+        XCTAssertNil(store.problems[link.id])
         await store.undoLine(link, lines[1])
         XCTAssertEqual(undone.count, 1, "a line without a change has no Undo")
     }
@@ -707,15 +769,39 @@ final class TodosCalendarTests: XCTestCase {
         XCTAssertFalse(asked[1].dry)
     }
 
-    func testAClosingLinkIsReadAgainUntilItIsGone() async throws {
+    func testTheSectionIsReadAgainByItselfFasterWhileALinkIsClosing() async throws {
         let backend = FakeCalendarBackend()
         await backend.set(reads: ["calendar-answer-closing", "calendar-answer-closing", "calendar-answer-empty"])
         let store = makeStore(backend)
         await store.reload()
-        var waits = 0
-        await store.followClosing(interval: 1, sleep: { _ in waits += 1 })
-        XCTAssertEqual(waits, 2)
+        let waited: [TimeInterval] = await Task { @MainActor in
+            var waited: [TimeInterval] = []
+            await store.follow(
+                interval: 20, closingInterval: 5,
+                sleep: { seconds in
+                    waited.append(seconds)
+                    if waited.count == 3 { withUnsafeCurrentTask { $0?.cancel() } }
+                })
+            return waited
+        }.value
+        XCTAssertEqual(waited, [5, 5, 20], "5 s while closing, then the slow beat")
         XCTAssertEqual(store.answer?.links.count, 0)
+    }
+
+    func testTheSectionIsNotReadUnderTheConnectSteps() async throws {
+        let backend = FakeCalendarBackend()
+        let store = makeStore(backend)
+        await store.reload()
+        store.beginConnect(defaultList: "list-1")
+        await Task { @MainActor in
+            var waits = 0
+            await store.follow(sleep: { _ in
+                waits += 1
+                if waits == 3 { withUnsafeCurrentTask { $0?.cancel() } }
+            })
+        }.value
+        let calls = await backend.calls
+        XCTAssertEqual(calls.filter { $0 == "read" }.count, 1, "only the first read")
     }
 
     // MARK: - Fixtures
@@ -723,10 +809,11 @@ final class TodosCalendarTests: XCTestCase {
     /// Fixture mode answers in the wire's shapes: every state the screen can start in reads into
     /// the models, and the route answers the calls the connect steps make.
     func testTheFixtureAnswersReadIntoTheModels() throws {
-        for mode in ["empty", "connected", "held", "refused", "broken", "closing"] {
+        for mode in ["empty", "connected", "held", "refused", "broken", "closing", "crowded"] {
             let data = try JSONSerialization.data(withJSONObject: PaiFixtures.calendarAnswer(mode))
             let answer = try JSONDecoder().decode(TodoCalendarAnswer.self, from: data)
-            XCTAssertEqual(answer.links.count, mode == "empty" ? 0 : 1, mode)
+            let expected = ["empty": 0, "crowded": 4][mode] ?? 1
+            XCTAssertEqual(answer.links.count, expected, mode)
         }
         let held = try JSONDecoder().decode(
             TodoCalendarAnswer.self,
@@ -774,9 +861,10 @@ final class TodosCalendarTests: XCTestCase {
         await store.reload()
         let link = try XCTUnwrap(store.answer?.links.first)
         await store.makeTodo(link, uid: "uid-existing-0")
-        XCTAssertEqual(store.notice, "No todo was made from “Dentist”: the event is still left alone.")
+        XCTAssertEqual(
+            store.notes[.madeTodo(link.id)], "No todo was made from “Dentist”: the event is still left alone.")
         await store.makeTodo(link, uid: "uid-not-listed")
-        XCTAssertEqual(store.notice, "A todo was made from that event.")
+        XCTAssertEqual(store.notes[.madeTodo(link.id)], "A todo was made from that event.")
     }
 
     func testAStaleHoldReadsTheCurrentPassWhenTheRefusalCarriesNone() async throws {
@@ -789,9 +877,7 @@ final class TodosCalendarTests: XCTestCase {
             resolveError: TodosApiError(statusCode: 409, body: .plain("preview_stale", "The preview changed.")))
         await store.resolve(link, action: .keepTodos)
         XCTAssertNotNil(store.previews[link.id], "the pass the buttons name is the one the server has now")
-        XCTAssertEqual(
-            store.problems[link.id],
-            "The calendar or your todos changed since you looked. Read the new preview and start again.")
+        XCTAssertEqual(store.problems[link.id], TodoCalendarProblem.heldStale)
     }
 
     func testTheFixesTheServerAddsAreWorded() {
@@ -805,6 +891,29 @@ final class TodosCalendarTests: XCTestCase {
     }
 
     // MARK: - Words
+
+    func testApplyingStoppedChangesAsksWithTheCountAndIsRedWhenItDeletes() throws {
+        let preview = try TodosWireSamples.decode(TodoCalendarPreview.self, "calendar-preview")
+        let plain = TodoCalendarWords.applyQuestion(preview)
+        XCTAssertEqual(plain.title, "\(TodoCalendarWords.applyLabel(preview))?")
+        XCTAssertFalse(plain.deletes)
+        let none = TodoCalendarWords.applyQuestion(nil)
+        XCTAssertEqual(none.title, "Apply the stopped changes?")
+        var wire = PaiFixtures.calendarPreview(fresh: true)
+        wire["effects"] = (wire["effects"] as? [[String: Any]] ?? []).filter { ($0["kind"] as? String) == "delete" }
+        wire["effects_total"] = 1
+        let deleting = try JSONDecoder().decode(
+            TodoCalendarPreview.self, from: JSONSerialization.data(withJSONObject: wire))
+        let question = TodoCalendarWords.applyQuestion(deleting)
+        XCTAssertTrue(question.deletes)
+        XCTAssertEqual(question.title, "Delete 1 todo?")
+    }
+
+    func testAnUnknownTagSaysWhetherAnythingBelowFitsAndTheStaleStartSaysWhatToRead() {
+        XCTAssertTrue(TodoCalendarTag.unknownNote("ho", suggestions: ["home"]).contains("Tap one below"))
+        XCTAssertTrue(TodoCalendarTag.unknownNote("zzz", suggestions: []).contains("Empty the field"))
+        XCTAssertEqual(TodoCalendarWords.staleAtStart(.moved), "The preview changed. Read it above, then start.")
+    }
 
     func testAnAccountIsNamedByItsUserAndServer() throws {
         let account = try TodosWireSamples.decode(TodoCalendarAccount.self, "calendar-account")

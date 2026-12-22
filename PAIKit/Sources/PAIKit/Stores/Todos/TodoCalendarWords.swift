@@ -72,9 +72,9 @@ public enum TodoCalendarWords {
     public static func hold(_ reason: String) -> String {
         switch reason {
         case "guard": "Stopped by a safety limit"
-        case "calendar_taken": "Another connection syncs this calendar"
-        case "list_locked": "The list is locked"
-        case "principal_changed": "The account behind this sign-in changed"
+        case "calendar_taken": "Stopped: another connection syncs this calendar"
+        case "list_locked": "Stopped: the list is locked"
+        case "principal_changed": "Stopped: the account behind this sign-in changed"
         default: reason
         }
     }
@@ -112,6 +112,35 @@ public enum TodoCalendarWords {
         return "Change \(todos) as the calendar says"
     }
 
+    /// Said at the start button once the preview it would start is not the one the person read.
+    public static func staleAtStart(_ stale: TodoCalendarStore.Stale) -> String {
+        switch stale {
+        case .moved: "The preview changed. Read it above, then start."
+        case .chosen: "Read the list above, then start."
+        }
+    }
+
+    /// What the apply button asks before it runs: the count it names, and whether it deletes.
+    public struct ApplyQuestion: Equatable, Sendable {
+        public let title: String
+        public let message: String
+        /// Some todo is deleted by it.
+        public let deletes: Bool
+    }
+
+    /// The question asked before "apply the stopped changes" changes the person's todos.
+    public static func applyQuestion(_ preview: TodoCalendarPreview?) -> ApplyQuestion {
+        let label = applyLabel(preview)
+        guard let preview, preview.effectsTotal > 0 else {
+            return ApplyQuestion(
+                title: "Apply the stopped changes?", message: "Your todos change as the calendar says.",
+                deletes: false)
+        }
+        let deletes = preview.effects.contains { $0.kind == "delete" }
+        let message = deletes ? "These todos are deleted." : "Your todos change as the calendar says."
+        return ApplyQuestion(title: "\(label)?", message: message, deletes: deletes)
+    }
+
     public static func broken(_ reason: String) -> String {
         switch reason {
         case "list_gone": "The list this calendar syncs was archived or deleted."
@@ -125,9 +154,9 @@ public enum TodoCalendarWords {
 
     public static func brokenNext(_ reason: String) -> String? {
         switch reason {
-        case "list_gone": "Disconnect and connect again with another list. Your todos are untouched."
-        case "tag_gone": "Bring the tag back, or disconnect and connect again."
-        case "role": "It continues by itself once you may change the list again."
+        case "list_gone": "Disconnect and connect again with another list."
+        case "tag_gone": "Bring the tag back and the sync continues by itself, or disconnect and connect again."
+        case "role": "The sync continues by itself once you may change the list again."
         case "calendar_gone": "Disconnect and connect again with the calendar as it is now."
         case "calendar_too_large": "Disconnect and pick a smaller calendar."
         default: nil
@@ -270,6 +299,16 @@ public enum TodoCalendarTag {
         !key(text).isEmpty && match(text, in: names) == nil
     }
 
+    /// What the tag field says about text that names no tag: tags to tap while some still fit, else
+    /// the way out.
+    public static func unknownNote(_ typed: String, suggestions: [String]) -> String {
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if suggestions.isEmpty {
+            return "This list has no tag “\(name)”. Empty the field to take every todo of the list that has a day."
+        }
+        return "“\(name)” is not a tag of this list yet. Tap one below, or keep typing."
+    }
+
     /// The list's tags that contain what is typed, other than the one already typed.
     public static func suggestions(for text: String, in names: [String], limit: Int = 8) -> [String] {
         let wanted = key(text)
@@ -308,6 +347,13 @@ public struct TodoCalendarProblem: Equatable, Sendable {
             return TodoCalendarProblem(code: refusal.code, message: refusal.message, preview: nil)
         }
     }
+
+    /// A stopped link's buttons named a pass that moved; the list now shown is the new one.
+    public static let heldStale = "The stopped changes moved while you were reading. Read the list again, then choose."
+
+    /// A refused password in a form that has no user name field.
+    public static let passwordRefused =
+        "The server refused that password. Use an app password if the account has two-step sign-in."
 
     public static func sentence(code: String?, field: String? = nil, server: String) -> String {
         switch (code, field) {
