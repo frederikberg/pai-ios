@@ -291,3 +291,52 @@ final class DeepLinkInboxTests: XCTestCase {
         XCTAssertTrue(inbox.hasReceived)
     }
 }
+
+/// A push that opens a page elsewhere, and the links a tap follows without asking.
+final class ExternalLinkTests: XCTestCase {
+
+    func testAPushNamingAMapLinkOpensItAndKeepsItsNotification() {
+        let link = DeepLink.from(payload: [
+            DeepLink.openURLKey: "https://www.google.com/maps/dir/?api=1&destination=10.5,-30.25",
+            DeepLink.notificationIDKey: "n1", DeepLink.sessionIDKey: "s1",
+        ])
+        XCTAssertEqual(
+            link,
+            .external(
+                url: URL(string: "https://www.google.com/maps/dir/?api=1&destination=10.5,-30.25")!,
+                notificationID: "n1"))
+        XCTAssertEqual(link?.routes, [])
+    }
+
+    /// Anything but an https page in the key is no page: the push opens what it would without it.
+    func testAPageThatIsNoHttpsLinkFallsBackToTheNotification() {
+        for raw in ["http://www.google.com/maps", "pai://session/s1", "javascript:alert(1)", "", "https://"] {
+            XCTAssertEqual(
+                DeepLink.from(payload: [DeepLink.openURLKey: raw, DeepLink.notificationIDKey: "n1"]),
+                .notification(id: "n1"), raw)
+        }
+    }
+
+    func testMapsAndTheMapPagesOpenWithoutAskingAndLookalikesDoNot() {
+        let trusted = [
+            "https://www.google.com/maps/dir/?api=1&destination=10.5,-30.25",
+            "https://www.google.de/maps/search/?api=1&query=Glascontainer",
+            "https://google.com/maps",
+            "https://maps.google.com/?q=10.5,-30.25",
+            "https://maps.app.goo.gl/abc123",
+            "https://html.frederikberg.net/3f1c/",
+        ]
+        let asked = [
+            "http://www.google.com/maps/dir/",
+            "https://www.google.com/search?q=maps",
+            "https://www.google.com/mapsevil",
+            "https://www.google.com.evil.example/maps/",
+            "https://evilgoogle.com/maps/",
+            "https://maps.google.com.evil.example/",
+            "https://html.frederikberg.net.evil.example/",
+            "https://example.org/maps/",
+        ]
+        for raw in trusted { XCTAssertTrue(TrustedLinks.opensWithoutAsking(URL(string: raw)!), raw) }
+        for raw in asked { XCTAssertFalse(TrustedLinks.opensWithoutAsking(URL(string: raw)!), raw) }
+    }
+}

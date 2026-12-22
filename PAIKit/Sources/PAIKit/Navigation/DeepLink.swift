@@ -53,6 +53,12 @@ public enum DeepLink: Equatable, Sendable, Hashable {
     /// The Trainer app. `typing` asks for its composer with the keyboard up, which is what the
     /// Control Center control and the Open Trainer action open; a URL never carries it.
     case trainer(typing: Bool = false)
+    /// A page outside the app that a tapped push asks for in place of the app's own screen: the
+    /// Google Maps link of an answer the person waited for (pai-cloud `notifications.map_link`).
+    /// `notificationID` is the push's own notification, read once the page is open, since the
+    /// session that would have read it is never shown. Opened by `RootView`, so ``routes`` is
+    /// empty.
+    case external(url: URL, notificationID: String?)
 
     /// Todos' home.
     public static let todosHome = DeepLink.todos(page: nil, todo: nil)
@@ -79,6 +85,7 @@ public enum DeepLink: Equatable, Sendable, Hashable {
         case .todos(let page?, _): return [.todosPage(page)]
         case .todos(nil, _): return [.todos]
         case .trainer: return [.trainer]
+        case .external: return []
         }
     }
 
@@ -95,7 +102,8 @@ public enum DeepLink: Equatable, Sendable, Hashable {
         case .quickActions, .sessions, .alarm, .newTodo, .describeTodo, .trainer: return true
         // The todo opens as a sheet of its own, which another one presented would hide.
         case .todos(_, .some): return true
-        case .session, .note, .notesList, .createSession, .notification, .browser, .reports, .weather, .todos:
+        case .session, .note, .notesList, .createSession, .notification, .browser, .reports, .weather, .todos,
+            .external:
             return false
         }
     }
@@ -133,6 +141,8 @@ extension DeepLink {
     /// A nudge's push: the number of the todo it is about (the first one when several nudges are
     /// due in the same minute and arrive as one push).
     public static let todoNumberKey = "pai_todo_number"
+    /// An https page the push opens instead of a screen of the app (``external(url:notificationID:)``).
+    public static let openURLKey = "pai_open_url"
 
     /// Reads a link out of a notification's `userInfo`.
     ///
@@ -142,13 +152,19 @@ extension DeepLink {
     /// tested.
     ///
     /// Checked in a fixed order for a payload naming more than one: the alarm id first, since an
-    /// alarm push exists only to be stopped; then the notification id,
+    /// alarm push exists only to be stopped; then an https page to open, which the backend names
+    /// only where it is what the reader came for; then the notification id,
     /// since that is what every push this app currently sends for an agent or alert notification
     /// actually carries; then session, then note — a push about a session that also mentions a
     /// note is still about the session, and silently picking the other one would send the reader
     /// somewhere they did not ask to go.
     public static func from(payload: [String: String]) -> DeepLink? {
         if let id = payload[alarmIDKey], !id.isEmpty { return .alarm(id: id) }
+        if let raw = payload[openURLKey], let url = URL(string: raw), url.scheme?.lowercased() == "https",
+            url.host?.isEmpty == false
+        {
+            return .external(url: url, notificationID: payload[notificationIDKey].flatMap { $0.isEmpty ? nil : $0 })
+        }
         if let number = payload[todoNumberKey].flatMap(Int.init), number > 0 {
             return .todos(page: nil, todo: number)
         }
@@ -366,6 +382,8 @@ extension DeepLink {
         case .describeTodo: return URL(string: "pai://describetodo")
         case .todos: return URL(string: "pai://todos")
         case .trainer: return URL(string: "pai://trainer")
+        // Someone else's page is no place in this app: nothing to keep as a shortcut.
+        case .external: return nil
         }
     }
 
