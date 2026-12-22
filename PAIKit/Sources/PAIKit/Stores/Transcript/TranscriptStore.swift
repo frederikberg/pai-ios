@@ -44,6 +44,8 @@ public final class TranscriptStore {
     /// session's number — a reader falls back to the session's own persisted token count
     /// instead, never to this map.
     public internal(set) var sessionTokens: [String: Int] = [:]
+    /// The last Hermes spend the stream reported, per session; absent for a session with none.
+    public internal(set) var hermesSpend: [String: HermesSpend] = [:]
     /// Keyed like `sessionTokens` and for the same reason: a scalar here showed the previous
     /// session's connection/spinner state on screen until the newly-switched-to session's first
     /// status event arrived and overwrote it. Carries strictly more than a plain "socket is open"
@@ -457,6 +459,7 @@ public final class TranscriptStore {
             messages.removeValue(forKey: oldest)
             windows.removeValue(forKey: oldest)
             sessionTokens.removeValue(forKey: oldest)
+            hermesSpend.removeValue(forKey: oldest)
             pendingMessages.removeValue(forKey: oldest)
             delivery.removeValue(forKey: oldest)
             sseActivity.removeValue(forKey: oldest)

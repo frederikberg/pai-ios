@@ -10,6 +10,7 @@ extension TranscriptStore {
         foldLiveEntries(sessionId: sessionId, entries: event.entries)
         evictOldSessions()
         if let tokens = event.sessionTokens { sessionTokens[sessionId] = tokens }
+        if let spend = event.hermesSpend { hermesSpend[sessionId] = spend }
         reconcilePending(sessionId)
     }
 
@@ -20,6 +21,7 @@ extension TranscriptStore {
         foldLiveEntries(sessionId: sessionId, entries: event.entries)
         evictOldSessions()
         if let tokens = event.sessionTokens { sessionTokens[sessionId] = tokens }
+        if let spend = event.hermesSpend { hermesSpend[sessionId] = spend }
         reconcilePending(sessionId)
     }
 
