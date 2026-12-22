@@ -560,7 +560,8 @@ if want todos-screens; then
   # day, the same with "no date", the add sheet describing in plain words, Browse, a todo's
   # screen with its rendered description, its nudges with a default one, the sheet that adds a
   # subtask read with chips, the toast with Undo after a tick, the switcher with a typed name, Todos'
-  # settings and its sections (Help among them) with the form for a new view, the add sheet holding thirty files, the
+  # settings and its sections (Help among them, Calendar in each of its states and connect steps, and as
+  # a guest) with the form for a new view, the add sheet holding thirty files, the
   # search that moves a todo under another, Upcoming, a list and Upcoming with todos selected and the
   # selection's bar (once with its tag picker open), the Logbook, search, and the desk being arranged,
   # each light and dark. The add sheet is also photographed with a picker where the keyboard
@@ -612,6 +613,17 @@ if want todos-screens; then
   todos_screen settings-views "todosSettings=views todosSettingsViews=7" -PaiFixtureRoute todos -PaiFixtureTodosSettings views
   todos_screen settings-help "todosSettings=help todosHelpTopics=7" -PaiFixtureRoute todos -PaiFixtureTodosSettings help
   todos_screen settings-view-new "todosSettingsView=new" -PaiFixtureRoute todos -PaiFixtureTodosSettings view-new
+  todos_screen settings-calendar-empty "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar empty
+  todos_screen settings-calendar-connected "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connected
+  todos_screen settings-calendar-held "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar held
+  todos_screen settings-calendar-refused "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar refused
+  todos_screen settings-calendar-broken "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar broken
+  todos_screen settings-calendar-closing "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar closing
+  todos_screen settings-calendar-connect-1 "todosSettings=calendar todosCalendar=connect-account" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connect-1
+  todos_screen settings-calendar-connect-2 "todosSettings=calendar todosCalendar=connect-calendar" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connect-2
+  todos_screen settings-calendar-connect-3 "todosSettings=calendar todosCalendar=connect-scope" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connect-3
+  todos_screen settings-calendar-connect-4 "todosSettings=calendar todosCalendar=connect-preview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connect-4
+  todos_screen settings-calendar-guest "todosSettings=calendar todosCalendar=overview" -PaiFixtureRoute todos -PaiFixtureTodosSettings calendar -PaiFixtureTodosCalendar connected -PaiFixtureRole guest
   todos_screen add-files "todosAddMode=line todosAddFiles=30" -PaiFixtureRoute todos -PaiFixtureTodosAdd "Send the scans" -PaiFixtureTodosFiles 30
   todos_screen sheet-move "todosSheet=T-9" -PaiFixtureRoute todosList -PaiFixtureTodosOpen -PaiFixtureTodosPicker parent -PaiFixtureTodosSearch plumber
   todos_screen tick-undo "todosUndoToast=shown" -PaiFixtureRoute todos -PaiFixtureTodosTick

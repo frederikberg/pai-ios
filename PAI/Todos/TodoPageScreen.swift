@@ -727,9 +727,15 @@ struct TodoBrowseScreen: View {
         Button {
             showsSettings = true
         } label: {
-            Label("Settings", systemImage: "gearshape")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+            HStack {
+                Label("Settings", systemImage: "gearshape")
+                Spacer(minLength: 8)
+                if environment.todos.me?.calendarAttention == true {
+                    TodoCalendarAttentionDot()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

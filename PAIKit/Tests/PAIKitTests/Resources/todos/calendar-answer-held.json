@@ -1,0 +1,163 @@
+{
+  "accounts": [
+    {
+      "id": "0190f000-0000-7000-8000-000000002561",
+      "label": "Nextcloud",
+      "server_url": "https://cloud.example.org",
+      "username": "sam",
+      "state": "sign_in_refused",
+      "last_error": "The server refused the sign-in.",
+      "hosts": [
+        "cloud.example.org"
+      ],
+      "created_at": "2026-12-22T09:30:00.123456+00:00"
+    }
+  ],
+  "links": [
+    {
+      "id": "0190f000-0000-7000-8000-000000002817",
+      "account_id": "0190f000-0000-7000-8000-000000002561",
+      "calendar_url": "https://cloud.example.org/remote.php/dav/calendars/sam/todos/",
+      "calendar_name": "Todos",
+      "list_id": "0190f000-0000-7000-8000-000000003073",
+      "tag": null,
+      "options": {
+        "keep_done": true,
+        "on_deleted": "unschedule",
+        "import_new": true
+      },
+      "state": "held",
+      "hold": {
+        "reason": "guard",
+        "message": "Eleven events disappeared at once, so nothing was written.",
+        "since": "2026-12-22T09:31:10.000001+00:00",
+        "preview": {
+          "id": "pv-7f3a",
+          "link_id": "0190f000-0000-7000-8000-000000002817",
+          "creates": 40,
+          "updates": 0,
+          "removes": 0,
+          "paired": 2,
+          "effects": [
+            {
+              "kind": "move",
+              "todo_id": "0190f000-0000-7000-8000-000000000119",
+              "todo_number": 12,
+              "title": "Call the plumber",
+              "text": "Moves to Fri 25 Dec 17:00."
+            },
+            {
+              "kind": "import",
+              "todo_id": "0190f000-0000-7000-8000-000000000120",
+              "todo_number": null,
+              "title": "Dentist",
+              "text": "A new todo from the event on 28 Dec."
+            }
+          ],
+          "effects_total": 2,
+          "importable": 5,
+          "left_alone": [
+            {
+              "reason": "repeat",
+              "count": 3,
+              "items": [
+                {
+                  "uid": "uid-repeat-0",
+                  "title": "Standup",
+                  "day": "2026-12-23"
+                },
+                {
+                  "uid": "uid-repeat-1",
+                  "title": "Pilates",
+                  "day": null
+                }
+              ]
+            },
+            {
+              "reason": "guests",
+              "count": 1,
+              "items": [
+                {
+                  "uid": "uid-guests-0",
+                  "title": "Dinner with Kim",
+                  "day": "2026-12-24"
+                }
+              ]
+            }
+          ],
+          "other_connection": {
+            "count": 3,
+            "newest": "2026-12-01T08:00:00+00:00"
+          },
+          "timezone": "Europe/Berlin",
+          "zone_warning": "The calendar says Europe/London.",
+          "shared_with": 2,
+          "guard": null
+        }
+      },
+      "broken": null,
+      "counts": {
+        "synced": 38,
+        "held": 1,
+        "left_alone": 4,
+        "frozen": 6,
+        "waiting": 0
+      },
+      "held_pairs": [
+        {
+          "uid": "pai-todos-0190f000-aaaaaaaa",
+          "todo_id": "0190f000-0000-7000-8000-000000000119",
+          "todo_number": 12,
+          "title": "Call the plumber",
+          "reason": "repeat",
+          "lift": "Remove the repeat in the calendar.",
+          "since": "2026-12-22T09:30:00.123456+00:00"
+        }
+      ],
+      "left_alone": [
+        {
+          "reason": "repeat",
+          "count": 3,
+          "items": [
+            {
+              "uid": "uid-repeat-0",
+              "title": "Standup",
+              "day": "2026-12-23"
+            },
+            {
+              "uid": "uid-repeat-1",
+              "title": "Pilates",
+              "day": null
+            }
+          ]
+        },
+        {
+          "reason": "guests",
+          "count": 1,
+          "items": [
+            {
+              "uid": "uid-guests-0",
+              "title": "Dinner with Kim",
+              "day": "2026-12-24"
+            }
+          ]
+        }
+      ],
+      "closing_left": null,
+      "session_id": "0190f000-0000-7000-8000-000000003329",
+      "last_pass_at": "2026-12-22T09:30:00.123456+00:00",
+      "last_ok_at": "2026-12-22T09:30:00.123456+00:00",
+      "last_error": null,
+      "created_at": "2026-12-22T09:30:00.123456+00:00"
+    }
+  ],
+  "limits": {
+    "accounts": 3,
+    "links": 10,
+    "calendar_items": 5000
+  },
+  "suggested_hosts": [
+    "cloud.example.org"
+  ],
+  "timezone": "Europe/Berlin"
+}

@@ -1158,8 +1158,9 @@ public final class TodosStore {
         retryDelaysSeconds[min(failures, retryDelaysSeconds.count - 1)]
     }
 
+    /// Reads `/me` again: where settings, and the calendar's attention mark, live.
     @discardableResult
-    private func refreshMe() async -> Bool {
+    public func refreshMe() async -> Bool {
         guard let backend else { return false }
         do {
             adoptMe(try await backend.todosMe())

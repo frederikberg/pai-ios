@@ -62,6 +62,7 @@
         static let todosSubtaskFlag = "-PaiFixtureTodosSubtask"
         static let todosSwitchFlag = "-PaiFixtureTodosSwitch"
         static let todosSettingsFlag = "-PaiFixtureTodosSettings"
+        static let todosCalendarFlag = "-PaiFixtureTodosCalendar"
         static let feedbackFlag = "-PaiFixtureFeedback"
         static let encryptionFlag = "-PaiFixtureEncryption"
 
@@ -341,6 +342,13 @@
         /// view (`view-new`), or the section list for `all`.
         public static func requestedTodosSettings(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
             value(for: todosSettingsFlag, in: arguments)
+        }
+
+        /// `-PaiFixtureTodosCalendar <state>`: the Calendar section of Todos' settings starts in that state:
+        /// `empty`, `connected`, `held`, `refused`, `broken` or `closing`; `connect-1` to `connect-4` start it
+        /// empty with the connect steps walked to that step.
+        public static func requestedTodosCalendar(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
+            value(for: todosCalendarFlag, in: arguments)
         }
 
         /// `-PaiFixtureFeedback <words>`: a session screen opens its feedback sheet with these words

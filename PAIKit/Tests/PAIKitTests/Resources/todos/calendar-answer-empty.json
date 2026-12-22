@@ -1,0 +1,13 @@
+{
+  "accounts": [],
+  "links": [],
+  "limits": {
+    "accounts": 3,
+    "links": 10,
+    "calendar_items": 5000
+  },
+  "suggested_hosts": [
+    "cloud.example.org"
+  ],
+  "timezone": "Europe/Berlin"
+}

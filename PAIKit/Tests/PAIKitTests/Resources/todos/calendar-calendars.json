@@ -1,0 +1,26 @@
+{
+  "calendars": [
+    {
+      "url": "https://cloud.example.org/remote.php/dav/calendars/sam/personal/",
+      "name": "Personal",
+      "color": "#0082c9",
+      "items": 123,
+      "shared_with": 0,
+      "writable": true,
+      "holds_events": true,
+      "linked": false,
+      "too_large": false
+    },
+    {
+      "url": "https://cloud.example.org/remote.php/dav/calendars/sam/family/",
+      "name": "Family",
+      "color": null,
+      "items": null,
+      "shared_with": 2,
+      "writable": true,
+      "holds_events": true,
+      "linked": false,
+      "too_large": false
+    }
+  ]
+}

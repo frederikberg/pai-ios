@@ -193,7 +193,7 @@ extension PaiApiClient: TodosBackend {
             ?? value
     }
 
-    private func todosSend<T: Decodable>(
+    func todosSend<T: Decodable>(
         _ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil, source: TodosSource = .ios
     ) async throws -> T {
         // `X-Todos-Actor-Label` stays unset: the server derives a person's label and refuses the

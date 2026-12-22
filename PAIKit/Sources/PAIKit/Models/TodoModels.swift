@@ -570,9 +570,13 @@ public struct TodosMeAnswer: Codable, Equatable, Sendable {
     public let seq: Int
     /// How many phones and browsers this person's nudges go to; 0 means a nudge reaches nobody.
     public let nudgeDevices: Int?
+    /// A calendar link or pair of this person needs them (a held link, a refused sign-in); absent
+    /// from a server without the calendar sync.
+    public var calendarAttention: Bool?
 
     enum CodingKeys: String, CodingKey {
         case principal, lists, prefs, views, tags, seq
+        case calendarAttention = "calendar_attention"
         case nudgeDevices = "nudge_devices"
         case userId = "user_id"
         case displayName = "display_name"
@@ -1014,9 +1018,11 @@ public struct TodosErrorBody: Codable, Equatable, Sendable {
     public let reason: String?
     /// `undo_conflict`: the fields changed since the change being undone.
     public let fields: [String]?
+    /// `preview_stale` (calendar sync): the preview as it is now.
+    public var preview: TodoCalendarPreview?
 
     enum CodingKeys: String, CodingKey {
-        case error, message, field, needs, ref, todo, current, since, index, op, reason, fields
+        case error, message, field, needs, ref, todo, current, since, index, op, reason, fields, preview
         case listId = "list_id"
     }
 }

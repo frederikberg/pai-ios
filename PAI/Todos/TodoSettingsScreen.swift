@@ -27,6 +27,10 @@ struct TodoSettingsScreen: View {
                                 Text(section.title).foregroundStyle(PaiPalette.Semantic.textStrong)
                                 Text(section.hint).font(.caption).foregroundStyle(PaiPalette.Semantic.textMuted)
                             }
+                            if section == .calendar, store.me?.calendarAttention == true {
+                                Spacer(minLength: 8)
+                                TodoCalendarAttentionDot()
+                            }
                         }
                         .padding(.vertical, 2)
                     }
@@ -55,7 +59,7 @@ struct TodoSettingsScreen: View {
 
 /// The sections, in the web's order.
 enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
-    case general, nudges, lists, tags, views, help
+    case general, nudges, lists, tags, views, calendar, help
 
     var id: String { rawValue }
 
@@ -66,6 +70,7 @@ enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lists: "Lists"
         case .tags: "Tags"
         case .views: "Views"
+        case .calendar: "Calendar"
         case .help: "Help"
         }
     }
@@ -77,6 +82,7 @@ enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lists: "Where todos live, and who shares them"
         case .tags: "Colours, quiet tags, merging and deleting"
         case .views: "New views, their names, order and favourites"
+        case .calendar: "Show todos with a day in a calendar, and take its changes back"
         case .help: "Fields, asleep and awake, searching, subtasks, scopes, the desk"
         }
     }
@@ -88,6 +94,7 @@ enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lists: "list.bullet"
         case .tags: "number"
         case .views: "star"
+        case .calendar: "calendar"
         case .help: "questionmark.circle"
         }
     }
@@ -99,6 +106,7 @@ enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lists: .blue
         case .tags: .violet
         case .views: .amber
+        case .calendar: .teal
         case .help: .green
         }
     }
@@ -116,6 +124,7 @@ enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lists: TodoListsSettings()
         case .tags: TodoTagsSettings()
         case .views: TodoViewsSettings()
+        case .calendar: TodoCalendarScreen()
         case .help: TodoHelpScreen()
         }
     }
