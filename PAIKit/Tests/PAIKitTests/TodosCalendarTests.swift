@@ -555,6 +555,14 @@ final class TodosCalendarTests: XCTestCase {
         }
     }
 
+    /// A SwiftUI `Picker` and `.tag` need `Hashable`, which only the app target's compile checks;
+    /// this keeps the choice types that screens pick between honest on Linux.
+    func testTheChoicesAScreenPicksBetweenAreHashable() {
+        let deleted: Set<TodoCalendarOnDeleted> = [.unschedule, .delete]
+        let existing: Set<TodoCalendarExisting> = [.leave, .fromToday]
+        XCTAssertEqual(deleted.count + existing.count, 4)
+    }
+
     // MARK: - Words
 
     func testTimesAreToldRelatively() {

@@ -50,7 +50,7 @@ public enum TodoCalendarLinkState: TodosWireEnum {
 }
 
 /// What deleting an event in the calendar does to its todo.
-public enum TodoCalendarOnDeleted: TodosWireEnum {
+public enum TodoCalendarOnDeleted: TodosWireEnum, Hashable {
     case unschedule, delete
     case unrecognized(String)
 
