@@ -671,6 +671,13 @@ struct RootView: View {
             }
             return
         }
+        // A push whose answer is a page elsewhere (a Google Maps route) opens it instead of a screen
+        // here; the notification it came with is read, since no screen of the app shows it.
+        if case .external(let url, let notificationID) = link {
+            UIApplication.shared.open(url)
+            if let notificationID { Task { await connection.notifications.markRead(notificationID) } }
+            return
+        }
         // `.notification` is the one case `DeepLink.routes` cannot answer on its own — see its
         // doc comment. Resolving it needs a network round trip, so it gets its own path instead
         // of the synchronous `enter(link.routes)` every other case uses.

@@ -407,6 +407,38 @@ final class LocationCaptureTests: XCTestCase {
         XCTAssertTrue(store.keepsHistory)
     }
 
+    /// A location-request push can relaunch the app into the background, where nothing has read
+    /// the settings or the sign-ins yet: the phone must still know it is the picked one from what
+    /// the last run kept, or it answers the ask with nothing.
+    @MainActor
+    func testARelaunchThatReadNothingYetStillKnowsItIsThePickedPhoneAndSends() async {
+        let cache = SettingsInMemoryKeyValueStore()
+        let api = FakeLocationApi()
+        var response = try! JSONDecoder().decode(
+            SettingsResponse.self, from: Data(PaiFixtures.settingsRegistryOwner.utf8))
+        var person = response.person
+        person["location_sign_in_id"] = .string("me")
+        response = SettingsResponse(schema: response.schema, person: person, instance: response.instance)
+        let firstRun = SettingsRegistryStore(api: FakeSettingsRegistryApi(response: response), cache: cache)
+        await firstRun.load()
+        let earlier = LocationReportStore(
+            api: api, settings: firstRun, cache: cache, queue: LocationQueue(fileURL: queueFile),
+            placeName: { _, _ in nil }, capabilities: { Capabilities(role: .owner) })
+        await earlier.resolveCurrentSignIn()
+
+        // The relaunch: the same on-disk cache, no settings read and no sign-in list asked for.
+        let settings = SettingsRegistryStore(api: FakeSettingsRegistryApi(response: response), cache: cache)
+        let store = LocationReportStore(
+            api: api, settings: settings, cache: cache, queue: LocationQueue(fileURL: queueFile),
+            placeName: { _, _ in nil }, capabilities: { .unknown })
+
+        XCTAssertTrue(store.usesThisDevice)
+        let reached = await store.report(fix())
+        XCTAssertTrue(reached)
+        let posted = await api.posted
+        XCTAssertEqual(posted.count, 1)
+    }
+
     @MainActor
     func testANewPlacesVersionInAnAnswerReadsThePlacesAgainAndTellsTheAppleHalf() async {
         let api = FakeLocationApi(version: "v1", places: [MonitoredPlace(id: "p1", lat: 10, lon: -30, radiusM: 300)])

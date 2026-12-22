@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Opens a link into the backend's own Browser or Reports app as its native screen (see
 /// ``BrowserLink``, ``ReportLink``),
+/// opens Google Maps and the agents' map pages at once (``TrustedLinks``),
 /// and asks before leaving the app for any other `http`/`https` link — a touchscreen tap can land on a link
 /// by accident where a mouse click rarely does, so an https link gets the same confirmation
 /// style a note-to-note wikilink already has in ``NoteBodyView``, rather than opening immediately.
@@ -68,6 +69,8 @@ struct ConfirmedLinkOpening: ViewModifier {
                         return .handled
                     }
                     guard url.scheme == "http" || url.scheme == "https" else { return .systemAction }
+                    // A route or a map an agent answered with is followed in one tap.
+                    if TrustedLinks.opensWithoutAsking(url) { return .systemAction }
                     pendingExternalURL = url
                     return .handled
                 }
