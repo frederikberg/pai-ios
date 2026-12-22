@@ -31,12 +31,14 @@
         {
           "uid": "uid-repeat-0",
           "title": "Standup",
-          "day": "2026-12-23"
+          "day": "2026-12-23",
+          "importable": false
         },
         {
           "uid": "uid-repeat-1",
           "title": "Pilates",
-          "day": null
+          "day": null,
+          "importable": false
         }
       ]
     },
@@ -47,7 +49,8 @@
         {
           "uid": "uid-guests-0",
           "title": "Dinner with Kim",
-          "day": "2026-12-24"
+          "day": "2026-12-24",
+          "importable": false
         }
       ]
     }

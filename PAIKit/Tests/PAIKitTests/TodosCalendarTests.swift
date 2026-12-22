@@ -13,6 +13,8 @@ actor FakeCalendarBackend: TodosCalendarBackend {
     private(set) var startRequests: [TodoCalendarStartRequest] = []
     private(set) var linkRequests: [TodoCalendarLinkRequest] = []
     private(set) var resolveRequests: [TodoCalendarResolveRequest] = []
+    private(set) var previewAsks: [(existing: TodoCalendarExisting?, pairs: [String]?)] = []
+    private(set) var patches: [TodoCalendarLinkPatch] = []
     private(set) var signIns = 0
 
     /// Answers of `calendarRead`, in order; the last repeats.
@@ -21,7 +23,16 @@ actor FakeCalendarBackend: TodosCalendarBackend {
     var startError: Error?
     var syncSample = "calendar-sync-busy"
     var resolveError: Error?
+    var calendarsError: Error?
+    var passwordError: Error?
+    /// The stale answers of `calendarStart`, in order, before one that runs.
+    var previewSample = "calendar-preview"
+    var resolveSample: String?
 
+    func set(calendarsError: Error?) { self.calendarsError = calendarsError }
+    func set(passwordError: Error?) { self.passwordError = passwordError }
+    func set(previewSample: String) { self.previewSample = previewSample }
+    func set(resolveSample: String?) { self.resolveSample = resolveSample }
     func set(reads: [String]) { self.reads = reads }
     func set(signInError: Error?) { self.signInError = signInError }
     func set(startError: Error?) { self.startError = startError }
@@ -52,11 +63,18 @@ actor FakeCalendarBackend: TodosCalendarBackend {
         -> TodoCalendarAccount
     {
         calls.append("setPassword")
+        if let passwordError { throw passwordError }
+        return try sample("calendar-account")
+    }
+
+    func calendarForgetAccount(accountId: String) async throws -> TodoCalendarAccount {
+        calls.append("forget:\(accountId)")
         return try sample("calendar-account")
     }
 
     func calendarCalendars(accountId: String) async throws -> TodoCalendarsAnswer {
         calls.append("calendars")
+        if let calendarsError { throw calendarsError }
         return try sample("calendar-calendars")
     }
 
@@ -71,14 +89,18 @@ actor FakeCalendarBackend: TodosCalendarBackend {
         return try sample("calendar-link-preview")
     }
 
-    func calendarPatchLink(id: String, paused: Bool) async throws -> TodoCalendarLink {
-        calls.append("patch:\(paused)")
+    func calendarPatchLink(id: String, _ patch: TodoCalendarLinkPatch) async throws -> TodoCalendarLink {
+        calls.append("patch")
+        patches.append(patch)
         return try connected()
     }
 
-    func calendarPreview(linkId: String) async throws -> TodoCalendarPreview {
+    func calendarPreview(linkId: String, existing: TodoCalendarExisting?, pairs: [String]?) async throws
+        -> TodoCalendarPreview
+    {
         calls.append("preview")
-        return try sample("calendar-preview")
+        previewAsks.append((existing, pairs))
+        return try sample(previewSample)
     }
 
     func calendarStart(linkId: String, _ request: TodoCalendarStartRequest) async throws -> TodoCalendarSyncAnswer {
@@ -94,6 +116,7 @@ actor FakeCalendarBackend: TodosCalendarBackend {
         calls.append("resolve")
         resolveRequests.append(request)
         if let resolveError { throw resolveError }
+        if let resolveSample { return try sample(resolveSample) }
         return TodoCalendarSyncAnswer(status: .ran, link: try connected())
     }
 
@@ -148,7 +171,7 @@ final class TodosCalendarTests: XCTestCase {
     private func storeAtPreview(_ backend: FakeCalendarBackend) async -> TodoCalendarStore {
         let store = await storeAtCalendars(backend)
         await store.continueFromCalendar()
-        await store.continueFromScope()
+        await store.continueFromScope(knownTags: [])
         return store
     }
 
@@ -334,7 +357,7 @@ final class TodosCalendarTests: XCTestCase {
         let store = await storeAtCalendars(backend)
         await store.continueFromCalendar()
         store.setScope(listId: "list-2", tag: "  work ")
-        await store.continueFromScope()
+        await store.continueFromScope(knownTags: ["work"])
         XCTAssertEqual(store.wizard?.step, .preview)
         let requests = await backend.linkRequests
         let request = try XCTUnwrap(requests.first)
@@ -353,7 +376,7 @@ final class TodosCalendarTests: XCTestCase {
         let early = await backend.startRequests
         XCTAssertEqual(early.count, 0)
         store.chooseBesideOther(true)
-        store.chooseExisting(.fromToday)
+        await store.chooseExisting(.fromToday)
         XCTAssertEqual(store.wizard?.canStart, true)
         await store.start()
         let starts = await backend.startRequests
@@ -371,20 +394,69 @@ final class TodosCalendarTests: XCTestCase {
         await backend.set(startError: try refusal("calendar-error-409-preview_stale", status: 409))
         await store.start()
         XCTAssertNotNil(store.wizard, "the steps stay open")
-        XCTAssertEqual(store.wizard?.stale, true)
+        XCTAssertEqual(store.wizard?.stale, .moved)
         XCTAssertEqual(store.wizard?.besideOther, false, "an explicit choice is asked again on the new preview")
     }
 
-    func testBackFromThePreviewRemovesItsLinkAndListsTheCalendarsAgain() async throws {
+    func testBackFromThePreviewReopensStepThreeWithTheLinksOwnChoices() async throws {
         let backend = FakeCalendarBackend()
         let store = await storeAtPreview(backend)
-        await store.backFromPreview()
+        store.backFromPreview()
+        XCTAssertEqual(store.wizard?.step, .scope)
+        XCTAssertNotNil(store.wizard?.link, "the link stays until another list or tag replaces it")
+        XCTAssertEqual(store.wizard?.revising, true)
+        XCTAssertEqual(store.wizard?.listId, store.wizard?.link?.listId)
+        let removed = await backend.disconnects
+        XCTAssertEqual(removed.count, 0)
+        store.backToPreview()
+        XCTAssertEqual(store.wizard?.step, .preview)
+    }
+
+    func testTheSameListAndTagKeepTheLinkAndChangeItsOptionsOnly() async throws {
+        let backend = FakeCalendarBackend()
+        let store = await storeAtPreview(backend)
+        store.backFromPreview()
+        store.setScope(options: TodoCalendarOptions(keepDone: false, onDeleted: .delete, importNew: false))
+        await store.continueFromScope(knownTags: [])
+        let patches = await backend.patches
+        XCTAssertEqual(patches.count, 1)
+        XCTAssertEqual(patches[0].options?.keepDone, false)
+        XCTAssertNil(patches[0].paused, "only the options are sent")
+        let calls = await backend.calls
+        XCTAssertEqual(calls.filter { $0 == "createLink" }.count, 1, "no second link")
+        XCTAssertEqual(calls.filter { $0 == "disconnect" }.count, 0)
+        XCTAssertEqual(store.wizard?.step, .preview)
+    }
+
+    func testAnotherListReplacesTheLinkAndTheOldOneIsDisconnectedFirst() async throws {
+        let backend = FakeCalendarBackend()
+        let store = await storeAtPreview(backend)
+        store.backFromPreview()
+        store.setScope(listId: "list-other")
+        await store.continueFromScope(knownTags: [])
         let removed = await backend.disconnects
         XCTAssertEqual(removed.count, 1)
         XCTAssertEqual(removed[0].remove, false)
-        XCTAssertEqual(removed[0].dry, false)
-        XCTAssertEqual(store.wizard?.step, .calendar)
-        XCTAssertNil(store.wizard?.link)
+        let requests = await backend.linkRequests
+        XCTAssertEqual(requests.map(\.list).last, "list-other")
+        XCTAssertEqual(store.wizard?.step, .preview)
+    }
+
+    func testATagIsSentInTheListsSpellingAndATagItLacksIsRefusedBeforeAnyRequest() async throws {
+        let backend = FakeCalendarBackend()
+        let store = await storeAtCalendars(backend)
+        await store.continueFromCalendar()
+        store.setScope(tag: "@errands")
+        await store.continueFromScope(knownTags: ["Home"])
+        XCTAssertEqual(store.wizard?.step, .scope)
+        XCTAssertEqual(store.wizard?.problem, "This list has no such tag. Pick one of its tags, or empty the field.")
+        var calls = await backend.calls
+        XCTAssertFalse(calls.contains("createLink"))
+        await store.continueFromScope(knownTags: ["Home", "Errands"])
+        calls = await backend.calls
+        XCTAssertTrue(calls.contains("createLink"))
+        let requests = await backend.linkRequests
+        XCTAssertEqual(requests.first?.tag, "Errands")
     }
 
     func testLeavingTheStepsRemovesALinkMadeForThePreviewOnly() async throws {
@@ -400,6 +472,122 @@ final class TodosCalendarTests: XCTestCase {
         XCTAssertNil(late.wizard)
     }
 
+    func testChoosingWhatHappensToExistingEventsReadsThePreviewAgainForThatChoice() async throws {
+        let backend = FakeCalendarBackend()
+        let store = await storeAtPreview(backend)
+        var asks = await backend.previewAsks
+        XCTAssertEqual(asks.last?.existing, .leave)
+        await store.chooseExisting(.fromToday)
+        asks = await backend.previewAsks
+        XCTAssertEqual(asks.last?.existing, .fromToday)
+        XCTAssertEqual(asks.count, 2)
+        await store.chooseExisting(.fromToday)
+        asks = await backend.previewAsks
+        XCTAssertEqual(asks.count, 2, "the same choice asks nothing")
+        XCTAssertEqual(store.wizard?.offered, 5)
+    }
+
+    func testAStartRefusedOnlyForTheTodosTheChoiceMakesIsSaidAsSuch() async throws {
+        let backend = FakeCalendarBackend()
+        let store = await storeAtPreview(backend)
+        store.chooseBesideOther(true)
+        await backend.set(startError: try refusal("calendar-error-409-preview_stale-chosen", status: 409))
+        await store.start()
+        XCTAssertEqual(
+            store.wizard?.stale, .moved, "left alone as chosen: more todos than before is the calendar moving")
+
+        await store.chooseExisting(.fromToday)
+        XCTAssertNil(store.wizard?.stale, "a preview read on purpose is not a stale one")
+        store.chooseBesideOther(true)
+        await store.start()
+        XCTAssertEqual(store.wizard?.stale, .chosen, "from today on: the todos that choice makes are what is new")
+        XCTAssertEqual(store.wizard?.preview?.effects.filter { $0.kind == "import" }.count, 2)
+    }
+
+    // MARK: - The password and the accounts
+
+    func testOnlyARefusedPasswordIsTypedAgain() async throws {
+        let backend = FakeCalendarBackend()
+        await backend.set(signInError: try refusal("calendar-error-400-calendar_sign_in", status: 400))
+        let store = makeStore(backend)
+        store.beginConnect(defaultList: "list-1")
+        await store.signIn(address: "cloud.example.org", username: "sam", password: secret)
+        XCTAssertEqual(store.wizard?.passwordRefused, true)
+        XCTAssertEqual(store.wizard?.signInFailures, 1)
+
+        let unreachable = TodosApiError(
+            statusCode: 400, body: .plain("calendar_unreachable", "The server did not answer."))
+        await backend.set(signInError: unreachable)
+        await store.signIn(address: "cloud.example.org", username: "sam", password: secret)
+        XCTAssertEqual(store.wizard?.passwordRefused, false, "a wrong address says nothing about the password")
+        XCTAssertEqual(store.wizard?.signInFailures, 2)
+    }
+
+    func testASignInStoresTheAccountSoBackFindsItAmongTheAccounts() async throws {
+        let backend = FakeCalendarBackend()
+        let store = await storeAtCalendars(backend)
+        let calls = await backend.calls
+        XCTAssertTrue(calls.contains("read"), "the section is read after the sign-in")
+        store.backToAccount()
+        XCTAssertEqual(store.wizard?.step, .account)
+        XCTAssertEqual(store.answer?.accounts.count, 1)
+    }
+
+    func testAStoredPasswordTheServerRefusesIsAskedForAtStepTwoAndTheListIsReadAgain() async throws {
+        let backend = FakeCalendarBackend()
+        await backend.set(calendarsError: try refusal("calendar-error-400-calendar_sign_in", status: 400))
+        let store = makeStore(backend)
+        let account = try TodosWireSamples.decode(TodoCalendarAccount.self, "calendar-account")
+        store.beginConnect(defaultList: "list-1")
+        await store.chooseAccount(account)
+        XCTAssertEqual(store.wizard?.needsPassword, true)
+        XCTAssertNil(store.wizard?.problem, "asked for in place, not as an error")
+        XCTAssertEqual(store.wizard?.step, .calendar)
+
+        await backend.set(calendarsError: nil)
+        let outcome = await store.setPassword(accountId: account.id, password: secret)
+        XCTAssertEqual(outcome, .saved)
+        XCTAssertEqual(store.wizard?.needsPassword, false)
+        XCTAssertEqual(store.wizard?.calendars.count, 2)
+    }
+
+    func testAPasswordTheServerRefusesAgainIsReportedAsRefusedAndOtherFailuresAreNot() async throws {
+        let backend = FakeCalendarBackend()
+        let store = makeStore(backend)
+        await store.reload()
+        await backend.set(passwordError: try refusal("calendar-error-400-calendar_sign_in", status: 400))
+        let refused = await store.setPassword(accountId: "a", password: secret)
+        XCTAssertEqual(refused, .refused)
+        XCTAssertNotNil(store.problems["a"])
+        await backend.set(passwordError: TodosApiError(statusCode: 429, body: .plain("too_large", "Too many.")))
+        let limited = await store.setPassword(accountId: "a", password: secret)
+        XCTAssertEqual(limited, .failed)
+    }
+
+    func testANewPasswordOnAConnectedLinkRunsASyncSoNoFailedCheckOutlivesIt() async throws {
+        let backend = FakeCalendarBackend()
+        let store = makeStore(backend)
+        await store.reload()
+        let account = try XCTUnwrap(store.answer?.accounts.first)
+        let outcome = await store.setPassword(accountId: account.id, password: secret)
+        XCTAssertEqual(outcome, .saved)
+        let calls = await backend.calls
+        XCTAssertTrue(calls.contains("sync"))
+    }
+
+    func testAnAccountNoLinkUsesCanBeForgottenAndTheLimitIsKnown() async throws {
+        let backend = FakeCalendarBackend()
+        await backend.set(reads: ["calendar-answer-unused", "calendar-answer-connected"])
+        let store = makeStore(backend)
+        await store.reload()
+        let account = try XCTUnwrap(store.unusedAccounts.first)
+        XCTAssertFalse(store.accountsFull)
+        await store.forgetAccount(account)
+        let calls = await backend.calls
+        XCTAssertTrue(calls.contains("forget:\(account.id)"))
+        XCTAssertEqual(store.unusedAccounts, [], "an account a link uses is not offered for removal")
+    }
+
     // MARK: - A connected link
 
     func testASyncThatFindsOneRunningSaysSo() async throws {
@@ -407,7 +595,7 @@ final class TodosCalendarTests: XCTestCase {
         let store = makeStore(backend)
         await store.reload()
         await store.syncNow(try XCTUnwrap(store.answer?.links.first))
-        XCTAssertEqual(store.notice, "A sync is running. Its changes follow in a moment.")
+        XCTAssertEqual(store.notice, "A sync is running. Yours is queued and runs right after it.")
     }
 
     func testAHeldLinkResolvesFromItsStoppedPlanAndAStalePlanIsReplaced() async throws {
@@ -433,11 +621,13 @@ final class TodosCalendarTests: XCTestCase {
         let backend = FakeCalendarBackend()
         let store = makeStore(backend)
         await store.reload()
-        await store.resolvePair(try XCTUnwrap(store.answer?.links.first), uid: "uid-repeat-0")
+        await store.makeTodo(try XCTUnwrap(store.answer?.links.first), uid: "uid-existing-0")
         let resolved = await backend.resolveRequests
         let sent = try XCTUnwrap(resolved.first)
-        XCTAssertEqual(sent.pairs, ["uid-repeat-0"])
+        XCTAssertEqual(sent.pairs, ["uid-existing-0"])
         XCTAssertEqual(sent.action, .apply)
+        let asks = await backend.previewAsks
+        XCTAssertEqual(asks.last?.pairs, ["uid-existing-0"], "the preview names the pair its resolve will lift")
     }
 
     func testAttentionFollowsWhatTheServerHolds() async throws {
@@ -563,12 +753,144 @@ final class TodosCalendarTests: XCTestCase {
         XCTAssertEqual(deleted.count + existing.count, 4)
     }
 
+    // MARK: - Leaving things alone, and what the server says now
+
+    func testAnEventOffersMakeATodoOnlyWhereTheServerSaysItCanBecomeOne() throws {
+        let link = try TodosWireSamples.decode(TodoCalendarAnswer.self, "calendar-answer-connected").links[0]
+        let items = link.leftAlone.flatMap(\.items)
+        XCTAssertEqual(items.filter(\.importable).map(\.uid), ["uid-existing-0"])
+        XCTAssertTrue(items.contains { !$0.importable }, "guests and repeats never offer it")
+    }
+
+    func testAnActivityLineTakenBackSaysSoAndOffersNoUndo() throws {
+        let lines = try TodosWireSamples.decode(TodoCalendarActivityAnswer.self, "calendar-activity").lines
+        XCTAssertEqual(lines.map(\.undone), [false, false, true])
+        XCTAssertNotNil(lines[2].changeId, "it had a change; the screen shows Undone instead of an Undo")
+    }
+
+    func testMakingATodoSaysWhetherOneWasMade() async throws {
+        let backend = FakeCalendarBackend()
+        let store = makeStore(backend)
+        await store.reload()
+        let link = try XCTUnwrap(store.answer?.links.first)
+        await store.makeTodo(link, uid: "uid-existing-0")
+        XCTAssertEqual(store.notice, "No todo was made from “Dentist”: the event is still left alone.")
+        await store.makeTodo(link, uid: "uid-not-listed")
+        XCTAssertEqual(store.notice, "A todo was made from that event.")
+    }
+
+    func testAStaleHoldReadsTheCurrentPassWhenTheRefusalCarriesNone() async throws {
+        let backend = FakeCalendarBackend()
+        await backend.set(reads: ["calendar-answer-held"])
+        let store = makeStore(backend)
+        await store.reload()
+        let link = try XCTUnwrap(store.answer?.links.first)
+        await backend.set(
+            resolveError: TodosApiError(statusCode: 409, body: .plain("preview_stale", "The preview changed.")))
+        await store.resolve(link, action: .keepTodos)
+        XCTAssertNotNil(store.previews[link.id], "the pass the buttons name is the one the server has now")
+        XCTAssertEqual(
+            store.problems[link.id],
+            "The calendar or your todos changed since you looked. Read the new preview and start again.")
+    }
+
+    func testTheFixesTheServerAddsAreWorded() {
+        let tag = TodoCalendarProblem.sentence(code: "bad_request", field: "tag", server: "that list has no such tag")
+        XCTAssertTrue(tag.hasPrefix("This list has no such tag"))
+        XCTAssertEqual(
+            TodoCalendarProblem.sentence(code: "bad_request", field: "pairs", server: "x"),
+            "That event cannot become a todo.")
+        XCTAssertTrue(TodoCalendarProblem.sentence(code: "conflict", server: "x").contains("connected already"))
+        XCTAssertEqual(TodoCalendarProblem.sentence(code: "bad_request", field: "other", server: "as sent"), "as sent")
+    }
+
     // MARK: - Words
+
+    func testAnAccountIsNamedByItsUserAndServer() throws {
+        let account = try TodosWireSamples.decode(TodoCalendarAccount.self, "calendar-account")
+        XCTAssertEqual(TodoCalendarWords.accountName(account), "sam at cloud.example.org")
+    }
+
+    func testANewCalendarIsNamedTodosAndThenTodosTwo() {
+        XCTAssertEqual(TodoCalendarWords.newCalendarName(taken: ["Personal"]), "Todos")
+        XCTAssertEqual(TodoCalendarWords.newCalendarName(taken: ["Personal", " todos "]), "Todos 2")
+        XCTAssertEqual(TodoCalendarWords.newCalendarName(taken: ["Todos", "Todos 2"]), "Todos 3")
+    }
+
+    func testATagIsMatchedWithoutItsMarkOrCaseAndSentInTheListsSpelling() {
+        let names = ["Errands", "Home", "Errands later"]
+        XCTAssertEqual(TodoCalendarTag.match("@errands", in: names), "Errands")
+        XCTAssertEqual(TodoCalendarTag.match("  # HOME ", in: names), "Home")
+        XCTAssertNil(TodoCalendarTag.match("work", in: names))
+        XCTAssertTrue(TodoCalendarTag.isUnknown("work", in: names))
+        XCTAssertFalse(TodoCalendarTag.isUnknown("", in: names))
+        XCTAssertFalse(TodoCalendarTag.isUnknown("#", in: names), "a bare mark is an empty field")
+        XCTAssertEqual(TodoCalendarTag.suggestions(for: "errands", in: names), ["Errands later"])
+        XCTAssertEqual(TodoCalendarTag.suggestions(for: "", in: names), names)
+    }
+
+    func testTheStopButtonsNameWhatTheyDoToTheTodos() throws {
+        let preview = try TodosWireSamples.decode(TodoCalendarPreview.self, "calendar-preview")
+        XCTAssertEqual(TodoCalendarWords.applyLabel(nil), "Apply the stopped changes")
+        XCTAssertEqual(TodoCalendarWords.applyLabel(preview), "Change 2 todos as the calendar says")
+        var json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: TodosWireSamples.data("calendar-preview")) as? [String: Any])
+        var effects = try XCTUnwrap(json["effects"] as? [[String: Any]])
+        effects = effects.map {
+            var effect = $0; effect["kind"] = "unschedule"; return effect
+        }
+        json["effects"] = effects
+        let unscheduled = try JSONDecoder().decode(
+            TodoCalendarPreview.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(TodoCalendarWords.applyLabel(unscheduled), "Take the day off 2 todos")
+        json["effects"] = effects.map {
+            var effect = $0; effect["kind"] = "delete"; return effect
+        }
+        let deleted = try JSONDecoder().decode(
+            TodoCalendarPreview.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(TodoCalendarWords.applyLabel(deleted), "Delete 2 todos")
+        XCTAssertTrue(TodoCalendarWords.canResolve(holdReason: "guard"))
+        XCTAssertFalse(TodoCalendarWords.canResolve(holdReason: "list_locked"))
+        XCTAssertFalse(TodoCalendarWords.canResolve(holdReason: "principal_changed"))
+    }
+
+    func testAStoppedPassNeverSaysTodosWillAppearWhenNoneWill() throws {
+        var json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: TodosWireSamples.data("calendar-preview")) as? [String: Any])
+        json["creates"] = 0
+        let preview = try JSONDecoder().decode(
+            TodoCalendarPreview.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(
+            TodoCalendarWords.previewLines(preview, held: true).first { $0.contains("appear") }, nil)
+        XCTAssertEqual(
+            TodoCalendarWords.previewLines(preview, held: false).first,
+            "No todo will appear in the calendar yet: none has a day.")
+        XCTAssertEqual(
+            TodoCalendarWords.guardLine("Eleven events disappeared at once.", held: true),
+            "Eleven events disappeared at once.")
+        XCTAssertTrue(TodoCalendarWords.guardLine("Eleven events disappeared", held: false).hasSuffix("ask you."))
+    }
+
+    func testUndoSinceCountsInWords() {
+        XCTAssertEqual(
+            TodoCalendarWords.undoMessage(changes: 3, todos: 2, removesTodos: 2),
+            "This takes back 3 changes to 2 todos. 2 todos the calendar created will be removed.")
+        XCTAssertEqual(
+            TodoCalendarWords.undoMessage(changes: 1, todos: 1, removesTodos: 0),
+            "This takes back 1 change to 1 todo. No todo is removed.")
+    }
+
+    func testARunningLinkSaysWhatItStillHasToWrite() throws {
+        let link = try TodosWireSamples.decode(TodoCalendarAnswer.self, "calendar-answer-connected").links[0]
+        let now = try XCTUnwrap(IsoTimestamp.date(from: link.lastOkAt ?? ""))
+        XCTAssertEqual(TodoCalendarWords.checked(link, now: now), "In step, checked just now")
+    }
 
     func testTimesAreToldRelatively() {
         let now = IsoTimestamp.date(from: "2026-12-22T10:00:00+00:00")!
         XCTAssertEqual(TodoCalendarWords.ago("2026-12-22T09:59:20+00:00", now: now), "40 s ago")
         XCTAssertEqual(TodoCalendarWords.ago("2026-12-22T09:30:00+00:00", now: now), "30 min ago")
-        XCTAssertEqual(TodoCalendarWords.ago(nil, now: now), "never")
+        XCTAssertEqual(TodoCalendarWords.ago("2026-12-22T09:59:58+00:00", now: now), "just now")
+        XCTAssertEqual(TodoCalendarWords.ago(nil, now: now), "not yet")
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 
 /// The calendar sync's routes for fixture mode, answering in the wire's shapes. Which state the
 /// section starts in is `-PaiFixtureTodosCalendar`: `empty`, `connected`, `held`, `refused`,
-/// `broken` or `closing`. The answers do not change between calls: a sign-in is accepted
+/// `broken`, `closing` or `unused` (an account no link uses). The answers do not change between calls: a sign-in is accepted
 /// whatever is typed, and every step answers as the first run would. The caller's role makes no
 /// difference: a guest has the same calendar section.
 extension PaiFixtures {
@@ -29,7 +29,10 @@ extension PaiFixtures {
         [
             "reason": reason, "count": count,
             "items": items.enumerated().map { index, item -> [String: Any] in
-                ["uid": "uid-\(reason)-\(index)", "title": item.0, "day": item.1 as Any? ?? NSNull()]
+                [
+                    "uid": "uid-\(reason)-\(index)", "title": item.0, "day": item.1 as Any? ?? NSNull(),
+                    "importable": reason == "existing_at_start",
+                ]
             },
         ]
     }
@@ -38,6 +41,7 @@ extension PaiFixtures {
         [
             calendarGroup("repeat", 3, [("Standup", "2026-11-27"), ("Pilates", nil)]),
             calendarGroup("guests", 1, [("Dinner with Kim", "2026-11-28")]),
+            calendarGroup("existing_at_start", 2, [("Dentist", "2026-12-03"), ("Tax papers", "2026-12-10")]),
         ]
     }
 
@@ -76,7 +80,7 @@ extension PaiFixtures {
                 ] : NSNull(),
             "broken": state == "broken" ? "list_gone" : NSNull(),
             "counts": [
-                "synced": state == "preview" ? 0 : 38, "held": working ? 1 : 0, "left_alone": working ? 4 : 0,
+                "synced": state == "preview" ? 0 : 38, "held": working ? 1 : 0, "left_alone": working ? 6 : 0,
                 "frozen": 6, "waiting": 0,
             ],
             "held_pairs": working
@@ -100,6 +104,8 @@ extension PaiFixtures {
         var accounts: [[String: Any]] = []
         var links: [[String: Any]] = []
         switch mode {
+        case "unused":
+            accounts = [calendarAccount()]
         case "connected":
             accounts = [calendarAccount()]
             links = [calendarLink("active")]
@@ -162,7 +168,7 @@ extension PaiFixtures {
                 ]
             ])
         }
-        if tail.hasPrefix("/accounts/"), method == "PATCH" { return ok(calendarAccount()) }
+        if tail.hasPrefix("/accounts/"), method == "PATCH" || method == "DELETE" { return ok(calendarAccount()) }
         guard tail.hasPrefix("/links/") else { return nil }
         let action = tail.split(separator: "/").dropFirst(2).first.map(String.init) ?? ""
         switch (method, action) {
@@ -176,12 +182,17 @@ extension PaiFixtures {
                     [
                         "id": "0190f000-0000-7000-8000-00000000ce01", "at": "2026-11-26T07:20:00.000001+00:00",
                         "kind": "move", "todo_number": 12, "text": "Moved to Fri 27 Nov 17:00 in the calendar.",
-                        "change_id": "0190f000-0000-7000-8000-00000000cf01", "seq_before": 4120,
+                        "change_id": "0190f000-0000-7000-8000-00000000cf01", "seq_before": 4120, "undone": false,
+                    ],
+                    [
+                        "id": "0190f000-0000-7000-8000-00000000ce03", "at": "2026-11-26T07:19:00.000001+00:00",
+                        "kind": "rename", "todo_number": 14, "text": "Todo T-14 “Pay rent” renamed in the calendar.",
+                        "change_id": "0190f000-0000-7000-8000-00000000cf02", "seq_before": 4118, "undone": true,
                     ],
                     [
                         "id": "0190f000-0000-7000-8000-00000000ce02", "at": "2026-11-26T07:21:00.000001+00:00",
                         "kind": "left_alone", "todo_number": NSNull(), "text": "Left alone: Standup repeats.",
-                        "change_id": NSNull(), "seq_before": NSNull(),
+                        "change_id": NSNull(), "seq_before": NSNull(), "undone": false,
                     ],
                 ]
             ])

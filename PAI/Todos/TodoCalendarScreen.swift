@@ -30,7 +30,7 @@ struct TodoCalendarScreen: View {
 
     @ViewBuilder private var content: some View {
         if store.wizard != nil {
-            TodoCalendarConnect(store: store, lists: writableLists)
+            TodoCalendarConnect(store: store, lists: writableLists, tags: environment.todos.me?.tags ?? [])
         } else {
             TodoCalendarOverview(store: store, lists: writableLists, signedIn: environment.connection != nil)
         }
@@ -73,7 +73,7 @@ struct TodoCalendarScreen: View {
             guard step > 2 else { return }
             await store.continueFromCalendar()
             guard step > 3 else { return }
-            await store.continueFromScope()
+            await store.continueFromScope(knownTags: [])
         }
     #endif
 }
@@ -145,9 +145,11 @@ struct TodoCalendarOverview: View {
             }
             ForEach(answer.links) { link in
                 TodoCalendarLinkSections(
-                    store: store, link: link, accountLabel: store.account(link.accountId)?.label ?? "",
+                    store: store, link: link, account: store.account(link.accountId),
+                    listName: lists.first { $0.id == link.listId }?.name ?? "a list",
                     onDisconnect: { disconnecting = link.id })
             }
+            if !store.unusedAccounts.isEmpty { unusedAccountsSection }
             if !answer.links.isEmpty { connectAnotherSection(answer) }
             Section {
                 EmptyView()
@@ -171,6 +173,18 @@ struct TodoCalendarOverview: View {
         }
     }
 
+    private var unusedAccountsSection: some View {
+        Section {
+            ForEach(store.unusedAccounts) { account in
+                TodoCalendarUnusedAccountRow(store: store, account: account, onChoose: { begin(account: account) })
+            }
+        } header: {
+            Text("Accounts without a calendar")
+        } footer: {
+            Text("Removing an account forgets its password.")
+        }
+    }
+
     @ViewBuilder private func connectAnotherSection(_ answer: TodoCalendarAnswer) -> some View {
         if answer.links.count < answer.limits.links {
             Section {
@@ -179,13 +193,18 @@ struct TodoCalendarOverview: View {
         }
     }
 
+    private var defaultList: String { lists.first { $0.kind == .personal }?.id ?? lists.first?.id ?? "" }
+
     private func begin() {
-        let list = lists.first { $0.kind == .personal }?.id ?? lists.first?.id ?? ""
         if let account = store.answer?.accounts.first(where: { $0.state == .ok }) {
-            Task { await store.beginConnect(account: account, defaultList: list) }
+            begin(account: account)
         } else {
-            store.beginConnect(defaultList: list)
+            store.beginConnect(defaultList: defaultList)
         }
+    }
+
+    private func begin(account: TodoCalendarAccount) {
+        Task { await store.beginConnect(account: account, defaultList: defaultList) }
     }
 
     // MARK: Disconnect and undo, asked on this one stable view
@@ -237,10 +256,6 @@ struct TodoCalendarOverview: View {
     }
 
     private func undoMessage(_ plan: TodoCalendarStore.UndoPlan) -> String {
-        var text = "\(plan.changes) changes to \(plan.todos) todos are taken back."
-        if plan.removesTodos > 0 {
-            text += " \(plan.removesTodos) todos the calendar made are removed."
-        }
-        return text
+        TodoCalendarWords.undoMessage(changes: plan.changes, todos: plan.todos, removesTodos: plan.removesTodos)
     }
 }

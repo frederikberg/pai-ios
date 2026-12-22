@@ -3,13 +3,32 @@ import Foundation
 /// The sentences of the Calendar section: wire reasons and refusal codes in words a person reads.
 /// A reason this build does not know is shown as the server sent it, never hidden.
 public enum TodoCalendarWords {
+    /// Who an account is: the user name and the server it signs in to, so two accounts on one host
+    /// read apart.
+    public static func accountName(_ account: TodoCalendarAccount) -> String {
+        "\(account.username) at \(account.hosts.first ?? account.serverUrl)"
+    }
+
+    /// The name a new calendar gets: "Todos", or "Todos 2" and on when the account has one by that
+    /// name already.
+    public static func newCalendarName(taken: [String]) -> String {
+        let names = Set(taken.map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+        var name = "Todos"
+        var number = 2
+        while names.contains(name.lowercased()) {
+            name = "Todos \(number)"
+            number += 1
+        }
+        return name
+    }
+
     public static func held(_ reason: String) -> String {
         switch reason {
-        case "repeat": "The event repeats"
-        case "guests": "The event has guests"
-        case "other_calendar": "The event moved to another calendar"
-        case "gone_undecided": "The server would not say whether the event still exists"
-        case "flips": "Changed back and forth too often"
+        case "repeat": "The event repeats in the calendar."
+        case "guests": "The event has guests or an organiser."
+        case "other_calendar": "The event was found in another calendar of yours."
+        case "gone_undecided": "The server could not confirm whether the event is gone."
+        case "flips": "Both sides kept overwriting each other."
         default: reason
         }
     }
@@ -19,15 +38,34 @@ public enum TodoCalendarWords {
         case "repeat": "Repeating events"
         case "guests": "Events with guests"
         case "no_title": "Events without a title"
-        case "zone": "Events in a time zone that cannot be read"
-        case "unreadable": "Events that cannot be read"
-        case "existing_at_start": "Already there when you connected"
-        case "capture_undone": "Made into todos that you took back"
-        case "other_connection": "Belong to another connection"
-        case "todo_not_open": "Their todo is done or deleted"
-        case "todo_invisible": "Their todo is no longer shown to you"
-        case "import_off": "New events are not made into todos"
+        case "zone": "Events in an unreadable time zone"
+        case "unreadable": "Unreadable events"
+        case "existing_at_start": "In the calendar before syncing started"
+        case "capture_undone": "Events whose todo you took back"
+        case "other_connection": "Belonging to another connection"
+        case "todo_not_open": "Events of todos that are done or deleted"
+        case "todo_invisible": "Events of todos you can no longer see"
+        case "import_off": "New events (not turned into todos)"
         default: reason
+        }
+    }
+
+    /// Why a group of events is left alone, in one sentence.
+    public static func leftAloneWhy(_ reason: String) -> String? {
+        switch reason {
+        case "repeat": "Events that repeat are never read or changed."
+        case "guests": "Events with guests or an organiser are never read or changed."
+        case "no_title": "There is nothing to name a todo after."
+        case "zone": "The time cannot be read safely, so the event stays as it is."
+        case "unreadable": "The sync could not make sense of these events."
+        case "existing_at_start":
+            "These events were there before the sync started and were left alone, as chosen. Make a todo from one if you want it."
+        case "capture_undone": "You undid the todo; the event stays and is not turned into a todo again."
+        case "other_connection": "Another connection of todos writes these; they are not touched."
+        case "todo_not_open": "Their todo is closed, so the event stays as it is."
+        case "todo_invisible": "The todo left your view, so the event stays as it is."
+        case "import_off": "This connection does not turn new events into todos."
+        default: nil
         }
     }
 
@@ -41,15 +79,58 @@ public enum TodoCalendarWords {
         }
     }
 
+    /// What a stopped link needs from the person, by why it stopped.
+    public static func holdNext(_ reason: String) -> String? {
+        switch reason {
+        case "guard":
+            "The sync stopped before writing anything because the change below is unusually large. Nothing was written on either side."
+        case "calendar_taken":
+            "Another connection now writes todo events into this calendar. Nothing is written until you decide. Applying or keeping starts beside it and turns off making todos from new events."
+        case "list_locked":
+            "The list is locked. The sync continues by itself when the list is unlocked (Settings, Lists)."
+        case "principal_changed":
+            "After the new password the account turned out to be another one than before. Nothing is written. It continues by itself once a password of the original account is saved."
+        default: nil
+        }
+    }
+
+    /// Apply or keep: both are the person's to choose only where the server can run them.
+    public static func canResolve(holdReason: String) -> Bool {
+        holdReason == "guard" || holdReason == "calendar_taken"
+    }
+
+    /// What "Apply it" does to the person's todos, in the words of its effect and with the count
+    /// where the button is.
+    public static func applyLabel(_ preview: TodoCalendarPreview?) -> String {
+        guard let preview, preview.effectsTotal > 0 else { return "Apply the stopped changes" }
+        let kinds = Set(preview.effects.map(\.kind))
+        let total = preview.effectsTotal
+        let todos = "\(total) \(total == 1 ? "todo" : "todos")"
+        let whole = preview.effects.count == total
+        if kinds == ["unschedule"], whole { return "Take the day off \(todos)" }
+        if kinds == ["delete"], whole { return "Delete \(todos)" }
+        return "Change \(todos) as the calendar says"
+    }
+
     public static func broken(_ reason: String) -> String {
         switch reason {
-        case "list_gone": "The list is gone"
-        case "tag_gone": "The tag is gone"
-        case "role": "You can no longer change that list"
-        case "calendar_gone": "The calendar is gone"
-        case "calendar_too_large": "The calendar holds too many items"
-        case "sign_in": "The calendar server refused the sign-in"
+        case "list_gone": "The list this calendar syncs was archived or deleted."
+        case "tag_gone": "The tag this calendar syncs no longer exists."
+        case "role": "You can no longer change the list this calendar syncs."
+        case "calendar_gone": "The calendar is gone at the server, or it was recreated."
+        case "calendar_too_large": "The calendar grew past what the sync takes."
         default: reason
+        }
+    }
+
+    public static func brokenNext(_ reason: String) -> String? {
+        switch reason {
+        case "list_gone": "Disconnect and connect again with another list. Your todos are untouched."
+        case "tag_gone": "Bring the tag back, or disconnect and connect again."
+        case "role": "It continues by itself once you may change the list again."
+        case "calendar_gone": "Disconnect and connect again with the calendar as it is now."
+        case "calendar_too_large": "Disconnect and pick a smaller calendar."
+        default: nil
         }
     }
 
@@ -78,11 +159,12 @@ public enum TodoCalendarWords {
         }
     }
 
-    /// "40 s ago", "5 min ago"; "never" for a pass that has not happened.
+    /// "just now", "40 s ago", "5 min ago"; "not yet" for a pass that has not happened.
     public static func ago(_ instant: String?, now: Date = Date()) -> String {
-        guard let instant, let date = IsoTimestamp.date(from: instant) else { return "never" }
+        guard let instant, let date = IsoTimestamp.date(from: instant) else { return "not yet" }
         let seconds = max(0, Int(now.timeIntervalSince(date)))
         switch seconds {
+        case ..<5: return "just now"
         case ..<60: return "\(seconds) s ago"
         case ..<3600: return "\(seconds / 60) min ago"
         case ..<86400: return "\(seconds / 3600) h ago"
@@ -90,8 +172,89 @@ public enum TodoCalendarWords {
         }
     }
 
+    /// The line under a running link: when it last looked, and what it still has to write.
+    public static func checked(_ link: TodoCalendarLink, now: Date = Date()) -> String {
+        if link.lastError != nil { return "Last successful check \(ago(link.lastOkAt, now: now))" }
+        let waiting = link.counts.waiting
+        let lead =
+            waiting > 0 ? "\(waiting) \(waiting == 1 ? "change" : "changes") waiting for the calendar" : "In step"
+        return "\(lead), checked \(ago(link.lastOkAt, now: now))"
+    }
+
+    /// What a pass would do to the calendar, one sentence per kind that happens. In a stopped link's
+    /// banner (`held`) the line about todos that will appear is left out: the pass is not starting.
+    public static func previewLines(_ preview: TodoCalendarPreview, held: Bool) -> [String] {
+        func count(_ number: Int, _ one: String, _ many: String) -> String { "\(number) \(number == 1 ? one : many)" }
+        var lines: [String] = []
+        if preview.creates > 0 {
+            lines.append("\(count(preview.creates, "todo", "todos")) will appear in the calendar.")
+        } else if !held {
+            lines.append("No todo will appear in the calendar yet: none has a day.")
+        }
+        if preview.updates > 0 {
+            lines.append("\(count(preview.updates, "event", "events")) will be updated to match their todo.")
+        }
+        if preview.removes > 0 {
+            lines.append(
+                "\(count(preview.removes, "event", "events")) will be removed, because their todo left this connection."
+            )
+        }
+        if preview.paired > 0 {
+            lines.append(
+                "\(count(preview.paired, "event", "events")) already in the calendar belong to a todo of yours. They are paired with it, and where they differ Todos’ values win."
+            )
+        }
+        return lines
+    }
+
+    /// The guard's own words as a sentence; before a start it says what starting would do.
+    public static func guardLine(_ text: String, held: Bool) -> String {
+        let bare = text.trimmingCharacters(in: CharacterSet(charactersIn: ".").union(.whitespacesAndNewlines))
+        return held ? "\(bare)." : "\(bare). Starting would stop the sync again and ask you."
+    }
+
+    /// What "Undo since…" is about to take back, counted before it does.
+    public static func undoMessage(changes: Int, todos: Int, removesTodos: Int) -> String {
+        let changeWord = changes == 1 ? "change" : "changes"
+        let todoWord = todos == 1 ? "todo" : "todos"
+        let head = "This takes back \(changes) \(changeWord) to \(todos) \(todoWord)."
+        guard removesTodos > 0 else { return "\(head) No todo is removed." }
+        return "\(head) \(removesTodos) \(removesTodos == 1 ? "todo" : "todos") the calendar created will be removed."
+    }
+
     public static let phoneSyncHelp =
         "Changes reach Todos within about a minute. Your phone shows them when it next syncs its calendars."
+}
+
+/// A tag typed in step 3: the server matches it without a leading # or @ and in any case, and
+/// stores the list's own spelling.
+public enum TodoCalendarTag {
+    public static func key(_ text: String) -> String {
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let first = trimmed.first, first == "#" || first == "@" {
+            trimmed = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+        }
+        return trimmed.lowercased()
+    }
+
+    /// The list's spelling of the typed tag; nil when it names none of them.
+    public static func match(_ text: String, in names: [String]) -> String? {
+        let wanted = key(text)
+        guard !wanted.isEmpty else { return nil }
+        return names.first { $0.lowercased() == wanted }
+    }
+
+    /// Typed text that names no tag of the list.
+    public static func isUnknown(_ text: String, in names: [String]) -> Bool {
+        !key(text).isEmpty && match(text, in: names) == nil
+    }
+
+    /// The list's tags that contain what is typed, other than the one already typed.
+    public static func suggestions(for text: String, in names: [String], limit: Int = 8) -> [String] {
+        let wanted = key(text)
+        let fitting = names.filter { wanted.isEmpty || ($0.lowercased().contains(wanted) && $0.lowercased() != wanted) }
+        return Array(fitting.prefix(limit))
+    }
 }
 
 /// A failed calendar request in a sentence that says what to do. `preview` is the new preview a
@@ -101,13 +264,17 @@ public struct TodoCalendarProblem: Equatable, Sendable {
     public let message: String
     public let preview: TodoCalendarPreview?
 
+    /// The server refused the password that was typed or stored.
+    public var isRefusedSignIn: Bool { code == "calendar_sign_in" }
+
     public static func of(_ error: Error) -> TodoCalendarProblem {
         // The server's own refusal is read whatever its status: a 429 here is a limit to tell, not
         // a dropped connection to retry.
         if let api = error as? TodosApiError {
             let refusal = TodosRefusal(body: api.body)
             return TodoCalendarProblem(
-                code: refusal.code, message: sentence(code: refusal.code, server: refusal.message),
+                code: refusal.code,
+                message: sentence(code: refusal.code, field: api.body.field, server: refusal.message),
                 preview: api.body.preview)
         }
         switch TodosFailure.of(error) {
@@ -121,17 +288,24 @@ public struct TodoCalendarProblem: Equatable, Sendable {
         }
     }
 
-    static func sentence(code: String?, server: String) -> String {
+    static func sentence(code: String?, field: String? = nil, server: String) -> String {
+        switch (code, field) {
+        case ("bad_request", "tag"?):
+            return "This list has no such tag. Pick one of its tags, or empty the field."
+        case ("bad_request", "pairs"?):
+            return "That event cannot become a todo."
+        default: break
+        }
         switch code {
         case "calendar_address":
             return
                 "That address cannot be used. Enter the calendar server's host name (for example cloud.example.com): "
                 + "https on the public internet only."
         case "calendar_sign_in":
-            return "The server refused the user name or password. Check the user name and use an app password "
-                + "made for this."
+            return "The server refused that user name or password. Check the user name, and use an app password "
+                + "if the account has two-step sign-in."
         case "calendar_unreachable":
-            return "The server did not answer. Check the address, or try again in a moment."
+            return "The server did not answer. Check the address, then try again in a moment."
         case "calendar_not_caldav":
             return "That address answers, but not as a calendar server (CalDAV). Check the address with your provider."
         case "calendar_taken":
@@ -139,7 +313,7 @@ public struct TodoCalendarProblem: Equatable, Sendable {
         case "calendar_too_large":
             return "That calendar holds more items than the sync takes. Pick another or a new one."
         case "preview_stale":
-            return "Things changed while you looked. Read the new preview, then go on."
+            return "The calendar or your todos changed since you looked. Read the new preview and start again."
         case "busy":
             return "A sync is running. Try again in a moment."
         case "too_large":
@@ -148,6 +322,10 @@ public struct TodoCalendarProblem: Equatable, Sendable {
             return "Calendar sync is not available on this server yet."
         case "role":
             return "You need to be able to change that list."
+        case "conflict":
+            return "That account is connected already. Choose it from the accounts above."
+        case "not_found":
+            return "That list or tag does not exist in your todos, or is not shared with you. Nothing was changed."
         default:
             return server
         }
