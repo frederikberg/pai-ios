@@ -842,7 +842,7 @@ final class TodosCalendarTests: XCTestCase {
         json["effects"] = effects
         let unscheduled = try JSONDecoder().decode(
             TodoCalendarPreview.self, from: JSONSerialization.data(withJSONObject: json))
-        XCTAssertEqual(TodoCalendarWords.applyLabel(unscheduled), "Take the day off 2 todos")
+        XCTAssertEqual(TodoCalendarWords.applyLabel(unscheduled), "Remove the day from 2 todos")
         json["effects"] = effects.map {
             var effect = $0; effect["kind"] = "delete"; return effect
         }
@@ -866,9 +866,22 @@ final class TodosCalendarTests: XCTestCase {
             TodoCalendarWords.previewLines(preview, held: false).first,
             "No todo will appear in the calendar yet: none has a day.")
         XCTAssertEqual(
-            TodoCalendarWords.guardLine("Eleven events disappeared at once.", held: true),
-            "Eleven events disappeared at once.")
-        XCTAssertTrue(TodoCalendarWords.guardLine("Eleven events disappeared", held: false).hasSuffix("ask you."))
+            TodoCalendarWords.guardLine("Eleven events disappeared at once."), "Eleven events disappeared at once.")
+        XCTAssertEqual(TodoCalendarWords.guardLine("Eleven events disappeared"), "Eleven events disappeared.")
+    }
+
+    func testTodosMadeFromEventsAlreadyThereAreSaidInStepFour() throws {
+        let preview = try TodosWireSamples.decode(TodoCalendarPreview.self, "calendar-preview")
+        XCTAssertTrue(
+            TodoCalendarWords.previewLines(preview, held: false).contains(
+                "1 todo will be made from events already in the calendar."))
+    }
+
+    func testLeftAloneDaysAreWrittenInWords() {
+        let now = IsoTimestamp.date(from: "2026-12-22T10:00:00+00:00")!
+        XCTAssertEqual(TodoCalendarWords.dayWords("2026-12-17", now: now), "Thu 17 Dec")
+        XCTAssertEqual(TodoCalendarWords.dayWords("2027-01-05", now: now), "Tue 5 Jan 2027")
+        XCTAssertEqual(TodoCalendarWords.dayWords("not a day", now: now), "not a day")
     }
 
     func testUndoSinceCountsInWords() {
@@ -883,7 +896,7 @@ final class TodosCalendarTests: XCTestCase {
     func testARunningLinkSaysWhatItStillHasToWrite() throws {
         let link = try TodosWireSamples.decode(TodoCalendarAnswer.self, "calendar-answer-connected").links[0]
         let now = try XCTUnwrap(IsoTimestamp.date(from: link.lastOkAt ?? ""))
-        XCTAssertEqual(TodoCalendarWords.checked(link, now: now), "In step, checked just now")
+        XCTAssertEqual(TodoCalendarWords.checked(link, now: now), "Up to date, checked just now")
     }
 
     func testTimesAreToldRelatively() {

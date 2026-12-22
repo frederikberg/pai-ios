@@ -435,7 +435,9 @@ struct TodoCalendarLeftAloneGroups: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title.isEmpty ? "Untitled event" : item.title)
-                if let day = item.day { Text(day).font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted) }
+                if let day = item.day {
+                    Text(TodoCalendarWords.dayWords(day)).font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
+                }
             }
             Spacer(minLength: 8)
             if let onMake, item.importable {
@@ -472,10 +474,10 @@ struct TodoCalendarPreviewRows: View {
                 }
             }
         }
-        if let guardText = preview.guardText {
+        if let guardText = preview.guardText, !held {
             VStack(alignment: .leading, spacing: 2) {
                 Text("This is an unusually large change").font(.footnote.weight(.semibold))
-                Text(TodoCalendarWords.guardLine(guardText, held: held)).font(.footnote)
+                Text(TodoCalendarWords.guardLine(guardText)).font(.footnote)
             }
             .foregroundStyle(PaiPalette.Semantic.warningText)
         }

@@ -53,13 +53,13 @@ public enum TodoCalendarWords {
     /// Why a group of events is left alone, in one sentence.
     public static func leftAloneWhy(_ reason: String) -> String? {
         switch reason {
-        case "repeat": "Events that repeat are never read or changed."
-        case "guests": "Events with guests or an organiser are never read or changed."
+        case "repeat": "Events that repeat are never changed or turned into todos."
+        case "guests": "Events with guests or an organiser are never changed or turned into todos."
         case "no_title": "There is nothing to name a todo after."
         case "zone": "The time cannot be read safely, so the event stays as it is."
         case "unreadable": "The sync could not make sense of these events."
         case "existing_at_start":
-            "These events were there before the sync started and were left alone, as chosen. Make a todo from one if you want it."
+            "These events were there before the sync started, so they were not made into todos. Make a todo from one if you want it."
         case "capture_undone": "You undid the todo; the event stays and is not turned into a todo again."
         case "other_connection": "Another connection of todos writes these; they are not touched."
         case "todo_not_open": "Their todo is closed, so the event stays as it is."
@@ -107,7 +107,7 @@ public enum TodoCalendarWords {
         let total = preview.effectsTotal
         let todos = "\(total) \(total == 1 ? "todo" : "todos")"
         let whole = preview.effects.count == total
-        if kinds == ["unschedule"], whole { return "Take the day off \(todos)" }
+        if kinds == ["unschedule"], whole { return "Remove the day from \(todos)" }
         if kinds == ["delete"], whole { return "Delete \(todos)" }
         return "Change \(todos) as the calendar says"
     }
@@ -150,7 +150,7 @@ public enum TodoCalendarWords {
     public static func state(_ state: TodoCalendarLinkState) -> String {
         switch state {
         case .preview: "Not started"
-        case .active: "In step"
+        case .active: "Up to date"
         case .paused: "Paused"
         case .held: "Stopped"
         case .broken: "Not working"
@@ -177,7 +177,7 @@ public enum TodoCalendarWords {
         if link.lastError != nil { return "Last successful check \(ago(link.lastOkAt, now: now))" }
         let waiting = link.counts.waiting
         let lead =
-            waiting > 0 ? "\(waiting) \(waiting == 1 ? "change" : "changes") waiting for the calendar" : "In step"
+            waiting > 0 ? "\(waiting) \(waiting == 1 ? "change" : "changes") waiting for the calendar" : "Up to date"
         return "\(lead), checked \(ago(link.lastOkAt, now: now))"
     }
 
@@ -190,6 +190,10 @@ public enum TodoCalendarWords {
             lines.append("\(count(preview.creates, "todo", "todos")) will appear in the calendar.")
         } else if !held {
             lines.append("No todo will appear in the calendar yet: none has a day.")
+        }
+        let imports = preview.effects.filter { $0.kind == "import" }.count
+        if imports > 0 {
+            lines.append("\(count(imports, "todo", "todos")) will be made from events already in the calendar.")
         }
         if preview.updates > 0 {
             lines.append("\(count(preview.updates, "event", "events")) will be updated to match their todo.")
@@ -207,10 +211,27 @@ public enum TodoCalendarWords {
         return lines
     }
 
-    /// The guard's own words as a sentence; before a start it says what starting would do.
-    public static func guardLine(_ text: String, held: Bool) -> String {
+    /// The guard's own words as a sentence.
+    public static func guardLine(_ text: String) -> String {
         let bare = text.trimmingCharacters(in: CharacterSet(charactersIn: ".").union(.whitespacesAndNewlines))
-        return held ? "\(bare)." : "\(bare). Starting would stop the sync again and ask you."
+        return "\(bare)."
+    }
+
+    /// A left-alone event's day in words: "Thu 17 Dec", with the year when it is not this one.
+    /// The wire gives `yyyy-MM-dd`; anything else is shown as sent.
+    public static func dayWords(_ day: String, now: Date = Date()) -> String {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return day }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? calendar.timeZone
+        guard let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else {
+            return day
+        }
+        let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        let weekday = weekdays[calendar.component(.weekday, from: date) - 1]
+        let year = calendar.component(.year, from: now) == parts[0] ? "" : " \(parts[0])"
+        return "\(weekday) \(parts[2]) \(months[parts[1] - 1])\(year)"
     }
 
     /// What "Undo since…" is about to take back, counted before it does.
