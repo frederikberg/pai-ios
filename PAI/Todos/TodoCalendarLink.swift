@@ -160,7 +160,7 @@ struct TodoCalendarLinkSections: View {
     private var headerSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
-                Text(link.calendarName).font(.headline)
+                Text(TodoCalendarWords.calendarTitle(link.calendarName)).font(.headline)
                 Text(subtitle).font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
                 Text(statusLine).font(.subheadline).foregroundStyle(statusColor)
             }
@@ -309,6 +309,8 @@ struct TodoCalendarLinkSections: View {
         } footer: {
             if let note = store.notes[.madeTodo(link.id)] {
                 Text(note)
+            } else if let refusal = store.notes[.madeTodoRefused(link.id)] {
+                Text(refusal).foregroundStyle(PaiPalette.Semantic.errorText)
             } else {
                 Text("The sync never changes these events.")
             }

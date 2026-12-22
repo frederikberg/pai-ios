@@ -561,6 +561,8 @@ struct RootView: View {
             TodoPageScreen(page: page)
         case .todosSearch:
             TodoSearchScreen()
+        case .todosCalendarSettings:
+            TodoSettingsScreen(opening: .calendar)
         case .trainer:
             TrainerScreen()
         case .cameraImport:

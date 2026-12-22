@@ -243,7 +243,7 @@ struct TodoCalendarConnect: View {
         return name.isEmpty ? "Continue" : "Create “\(name)” and continue"
     }
 
-    private var calendarsSection: some View {
+    @ViewBuilder private var calendarsSection: some View {
         Section {
             if wizard?.made == nil { newCalendarRow }
             ForEach(wizard?.calendars ?? []) { calendar in
@@ -253,6 +253,19 @@ struct TodoCalendarConnect: View {
             Text("Step 2 of 4 · Which calendar")
         } footer: {
             Text(hostsLine)
+        }
+        holdsSection
+    }
+
+    /// The picked calendar holds more than the events of the person's own todos.
+    @ViewBuilder private var holdsSection: some View {
+        if case .existing(let url)? = wizard?.pick, let picked = wizard?.calendars.first(where: { $0.url == url }),
+            let holds = TodoCalendarWords.alreadyHolds(picked)
+        {
+            Section {
+                Text(holds.title).font(.headline).foregroundStyle(PaiPalette.Semantic.warningText)
+                Text(holds.body).font(.footnote)
+            }
         }
     }
 
@@ -305,10 +318,16 @@ struct TodoCalendarConnect: View {
             if wizard?.pick == .new {
                 TextField("Name", text: newName)
                     .textFieldStyle(.roundedBorder)
-                Text("It is made empty, on your calendar account, and shows no busy time. Recommended.")
+                Text(newCalendarNote)
                     .font(.footnote).foregroundStyle(PaiPalette.Semantic.textMuted)
             }
         }
+    }
+
+    /// "Recommended" goes to the calendar an earlier connection left events in, when there is one.
+    private var newCalendarNote: String {
+        let note = "Empty, and never shown as busy."
+        return wizard?.earlier == nil ? note + " Recommended." : note
     }
 
     private var newName: Binding<String> {
@@ -346,8 +365,10 @@ struct TodoCalendarConnect: View {
         if !calendar.writable { notes.append("Read-only") }
         if calendar.tooLarge {
             notes.append("Over \(store.answer?.limits.calendarItems ?? 5000) items: too large to sync")
-        } else if let items = calendar.items, items > 0, !calendar.linked, calendar.writable {
-            notes.append("Not empty: its events are left alone unless you choose otherwise in step 4")
+        }
+        if !calendar.linked, calendar.todoEvents > 0 {
+            let recommended = calendar.url == wizard?.earlier?.url ? " Recommended." : ""
+            notes.append(TodoCalendarWords.earlierWords(calendar.todoEvents) + recommended)
         }
         return notes
     }
@@ -382,7 +403,7 @@ struct TodoCalendarConnect: View {
                 Text("Step 3 of 4 · What goes in")
             } footer: {
                 Text(
-                    "Open todos with a day appear in “\(wizard?.calendarName ?? "")”: all-day without a time, a block with one. Dragging, resizing or renaming an event changes the todo."
+                    "Open todos with a day appear in \(TodoCalendarWords.calendarNamed(wizard?.calendarName ?? "")): all-day without a time, a block with one. Dragging, resizing or renaming an event changes the todo."
                 )
             }
             Section {
@@ -559,7 +580,7 @@ struct TodoCalendarConnect: View {
             Text("Step 4 of 4 · Read this before anything is written")
         } footer: {
             Text(
-                "Nothing is written to your todos or to “\(wizard?.link?.calendarName ?? "")” until you press Start syncing."
+                "Nothing is written to your todos or to \(TodoCalendarWords.calendarNamed(wizard?.link?.calendarName ?? "")) until you press Start syncing."
             )
         }
         existingSection

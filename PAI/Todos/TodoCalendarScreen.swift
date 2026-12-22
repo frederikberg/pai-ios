@@ -103,7 +103,7 @@ struct TodoCalendarOverview: View {
             if phase == .active { Task { await store.reload() } }
         }
         .confirmationDialog(
-            "Disconnect this calendar?", isPresented: askingDisconnect, titleVisibility: .visible
+            disconnectTitle, isPresented: askingDisconnect, titleVisibility: .visible
         ) {
             disconnectChoices
         } message: {
@@ -117,8 +117,7 @@ struct TodoCalendarOverview: View {
             Text(applyQuestion.message)
         }
         .confirmationDialog(
-            store.disconnectPlan?.removeEvents == false ? "Disconnect this calendar?" : "Remove events?",
-            isPresented: planningRemoval, titleVisibility: .visible, presenting: store.disconnectPlan
+            removalTitle, isPresented: planningRemoval, titleVisibility: .visible, presenting: store.disconnectPlan
         ) { plan in
             removalButtons(plan)
         } message: { plan in
@@ -263,6 +262,18 @@ struct TodoCalendarOverview: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    private var disconnectTitle: String {
+        guard let id = disconnecting, let link = store.link(id) else {
+            return TodoCalendarWords.disconnectTitle(calendarName: nil)
+        }
+        return TodoCalendarWords.disconnectTitle(calendarName: link.calendarName)
+    }
+
+    private var removalTitle: String {
+        guard let plan = store.disconnectPlan, !plan.removeEvents else { return "Remove events?" }
+        return TodoCalendarWords.disconnectTitle(calendarName: store.link(plan.linkId)?.calendarName)
     }
 
     private var planningRemoval: Binding<Bool> {

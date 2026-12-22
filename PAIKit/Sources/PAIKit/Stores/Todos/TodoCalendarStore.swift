@@ -61,6 +61,14 @@ public final class TodoCalendarStore {
         /// Step 2: the server refuses the account's stored password; the screen asks for it again.
         public var needsPassword = false
 
+        /// The calendar to preselect at step 2: the one that still holds the most events of the
+        /// person's todos from an earlier connection, when one can be synced. Connecting it again
+        /// pairs them, so no todo appears twice.
+        public var earlier: TodoCalendarChoice? {
+            calendars.filter { !$0.linked && !$0.tooLarge && $0.writable && $0.holdsEvents && $0.todoEvents > 0 }
+                .max { $0.todoEvents < $1.todoEvents }
+        }
+
         /// The calendar the link reads, from step 2's pick or, when step 3 is reopened from the
         /// preview, from the link itself.
         public var calendarName: String { calendar?.name ?? link?.calendarName ?? "" }
@@ -115,6 +123,8 @@ public final class TodoCalendarStore {
         case sync(String)
         /// Make a todo: whether one was made.
         case madeTodo(String)
+        /// Make a todo: the request failed outright.
+        case madeTodoRefused(String)
         /// Undo on an activity line.
         case activity(String)
         /// A new password was saved.
@@ -277,7 +287,8 @@ public final class TodoCalendarStore {
         await readCalendars()
     }
 
-    /// Step 2's list, with "create a new calendar" preselected. A stored password the server now
+    /// Step 2's list, with the calendar an earlier connection left events in preselected, else
+    /// "create a new calendar". A stored password the server now
     /// refuses is asked for in place (`needsPassword`), and the list is read again once it is saved.
     private func readCalendars() async {
         guard let backend, let account = wizard?.account else { return }
@@ -287,7 +298,8 @@ public final class TodoCalendarStore {
             let calendars = try await backend.calendarCalendars(accountId: account.id).calendars
             wizard?.calendars = calendars
             wizard?.step = .calendar
-            wizard?.pick = .new
+            let earlier = wizard?.earlier
+            wizard?.pick = earlier.map { .existing($0.url) } ?? .new
             if wizard?.made == nil {
                 wizard?.newName = TodoCalendarWords.newCalendarName(taken: calendars.map(\.name))
             }
@@ -357,7 +369,7 @@ public final class TodoCalendarStore {
         wizard?.problem = nil
         do {
             let link: TodoCalendarLink
-            if let old = current.link, old.listId == current.listId, old.tag == tag {
+            if let old = current.link, old.listId == current.listId, old.tag == tag, old.calendarUrl == url {
                 link = try await backend.calendarPatchLink(id: old.id, TodoCalendarLinkPatch(options: current.options))
             } else {
                 if let old = current.link {
@@ -390,13 +402,6 @@ public final class TodoCalendarStore {
         wizard?.step = .scope
     }
 
-    /// Back from a reopened step 3 to the preview it came from.
-    public func backToPreview() {
-        guard wizard?.link != nil else { return }
-        wizard?.problem = nil
-        wizard?.step = .preview
-    }
-
     public func backToCalendars() {
         wizard?.step = .calendar
         wizard?.problem = nil
@@ -407,14 +412,15 @@ public final class TodoCalendarStore {
         wizard?.problem = nil
     }
 
-    /// One step back, the way the bar's Back reads. Step 1 has none, and nothing moves while a
-    /// request is in flight.
+    /// One step back, the way the bar's Back reads: from step 3 to step 2 also when it was reopened
+    /// from the preview (the preview is reached again by "Show the preview"). Step 1 has none, and
+    /// nothing moves while a request is in flight.
     public func stepBack() {
         guard let wizard, !wizard.busy else { return }
         if wizard.step == .calendar {
             backToAccount()
         } else if wizard.step == .scope {
-            if wizard.revising { backToPreview() } else { backToCalendars() }
+            backToCalendars()
         } else if wizard.step == .preview {
             backFromPreview()
         }
@@ -622,7 +628,8 @@ public final class TodoCalendarStore {
         guard let backend else { return }
         let title = link.leftAlone.flatMap(\.items).first { $0.uid == uid }?.title ?? ""
         let name = title.isEmpty ? "that event" : "“\(title)”"
-        await act(on: link.id) {
+        notes[.madeTodo(link.id)] = nil
+        await act(on: link.id, refusedAt: .madeTodoRefused(link.id)) {
             let fresh = try await backend.calendarPreview(linkId: link.id, existing: nil, pairs: [uid])
             let done = try await backend.calendarResolve(
                 linkId: link.id, TodoCalendarResolveRequest(previewId: fresh.id, action: .apply, pairs: [uid]))
@@ -664,7 +671,7 @@ public final class TodoCalendarStore {
     /// confirmation. Nothing is changed.
     public func planUndo(_ link: TodoCalendarLink, since line: TodoCalendarActivityLine) async {
         guard let backend, let seq = line.seqBefore else { return }
-        await act(on: link.id) {
+        await act(on: link.id, refusedAt: .activity(link.id)) {
             let counts = try await backend.calendarUndo(
                 linkId: link.id, TodoCalendarUndoRequest(sinceSeq: seq, dryRun: true, changeId: nil))
             self.undoPlan = UndoPlan(
@@ -679,7 +686,7 @@ public final class TodoCalendarStore {
     public func confirmUndo(_ plan: UndoPlan) async {
         undoPlan = nil
         guard let backend, let link = link(plan.linkId) else { return }
-        await act(on: link.id) {
+        await act(on: link.id, refusedAt: .activity(link.id)) {
             _ = try await backend.calendarUndo(
                 linkId: link.id,
                 TodoCalendarUndoRequest(sinceSeq: plan.sinceSeq, dryRun: false, changeId: self.makeId()))
@@ -715,14 +722,17 @@ public final class TodoCalendarStore {
 
     // MARK: - Helpers
 
-    /// One action on a link: marks it working, clears its refusal, and keeps the next one's.
-    private func act(on id: String, _ body: () async throws -> Void) async {
+    /// One action on a link: marks it working, clears its refusal, and keeps the next one's. A
+    /// refusal answers at `spot` when the action has one beside its control, else at the link.
+    private func act(on id: String, refusedAt spot: NoteSpot? = nil, _ body: () async throws -> Void) async {
         working.insert(id)
         problems[id] = nil
+        if let spot { notes[spot] = nil }
         do {
             try await body()
         } catch {
-            problems[id] = TodoCalendarProblem.of(error).message
+            let message = TodoCalendarProblem.of(error).message
+            if let spot { notes[spot] = message } else { problems[id] = message }
         }
         working.remove(id)
     }

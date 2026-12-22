@@ -6,7 +6,16 @@ import SwiftUI
 /// (`TodoSettingsOps`), queued like any change; the screen shows `/me` as read after it.
 struct TodoSettingsScreen: View {
     @Environment(AppEnvironment.self) private var environment
-    @State private var fixtureSection: TodoSettingsSection?
+    /// The section pushed as the screen appears: the one a link asked for, or a fixture launch's.
+    @State private var openSection: TodoSettingsSection?
+    private let opening: TodoSettingsSection?
+    /// The section is pushed once: coming back to this list must not push it again.
+    @State private var openedOnce = false
+
+    /// `opening` names a section to show at once, with this list underneath it.
+    init(opening: TodoSettingsSection? = nil) {
+        self.opening = opening
+    }
 
     private var store: TodosStore { environment.todos }
 
@@ -45,11 +54,15 @@ struct TodoSettingsScreen: View {
         }
         .navigationTitle("Todos settings")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $fixtureSection) { $0.screen }
+        .navigationDestination(item: $openSection) { $0.screen }
         .task {
+            if let opening, !openedOnce {
+                openedOnce = true
+                openSection = opening
+            }
             #if DEBUG
                 if let name = PaiFixtureLaunch.requestedTodosSettings() {
-                    fixtureSection = TodoSettingsSection(rawValue: name == "view-new" ? "views" : name)
+                    openSection = TodoSettingsSection(rawValue: name == "view-new" ? "views" : name)
                 }
             #endif
         }

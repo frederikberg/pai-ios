@@ -330,6 +330,13 @@ final class TodosParityTests: XCTestCase {
 
         XCTAssertEqual(DeepLink.from(payload: ["pai_todo_number": "12"]), .todos(page: nil, todo: 12))
         XCTAssertNil(DeepLink.from(payload: ["pai_todo_number": "x"]))
+        // A calendar notice names the web path of its section; a notification's row says the same.
+        XCTAssertEqual(link("/apps/todos/settings/calendar"), .todosCalendarSettings)
+        XCTAssertEqual(
+            DeepLink.from(payload: [DeepLink.pathKey: "/apps/todos/settings/calendar"]), .todosCalendarSettings)
+        XCTAssertNil(DeepLink.from(payload: [DeepLink.pathKey: "not a path"]))
+        XCTAssertEqual(DeepLink.todosCalendarSettings.routes, [.todos, .todosCalendarSettings])
+        XCTAssertFalse(DeepLink.todosCalendarSettings.dismissesOverlays)
         XCTAssertEqual(DeepLink.from(url: try XCTUnwrap(DeepLink.describeTodo.url)), .describeTodo)
 
         // The number a link carries finds its todo, held or read from the server.

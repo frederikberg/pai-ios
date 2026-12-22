@@ -9,6 +9,37 @@ public enum TodoCalendarWords {
         "\(account.username) at \(account.hosts.first ?? account.serverUrl)"
     }
 
+    /// A calendar's name as a heading says it, so one named like the app or the list ("Todos",
+    /// "Personal") still reads as a calendar.
+    public static func calendarTitle(_ name: String) -> String { "Calendar “\(name)”" }
+
+    /// A calendar's name inside a sentence.
+    public static func calendarNamed(_ name: String) -> String { "the calendar “\(name)”" }
+
+    /// The title of the question asked before a calendar is disconnected.
+    public static func disconnectTitle(calendarName: String?) -> String {
+        guard let calendarName else { return "Disconnect this calendar?" }
+        return "Disconnect \(calendarNamed(calendarName))?"
+    }
+
+    /// Step 2's line under a calendar that still holds events of the person's todos from an earlier
+    /// connection: connecting it again pairs them instead of adding every todo a second time.
+    public static func earlierWords(_ events: Int) -> String {
+        "Holds \(events) \(events == 1 ? "event" : "events") of your todos from an earlier connection. Connecting it again pairs them with their todos, so none appears twice."
+    }
+
+    /// Step 2's warning about a calendar that holds more than the events of the person's own
+    /// todos; nil when it holds nothing else.
+    public static func alreadyHolds(_ calendar: TodoCalendarChoice) -> (title: String, body: String)? {
+        guard let items = calendar.items, items > calendar.todoEvents else { return nil }
+        let title = "The calendar “\(calendar.name)” already holds \(items) \(items == 1 ? "item" : "items")"
+        let rest =
+            calendar.todoEvents > 0
+            ? "Events of your todos are paired with their todos again; the other events are left alone unless you choose otherwise."
+            : "Its events are left alone unless you choose otherwise."
+        return (title, "Nothing is changed until you have read the preview. \(rest)")
+    }
+
     /// The name a new calendar gets: "Todos", or "Todos 2" and on when the account has one by that
     /// name already.
     public static func newCalendarName(taken: [String]) -> String {
@@ -60,11 +91,13 @@ public enum TodoCalendarWords {
         case "unreadable": "The sync could not make sense of these events."
         case "existing_at_start":
             "These events were there before the sync started, so they were not made into todos. Make a todo from one if you want it."
-        case "capture_undone": "You undid the todo; the event stays and is not turned into a todo again."
+        case "capture_undone":
+            "You undid the todo made from these events. They stay in the calendar and are not turned into todos again by themselves; make a todo from one if the Undo was a mistake."
         case "other_connection": "Another connection of todos writes these; they are not touched."
         case "todo_not_open": "Their todo is closed, so the event stays as it is."
         case "todo_invisible": "The todo left your view, so the event stays as it is."
-        case "import_off": "This connection does not turn new events into todos."
+        case "import_off":
+            "This connection does not turn new events into todos. Make a todo from one if you want it."
         default: nil
         }
     }
@@ -152,9 +185,22 @@ public enum TodoCalendarWords {
                 title: "Apply the stopped changes?", message: "Your todos change as the calendar says.",
                 deletes: false)
         }
-        let deletes = preview.effects.contains { $0.kind == "delete" }
-        let message = deletes ? "These todos are deleted." : "Your todos change as the calendar says."
-        return ApplyQuestion(title: "\(label)?", message: message, deletes: deletes)
+        // The server lists the first changes only: a deletion in the part not listed counts too.
+        let listed = preview.effects.filter { $0.kind == "delete" }.count
+        let cutShort = preview.effects.count < preview.effectsTotal
+        let message: String
+        if listed == preview.effectsTotal {
+            message = preview.effectsTotal == 1 ? "This todo is deleted." : "These todos are deleted."
+        } else if listed > 0 {
+            let some = listed == 1 ? "1 of them is deleted" : "\(listed) of them are deleted"
+            message =
+                cutShort ? "At least \(some), and more may be." : "\(some); the others change as the calendar says."
+        } else if cutShort {
+            message = "Some of them may be deleted; the others change as the calendar says."
+        } else {
+            message = "Your todos change as the calendar says."
+        }
+        return ApplyQuestion(title: "\(label)?", message: message, deletes: listed > 0 || cutShort)
     }
 
     public static func broken(_ reason: String) -> String {

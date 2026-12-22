@@ -50,6 +50,9 @@ public enum DeepLink: Equatable, Sendable, Hashable {
     /// Todos: its home (`page` nil) or one view or list, with the todo numbered `todo` opened
     /// over it. `RootView` opens the todo once the page is shown.
     case todos(page: TodoPage?, todo: Int?)
+    /// Todos' Settings on its Calendar section: where a calendar notice (a sync that stopped)
+    /// leads. Todos' home sits underneath, so Back has somewhere to go.
+    case todosCalendarSettings
     /// The Trainer app. `typing` asks for its composer with the keyboard up, which is what the
     /// Control Center control and the Open Trainer action open; a URL never carries it.
     case trainer(typing: Bool = false)
@@ -84,6 +87,7 @@ public enum DeepLink: Equatable, Sendable, Hashable {
         case .newTodo, .describeTodo: return []
         case .todos(let page?, _): return [.todosPage(page)]
         case .todos(nil, _): return [.todos]
+        case .todosCalendarSettings: return [.todos, .todosCalendarSettings]
         case .trainer: return [.trainer]
         case .external: return []
         }
@@ -103,7 +107,7 @@ public enum DeepLink: Equatable, Sendable, Hashable {
         // The todo opens as a sheet of its own, which another one presented would hide.
         case .todos(_, .some): return true
         case .session, .note, .notesList, .createSession, .notification, .browser, .reports, .weather, .todos,
-            .external:
+            .todosCalendarSettings, .external:
             return false
         }
     }
@@ -143,6 +147,9 @@ extension DeepLink {
     public static let todoNumberKey = "pai_todo_number"
     /// An https page the push opens instead of a screen of the app (``external(url:notificationID:)``).
     public static let openURLKey = "pai_open_url"
+    /// A web path of the backend the push opens (`/apps/todos/settings/calendar`), read like a
+    /// notification row's `url` (``from(path:)``).
+    public static let pathKey = "pai_path"
 
     /// Reads a link out of a notification's `userInfo`.
     ///
@@ -168,6 +175,7 @@ extension DeepLink {
         if let number = payload[todoNumberKey].flatMap(Int.init), number > 0 {
             return .todos(page: nil, todo: number)
         }
+        if let path = payload[pathKey], let link = from(path: path) { return link }
         if let id = payload[notificationIDKey], !id.isEmpty { return .notification(id: id) }
         if let id = payload[sessionIDKey], !id.isEmpty {
             let messageID = payload[messageIDKey].flatMap(Int.init)
@@ -337,8 +345,9 @@ extension DeepLink {
 
     /// A path under `/apps/todos`, the web's route shapes (`shell/route.ts`): `v/<view id>`,
     /// `l/<list id>`, `t/<number>` (a todo's permanent link), and `?t=<number>` on any of them for
-    /// the todo opened over the page. A page the phone has no screen for (search, changes,
-    /// settings, an unknown one) opens the home, still with its todo.
+    /// the todo opened over the page, and `settings/calendar` for the Calendar section of Settings.
+    /// A page the phone has no screen for (search, changes, the other settings, an unknown one)
+    /// opens the home, still with its todo.
     static func todos(segments: [String], todo: String?) -> DeepLink {
         func positive(_ text: String?) -> Int? {
             guard let text, !text.isEmpty, text.allSatisfy(\.isASCII), text.allSatisfy(\.isNumber),
@@ -352,6 +361,7 @@ extension DeepLink {
         case "v" where !arg.isEmpty: return .todos(page: .view(arg), todo: number)
         case "l" where !arg.isEmpty: return .todos(page: .list(arg), todo: number)
         case "t": return .todos(page: nil, todo: positive(arg) ?? number)
+        case "settings" where arg == "calendar": return .todosCalendarSettings
         default: return .todos(page: nil, todo: number)
         }
     }
@@ -381,6 +391,8 @@ extension DeepLink {
         case .newTodo: return URL(string: "pai://newtodo")
         case .describeTodo: return URL(string: "pai://describetodo")
         case .todos: return URL(string: "pai://todos")
+        // Reached from a notice, never kept as a shortcut.
+        case .todosCalendarSettings: return nil
         case .trainer: return URL(string: "pai://trainer")
         // Someone else's page is no place in this app: nothing to keep as a shortcut.
         case .external: return nil

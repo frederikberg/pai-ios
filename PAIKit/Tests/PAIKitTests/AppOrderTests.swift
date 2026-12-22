@@ -136,6 +136,7 @@ final class AppOrderTests: XCTestCase {
             ([.notes], "notes"),
             ([.schedulerList, .reminder(id: "r")], "scheduler"),
             ([.todos, .todosSearch], "todos"),
+            ([.todos, .todosCalendarSettings], "todos"),
             ([.todosPage(.list("l"))], "todos"),
             ([.quickActions], "quick-actions"),
             ([.alarm], "alarm"),

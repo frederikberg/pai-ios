@@ -30,11 +30,17 @@ actor FakeCalendarBackend: TodosCalendarBackend {
     /// The stale answers of `calendarStart`, in order, before one that runs.
     var previewSample = "calendar-preview"
     var resolveSample: String?
+    /// The calendars answer step 2 reads: the sample, or a copy of it with the given calendars'
+    /// `todo_events` set (by name).
+    var earlierEvents: [String: Int] = [:]
+    var undoError: Error?
 
     func set(calendarsError: Error?) { self.calendarsError = calendarsError }
     func set(passwordError: Error?) { self.passwordError = passwordError }
     func set(previewSample: String) { self.previewSample = previewSample }
     func set(resolveSample: String?) { self.resolveSample = resolveSample }
+    func set(earlierEvents: [String: Int]) { self.earlierEvents = earlierEvents }
+    func set(undoError: Error?) { self.undoError = undoError }
     func set(reads: [String]) { self.reads = reads }
     func set(failReadsFrom: Int?) { self.failReadsFrom = failReadsFrom }
     func set(signInError: Error?) { self.signInError = signInError }
@@ -81,7 +87,16 @@ actor FakeCalendarBackend: TodosCalendarBackend {
     func calendarCalendars(accountId: String) async throws -> TodoCalendarsAnswer {
         calls.append("calendars")
         if let calendarsError { throw calendarsError }
-        return try sample("calendar-calendars")
+        guard !earlierEvents.isEmpty else { return try sample("calendar-calendars") }
+        // The sample's calendars with `todo_events` set by name.
+        let data = try TodosWireSamples.data("calendar-calendars")
+        var wire = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        wire["calendars"] = (wire["calendars"] as? [[String: Any]] ?? []).map { calendar in
+            var calendar = calendar
+            calendar["todo_events"] = earlierEvents[calendar["name"] as? String ?? ""] ?? 0
+            return calendar
+        }
+        return try JSONDecoder().decode(TodoCalendarsAnswer.self, from: JSONSerialization.data(withJSONObject: wire))
     }
 
     func calendarCreateCalendar(accountId: String, name: String) async throws -> TodoCalendarChoice {
@@ -139,6 +154,7 @@ actor FakeCalendarBackend: TodosCalendarBackend {
     func calendarUndo(linkId: String, _ request: TodoCalendarUndoRequest) async throws -> TodoCalendarUndoAnswer {
         calls.append("undo:\(request.dryRun)")
         undos.append(request)
+        if let undoError { throw undoError }
         return try sample("calendar-undo-dry")
     }
 
@@ -414,8 +430,6 @@ final class TodosCalendarTests: XCTestCase {
         XCTAssertEqual(store.wizard?.listId, store.wizard?.link?.listId)
         let removed = await backend.disconnects
         XCTAssertEqual(removed.count, 0)
-        store.backToPreview()
-        XCTAssertEqual(store.wizard?.step, .preview)
     }
 
     func testTheSameListAndTagKeepTheLinkAndChangeItsOptionsOnly() async throws {
@@ -516,11 +530,9 @@ final class TodosCalendarTests: XCTestCase {
         store.stepBack()
         XCTAssertEqual(store.wizard?.step, .scope, "the preview's Back reopens step 3")
         store.stepBack()
-        XCTAssertEqual(store.wizard?.step, .preview, "a reopened step 3 goes back to the preview it came from")
-        store.backFromPreview()
-        store.setScope(listId: "list-other")
+        XCTAssertEqual(store.wizard?.step, .calendar, "a reopened step 3 goes back to step 2 like any other")
         store.stepBack()
-        XCTAssertEqual(store.wizard?.step, .preview)
+        XCTAssertEqual(store.wizard?.step, .account)
 
         let early = await storeAtCalendars(backend)
         early.stepBack()
@@ -804,6 +816,157 @@ final class TodosCalendarTests: XCTestCase {
         XCTAssertEqual(calls.filter { $0 == "read" }.count, 1, "only the first read")
     }
 
+    // MARK: - The server's later polish
+
+    private let familyUrl = "https://cloud.example.org/remote.php/dav/calendars/sam/family/"
+
+    func testTheCalendarAnEarlierConnectionLeftEventsInIsPreselectedUntilThePersonPicks() async throws {
+        let plain = await storeAtCalendars(FakeCalendarBackend())
+        XCTAssertEqual(plain.wizard?.pick, .new, "a server that does not say, or none holds any: a new calendar")
+        XCTAssertTrue(plain.wizard?.calendars.allSatisfy { $0.todoEvents == 0 } == true)
+        // A server that does not send the count yet reads as none.
+        var wire = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: TodosWireSamples.data("calendar-calendar-created")) as? [String: Any])
+        wire["todo_events"] = nil
+        let old = try JSONDecoder().decode(TodoCalendarChoice.self, from: JSONSerialization.data(withJSONObject: wire))
+        XCTAssertEqual(old.todoEvents, 0)
+
+        let backend = FakeCalendarBackend()
+        await backend.set(earlierEvents: ["Personal": 2, "Family": 5])
+        let store = await storeAtCalendars(backend)
+        XCTAssertEqual(store.wizard?.earlier?.name, "Family", "the one holding the most")
+        XCTAssertEqual(store.wizard?.pick, .existing(familyUrl))
+        store.pickCalendar(.new)
+        XCTAssertEqual(store.wizard?.pick, .new, "the person's own pick stands")
+        XCTAssertEqual(store.wizard?.earlier?.name, "Family", "and the recommendation does not move")
+
+        let blocked = FakeCalendarBackend()
+        await blocked.set(earlierEvents: ["Old todos": 9, "Archive": 9, "Work (read-only)": 9])
+        let none = await storeAtCalendars(blocked)
+        XCTAssertNil(none.wizard?.earlier, "linked, too large and read-only calendars are never offered")
+        XCTAssertEqual(none.wizard?.pick, .new)
+    }
+
+    func testStepTwoSaysWhatACalendarHoldsBesideTheEventsOfTheTodos() async throws {
+        let backend = FakeCalendarBackend()
+        await backend.set(earlierEvents: ["Personal": 3])
+        let store = await storeAtCalendars(backend)
+        let calendars = try XCTUnwrap(store.wizard?.calendars)
+        let personal = try XCTUnwrap(calendars.first { $0.name == "Personal" })
+        let holds = try XCTUnwrap(TodoCalendarWords.alreadyHolds(personal))
+        XCTAssertEqual(holds.title, "The calendar “Personal” already holds 123 items")
+        XCTAssertEqual(
+            holds.body,
+            "Nothing is changed until you have read the preview. Events of your todos are paired with their todos again; the other events are left alone unless you choose otherwise."
+        )
+        let family = try XCTUnwrap(calendars.first { $0.name == "Family" })
+        XCTAssertNil(TodoCalendarWords.alreadyHolds(family), "its size is not known")
+        let none = await storeAtCalendars(FakeCalendarBackend())
+        let alone = try XCTUnwrap(none.wizard?.calendars.first { $0.name == "Personal" })
+        XCTAssertTrue(
+            try XCTUnwrap(TodoCalendarWords.alreadyHolds(alone)).body.hasSuffix(
+                "Its events are left alone unless you choose otherwise."))
+        XCTAssertEqual(
+            TodoCalendarWords.earlierWords(1),
+            "Holds 1 event of your todos from an earlier connection. Connecting it again pairs them with their todos, so none appears twice."
+        )
+        XCTAssertTrue(TodoCalendarWords.earlierWords(3).hasPrefix("Holds 3 events of your todos"))
+    }
+
+    func testCalendarsAreNamedAsCalendars() {
+        XCTAssertEqual(TodoCalendarWords.calendarTitle("Todos"), "Calendar “Todos”")
+        XCTAssertEqual(TodoCalendarWords.calendarNamed("Todos"), "the calendar “Todos”")
+        XCTAssertEqual(TodoCalendarWords.disconnectTitle(calendarName: "Todos"), "Disconnect the calendar “Todos”?")
+        XCTAssertEqual(TodoCalendarWords.disconnectTitle(calendarName: nil), "Disconnect this calendar?")
+    }
+
+    func testAnUndoneCaptureAndAnImportThatIsOffAreWordedAndOfferedAsTodos() throws {
+        XCTAssertTrue(
+            try XCTUnwrap(TodoCalendarWords.leftAloneWhy("capture_undone")).hasSuffix(
+                "make a todo from one if the Undo was a mistake."))
+        XCTAssertEqual(
+            TodoCalendarWords.leftAloneWhy("import_off"),
+            "This connection does not turn new events into todos. Make a todo from one if you want it.")
+        let data = try JSONSerialization.data(withJSONObject: PaiFixtures.calendarAnswer("undone"))
+        let link = try XCTUnwrap(JSONDecoder().decode(TodoCalendarAnswer.self, from: data).links.first)
+        XCTAssertEqual(link.leftAlone.map(\.reason), ["capture_undone", "import_off"])
+        XCTAssertTrue(link.leftAlone.flatMap(\.items).allSatisfy(\.importable))
+    }
+
+    func testBackFromAReopenedStepThreeReachesStepTwoAndAnotherCalendarMakesAnotherLink() async throws {
+        let backend = FakeCalendarBackend()
+        let store = await storeAtPreview(backend)
+        store.stepBack()
+        store.stepBack()
+        XCTAssertEqual(store.wizard?.step, .calendar)
+        store.pickCalendar(.existing(familyUrl))
+        await store.continueFromCalendar()
+        await store.continueFromScope(knownTags: [])
+        let removed = await backend.disconnects
+        XCTAssertEqual(removed.count, 1, "the link made for the first calendar is not patched to read another")
+        let requests = await backend.linkRequests
+        XCTAssertEqual(requests.map(\.calendarUrl).last, familyUrl)
+        XCTAssertEqual(store.wizard?.step, .preview)
+    }
+
+    func testAMakeATodoThatFailsOutrightAnswersBesideTheGroupAndAnUndoBesideTheActivity() async throws {
+        let backend = FakeCalendarBackend()
+        let store = makeStore(backend)
+        await store.reload()
+        let link = try XCTUnwrap(store.answer?.links.first)
+        await store.makeTodo(link, uid: "uid-not-listed")
+        XCTAssertEqual(store.notes[.madeTodo(link.id)], "A todo was made from that event.")
+
+        await backend.set(resolveError: TodosApiError(statusCode: 409, body: .plain("busy", "A sync is running.")))
+        await store.makeTodo(link, uid: "uid-not-listed")
+        XCTAssertNil(store.notes[.madeTodo(link.id)], "the earlier success is not left standing under a failure")
+        XCTAssertEqual(store.notes[.madeTodoRefused(link.id)], "A sync is running. Try again in a moment.")
+        XCTAssertNil(store.problems[link.id], "nothing at the top of the card")
+        await backend.set(resolveError: nil)
+        await store.makeTodo(link, uid: "uid-not-listed")
+        XCTAssertNil(store.notes[.madeTodoRefused(link.id)])
+
+        await store.loadActivity(link)
+        let line = try XCTUnwrap(store.activity[link.id]?.first)
+        await backend.set(undoError: TodosApiError(statusCode: 409, body: .plain("busy", "A sync is running.")))
+        await store.planUndo(link, since: line)
+        XCTAssertNil(store.undoPlan)
+        XCTAssertEqual(store.notes[.activity(link.id)], "A sync is running. Try again in a moment.")
+        XCTAssertNil(store.problems[link.id])
+        await store.confirmUndo(.init(linkId: link.id, sinceSeq: 4120, changes: 6, todos: 5, removesTodos: 1))
+        XCTAssertEqual(store.notes[.activity(link.id)], "A sync is running. Try again in a moment.")
+        XCTAssertNil(store.problems[link.id])
+    }
+
+    func testTheQuestionBeforeApplyingCountsTheDeletionsAmongTheListedChanges() throws {
+        func question(_ kinds: [String], total: Int) throws -> TodoCalendarWords.ApplyQuestion {
+            var wire = PaiFixtures.calendarPreview(fresh: true)
+            let all = wire["effects"] as? [[String: Any]] ?? []
+            let move = try XCTUnwrap(all.first { ($0["kind"] as? String) == "move" })
+            let delete = try XCTUnwrap(all.first { ($0["kind"] as? String) == "delete" })
+            wire["effects"] = kinds.map { $0 == "delete" ? delete : move }
+            wire["effects_total"] = total
+            let preview = try JSONDecoder().decode(
+                TodoCalendarPreview.self, from: JSONSerialization.data(withJSONObject: wire))
+            return TodoCalendarWords.applyQuestion(preview)
+        }
+        let one = try question(["delete"], total: 1)
+        XCTAssertEqual(one.message, "This todo is deleted.")
+        XCTAssertTrue(one.deletes)
+        XCTAssertEqual(try question(["delete", "delete"], total: 2).message, "These todos are deleted.")
+        let mixed = try question(["move", "move", "delete"], total: 3)
+        XCTAssertEqual(mixed.message, "1 of them is deleted; the others change as the calendar says.")
+        XCTAssertTrue(mixed.deletes)
+        let moved = try question(["move", "move"], total: 2)
+        XCTAssertEqual(moved.message, "Your todos change as the calendar says.")
+        XCTAssertFalse(moved.deletes)
+        let cut = try question(["move", "move"], total: 9)
+        XCTAssertEqual(cut.message, "Some of them may be deleted; the others change as the calendar says.")
+        XCTAssertTrue(cut.deletes, "a deletion may lie in the part the list leaves out")
+        XCTAssertEqual(
+            try question(["move", "delete"], total: 9).message, "At least 1 of them is deleted, and more may be.")
+    }
+
     // MARK: - Fixtures
 
     /// Fixture mode answers in the wire's shapes: every state the screen can start in reads into
@@ -811,6 +974,7 @@ final class TodosCalendarTests: XCTestCase {
     func testTheFixtureAnswersReadIntoTheModels() throws {
         for mode in [
             "empty", "connected", "held", "refused", "broken", "closing", "crowded", "stalled", "stalled-quiet",
+            "undone",
         ] {
             let data = try JSONSerialization.data(withJSONObject: PaiFixtures.calendarAnswer(mode))
             let answer = try JSONDecoder().decode(TodoCalendarAnswer.self, from: data)
