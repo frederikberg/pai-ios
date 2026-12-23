@@ -71,6 +71,66 @@ final class UsagePaceTests: XCTestCase {
         XCTAssertTrue(cleared?["weekly_pace_gate_points"] is NSNull)
         XCTAssertTrue(cleared?["max_runtime_minutes"] is NSNull)
     }
+
+    // A week after a free mid-week reset: pressed Tue 20:46 UTC, read Wed 08:00 UTC, the bar at 23%
+    // over a line of 16%, full Thu 21:30 UTC at that rate, 20.5 h before Friday's reset.
+    private let now = IsoTimestamp.date(from: "2026-12-23T08:00:00+00:00")!
+    private let utc = TimeZone(identifier: "UTC")!
+    private let posix = Locale(identifier: "en_US_POSIX")
+
+    func testAMidWeekLineNamesTheResetOrPlanChangeItCountsFrom() throws {
+        let usage = try decode(
+            """
+            {"seven_day": {"utilization": 23, "resets_at": "2026-12-25T18:00:00+00:00",
+               "pace": {"line_percent": 16.2, "delta_points": 6.8, "level": "over",
+                        "since": "2026-12-22T20:46:00+00:00", "since_reason": "reset",
+                        "forecast_percent": 142.0, "full_at": "2026-12-24T21:30:00+00:00"}}}
+            """)
+        let week = try XCTUnwrap(usage.sevenDay)
+        XCTAssertEqual(
+            week.paceDescription(now: now, timeZone: utc, locale: posix),
+            "7 points over a steady pace of 16% since the reset on Tue 20:46")
+        XCTAssertEqual(
+            week.paceForecast(now: now, timeZone: utc, locale: posix),
+            "At this rate it is full Thu 21:30, 20 hours before it resets.")
+
+        let plan = UsageWindow(
+            utilization: 23, resetsAt: nil,
+            pace: UsagePace(
+                linePercent: 16, deltaPoints: 7, level: .over, since: "2026-12-23T06:00:00+00:00",
+                sinceReason: "plan"))
+        XCTAssertEqual(
+            plan.paceDescription(now: now, timeZone: utc, locale: posix),
+            "7 points over a steady pace of 16% since the plan change today 06:00")
+    }
+
+    func testTheForecastSaysWhereALighterBarEndsAndWhenItIsTooEarly() throws {
+        let usage = try decode(
+            """
+            {"five_hour": {"utilization": 1, "resets_at": "2026-12-23T12:00:00+00:00",
+               "pace": {"line_percent": 1, "delta_points": 0, "level": "on_pace",
+                        "since": null, "since_reason": null, "forecast_percent": null, "full_at": null}},
+             "seven_day": {"utilization": 10, "resets_at": "2026-12-25T18:00:00+00:00",
+               "pace": {"line_percent": 16, "delta_points": -6, "level": "on_pace",
+                        "since": null, "since_reason": null, "forecast_percent": 79.6, "full_at": null}}}
+            """)
+        XCTAssertEqual(usage.fiveHour?.paceForecast(now: now), "Too early to say where it is heading.")
+        XCTAssertEqual(usage.sevenDay?.paceForecast(now: now), "At this rate it ends at about 80% when it resets.")
+        XCTAssertEqual(
+            usage.sevenDay?.paceDescription(now: now, timeZone: utc, locale: posix),
+            "6 points under a steady pace of 16%")
+    }
+
+    func testAServerWithoutAForecastGetsNoForecastLineAndAFullBarSaysFull() {
+        let old = UsageWindow(
+            utilization: 23, resetsAt: nil, pace: UsagePace(linePercent: 16, deltaPoints: 7, level: .over))
+        XCTAssertNil(old.paceForecast(now: now))
+        let full = UsageWindow(
+            utilization: 100, resetsAt: nil,
+            pace: UsagePace(linePercent: 60, deltaPoints: 40, level: .farOver, forecastPercent: 150))
+        XCTAssertEqual(full.paceForecast(now: now), "Full until it resets.")
+    }
+
 }
 
 /// The Usage screen's rows and store: which windows get a row, in what order, and how far each
@@ -186,4 +246,5 @@ private final class FlakyUsageApi: UsageApiClient, @unchecked Sendable {
 private struct FakeUsageApi: UsageApiClient {
     let result: Result<Usage, PaiError>
     func getUsage() async throws -> Usage { try result.get() }
+
 }

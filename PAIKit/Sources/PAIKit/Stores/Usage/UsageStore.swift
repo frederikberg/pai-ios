@@ -19,6 +19,8 @@ public struct UsageRow: Equatable, Sendable, Identifiable {
     public let tone: UsagePaceTone
     /// "15 points over a steady pace of 25%"; `nil` when no line is known.
     public let paceDescription: String?
+    /// "At this rate it is full Thu 22:40, 20 hours before it resets."; `nil` without a forecast.
+    public let forecast: String?
     public let resetsAt: String?
 }
 
@@ -39,7 +41,8 @@ public enum UsageDisplay {
         return UsageRow(
             id: id, label: label, utilization: window.utilization,
             linePercent: window.pace?.linePercent, tone: window.paceTone,
-            paceDescription: window.paceDescription, resetsAt: window.resetsAt)
+            paceDescription: window.paceDescription, forecast: window.paceForecast(),
+            resetsAt: window.resetsAt)
     }
 }
 

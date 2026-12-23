@@ -289,8 +289,9 @@ extension UsagePaceLevel: Codable {
     }
 }
 
-/// Where a window's usage stands against a straight line from 0% at the window's start to 100%
-/// at its reset. The server owns the line and the steps; this client only paints `level`.
+/// Where a window's usage stands against its steady-pace line (0% at the line's start, 100% at the
+/// reset), and where it is heading. The server owns the line, the steps and the forecast
+/// (`usage_pace.py`); this client only paints `level` and says the rest in words.
 public struct UsagePace: Codable, Sendable, Equatable {
     /// Where the line sits right now, in percent of the window.
     public let linePercent: Double
@@ -298,17 +299,66 @@ public struct UsagePace: Codable, Sendable, Equatable {
     /// i.e. spending faster than a steady pace.
     public let deltaPoints: Double
     public let level: UsagePaceLevel
+    /// Where the line starts inside the window (ISO): a reset or a plan change left the bar
+    /// standing apart from the spend there. `nil` for a line from the window's own start, and from
+    /// a server too old to say.
+    public let since: String?
+    /// `reset` or `plan`; kept as the server's string so a new reason never fails the decode.
+    public let sinceReason: String?
+    /// Where the bar stands at the reset at its rate since the line's start; `nil` while too little
+    /// of the span has passed, and from a server too old to forecast (then `hasForecast` is false).
+    public let forecastPercent: Double?
+    /// When the bar reaches 100% at that rate (ISO), if before the reset.
+    public let fullAt: String?
+    /// Whether the server sent the forecast fields at all, so "too early" is never said for a
+    /// server that does not forecast.
+    public let hasForecast: Bool
 
     enum CodingKeys: String, CodingKey {
-        case level
+        case level, since
         case linePercent = "line_percent"
         case deltaPoints = "delta_points"
+        case sinceReason = "since_reason"
+        case forecastPercent = "forecast_percent"
+        case fullAt = "full_at"
     }
 
-    public init(linePercent: Double, deltaPoints: Double, level: UsagePaceLevel) {
+    public init(
+        linePercent: Double, deltaPoints: Double, level: UsagePaceLevel, since: String? = nil,
+        sinceReason: String? = nil, forecastPercent: Double? = nil, fullAt: String? = nil,
+        hasForecast: Bool = false
+    ) {
         self.linePercent = linePercent
         self.deltaPoints = deltaPoints
         self.level = level
+        self.since = since
+        self.sinceReason = sinceReason
+        self.forecastPercent = forecastPercent
+        self.fullAt = fullAt
+        self.hasForecast = hasForecast || forecastPercent != nil
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        linePercent = try container.decode(Double.self, forKey: .linePercent)
+        deltaPoints = try container.decode(Double.self, forKey: .deltaPoints)
+        level = try container.decode(UsagePaceLevel.self, forKey: .level)
+        since = try container.decodeIfPresent(String.self, forKey: .since)
+        sinceReason = try container.decodeIfPresent(String.self, forKey: .sinceReason)
+        forecastPercent = try container.decodeIfPresent(Double.self, forKey: .forecastPercent)
+        fullAt = try container.decodeIfPresent(String.self, forKey: .fullAt)
+        hasForecast = container.contains(.forecastPercent)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(linePercent, forKey: .linePercent)
+        try container.encode(deltaPoints, forKey: .deltaPoints)
+        try container.encode(level, forKey: .level)
+        try container.encodeIfPresent(since, forKey: .since)
+        try container.encodeIfPresent(sinceReason, forKey: .sinceReason)
+        if hasForecast { try container.encode(forecastPercent, forKey: .forecastPercent) }
+        try container.encodeIfPresent(fullAt, forKey: .fullAt)
     }
 }
 
@@ -343,14 +393,64 @@ extension UsagePaceLevel {
 extension PacedWindow {
     public var paceTone: UsagePaceTone { pace?.level.tone ?? .neutral }
 
-    /// "4 points over a steady pace of 14%" for accessibility and tooltips; `nil` when unknown.
-    public var paceDescription: String? {
+    /// "4 points over a steady pace of 14%", with what a line that restarted inside the window is
+    /// counted from ("… since the reset on Tue 21:46"), so a low line in mid-week explains itself;
+    /// `nil` when unknown. Port of the web's `paceDescription`.
+    public var paceDescription: String? { paceDescription(now: Date()) }
+
+    public func paceDescription(
+        now: Date, timeZone: TimeZone = .current, locale: Locale = .current
+    ) -> String? {
         guard let pace else { return nil }
         let points = Int(abs(pace.deltaPoints).rounded())
         let line = Int(pace.linePercent.rounded())
-        return pace.deltaPoints <= 0
-            ? "\(points) points under a steady pace of \(line)%"
-            : "\(points) points over a steady pace of \(line)%"
+        let side = pace.deltaPoints <= 0 ? "under" : "over"
+        var text = "\(points) points \(side) a steady pace of \(line)%"
+        if let since = pace.since.flatMap(IsoTimestamp.date(from:)) {
+            let what = pace.sinceReason == "plan" ? "the plan change" : "the reset"
+            let when = UsageMoment.text(since, now: now, timeZone: timeZone, locale: locale)
+            text += " since \(what) \(when.hasPrefix("today") ? when : "on \(when)")"
+        }
+        return text
+    }
+
+    /// Where the bar is heading at its rate since the line's start: "At this rate it is full Thu
+    /// 22:40, 20 hours before it resets." / "At this rate it ends at about 80% when it resets.";
+    /// `nil` when the server sent no forecast. Port of the web's `paceForecast`.
+    public func paceForecast(
+        now: Date = Date(), timeZone: TimeZone = .current, locale: Locale = .current
+    ) -> String? {
+        guard let pace, pace.hasForecast else { return nil }
+        if utilization >= 100 { return "Full until it resets." }
+        guard let forecast = pace.forecastPercent else { return "Too early to say where it is heading." }
+        if let full = pace.fullAt.flatMap(IsoTimestamp.date(from:)) {
+            var text = "At this rate it is full \(UsageMoment.text(full, now: now, timeZone: timeZone, locale: locale))"
+            if let reset = resetsAt.flatMap(IsoTimestamp.date(from:)), reset > full {
+                text +=
+                    ", \(ClaudeAuthPredicates.formatTimeUntil(reset.timeIntervalSince(full) * 1000)) before it resets"
+            }
+            return text + "."
+        }
+        return "At this rate it ends at about \(Int(forecast.rounded()))% when it resets."
+    }
+}
+
+/// "today 22:40", "Thu 22:40", or "24 Dec 22:40" further out: when a pace's moment falls, in the
+/// reader's own zone.
+public enum UsageMoment {
+    public static func text(_ date: Date, now: Date, timeZone: TimeZone, locale: Locale) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        if calendar.isDate(date, inSameDayAs: now) {
+            formatter.setLocalizedDateFormatFromTemplate("HH:mm")
+            return "today \(formatter.string(from: date))"
+        }
+        let near = abs(date.timeIntervalSince(now)) < 6 * 86400
+        formatter.setLocalizedDateFormatFromTemplate(near ? "EEE HH:mm" : "d MMM HH:mm")
+        return formatter.string(from: date)
     }
 }
 

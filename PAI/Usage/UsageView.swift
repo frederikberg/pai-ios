@@ -172,6 +172,11 @@ private struct UsageRowView: View {
             Text(row.paceDescription ?? "No pace available for this window.")
                 .font(PaiTypography.body.font)
                 .foregroundStyle(row.tone.color)
+            if let forecast = row.forecast {
+                Text(forecast)
+                    .font(PaiTypography.body.font)
+                    .foregroundStyle(row.tone.color)
+            }
             Text(resetLine)
                 .font(PaiTypography.body.font)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
