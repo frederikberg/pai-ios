@@ -6,6 +6,7 @@ import SwiftUI
 struct SessionModelPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(ToastCenter.self) private var toasts
+    @Environment(VibeAccountStore.self) private var vibeAccount
     let store: SessionModelSwitchStore
     let current: String?
     let session: Session
@@ -50,7 +51,7 @@ struct SessionModelPickerSheet: View {
                 }
             }
         }
-        .task { await store.load() }
+        .task(id: vibeAccount.signInRevision) { await store.load() }
     }
 
     private var footer: some View {

@@ -55,6 +55,36 @@ final class VibeSignInTests: XCTestCase {
         XCTAssertFalse(VibeSignInPredicates.sessionNeedsSignIn(model: "vibe:large", models: [], account: nil))
     }
 
+    /// An agent that names its plan routes decides alone: an API-billed route is never blamed on
+    /// the Mistral sign-in, even when the catalogue lost it, and a plan route is, offered or not.
+    func testTheSessionBannerFollowsThePlanModelsTheAgentNames() {
+        let out = VibeAccount(signedIn: false, planModels: ["vibe:large"])
+        let planOffered = SessionModelInfo(id: "vibe:large", effortLevels: [], billing: "mistral_plan")
+        XCTAssertTrue(VibeSignInPredicates.sessionNeedsSignIn(model: "vibe:large", models: [], account: out))
+        XCTAssertTrue(VibeSignInPredicates.sessionNeedsSignIn(model: "vibe:large", models: [planOffered], account: out))
+        XCTAssertFalse(VibeSignInPredicates.sessionNeedsSignIn(model: "vibe:kimi", models: [], account: out))
+        let probeFailed = VibeAccount(signedIn: false, planModels: [])
+        XCTAssertFalse(VibeSignInPredicates.sessionNeedsSignIn(model: "vibe:large", models: [], account: probeFailed))
+        let signedIn = VibeAccount(signedIn: true, planModels: ["vibe:large"])
+        XCTAssertFalse(VibeSignInPredicates.sessionNeedsSignIn(model: "vibe:large", models: [], account: signedIn))
+    }
+
+    func testTheAppWidePromptStandsDownWhileASessionBannerShows() {
+        let lost = VibeAccount(signedIn: false, signInLost: true)
+        XCTAssertTrue(VibeSignInPredicates.promptShows(account: lost, sessionBannerShown: false))
+        XCTAssertFalse(VibeSignInPredicates.promptShows(account: lost, sessionBannerShown: true))
+        XCTAssertFalse(
+            VibeSignInPredicates.promptShows(account: VibeAccount(signedIn: false), sessionBannerShown: false))
+    }
+
+    func testAnApprovedAttemptStillFinishingOffersNoControls() throws {
+        let json = waiting.replacingOccurrences(of: #""started_at":"#, with: #""finishing": true, "started_at":"#)
+        let account = try XCTUnwrap(try decode(json).account)
+        XCTAssertEqual(account.login?.finishing, true)
+        XCTAssertEqual(VibeSignInPredicates.actionState(account: account, busy: false), .finishing)
+        XCTAssertEqual(VibeSignInPredicates.pollInterval(account), VibeSignInPredicates.activePollNanos)
+    }
+
     func testTheBlockOffersWhatTheAccountAllows() throws {
         let attempt = try XCTUnwrap(try decode(waiting).account)
         let login = try XCTUnwrap(attempt.login)
@@ -92,6 +122,26 @@ final class VibeSignInTests: XCTestCase {
         api.next = .success(try decode(#"{"known": false}"#))
         await store.refresh()
         XCTAssertNil(store.account)
+    }
+
+    /// Every screen reloads its model catalogue when this counter moves: it counts a flip between
+    /// signed in and not, and nothing else (a first answer, a poll that changes nothing).
+    @MainActor
+    func testTheSignInRevisionCountsOnlyFlipsOfSignedIn() async throws {
+        let api = ScriptedVibeAuthApi()
+        let store = VibeAccountStore(api: api)
+        api.next = .success(try decode(#"{"known": true, "signed_in": false}"#))
+        await store.refresh()
+        await store.refresh()
+        XCTAssertEqual(store.signInRevision, 0)
+        api.next = .success(try decode(#"{"known": true, "signed_in": true}"#))
+        await store.refresh()
+        XCTAssertEqual(store.signInRevision, 1)
+        await store.refresh()
+        XCTAssertEqual(store.signInRevision, 1)
+        api.next = .success(try decode(#"{"known": true, "signed_in": false}"#))
+        await store.startLogin()
+        XCTAssertEqual(store.signInRevision, 2)
     }
 }
 

@@ -34,13 +34,21 @@ public enum VibeSignInPredicates {
         account?.login != nil ? activePollNanos : idlePollNanos
     }
 
-    /// Whether a session on `model` is blocked by the Mistral sign-in: a Vibe route on the
-    /// Mistral plan, or one the catalogue no longer lists (Mistral routes leave it while the
-    /// sign-in is not ok).
+    /// The app-wide prompt shows while the sign-in is lost, except where the session's own banner
+    /// is already on screen: one block at a time.
+    public static func promptShows(account: VibeAccount?, sessionBannerShown: Bool) -> Bool {
+        isLost(account) && !sessionBannerShown
+    }
+
+    /// Whether a session on `model` is blocked by the Mistral sign-in: its model is one of the
+    /// Mistral plan routes the agent names (`planModels`, offered or not). An agent that names
+    /// none: a Vibe route on the Mistral plan, or one the catalogue no longer lists (Mistral
+    /// routes leave it while the sign-in is not ok).
     public static func sessionNeedsSignIn(model: String?, models: [SessionModelInfo], account: VibeAccount?) -> Bool {
         guard needsSignIn(account), let model,
             SessionModelInfo.engine(forId: model) == SessionModelInfo.vibeEngine
         else { return false }
+        if let planModels = account?.planModels { return planModels.contains(model) }
         guard let entry = models.first(where: { $0.id == model }) else { return true }
         return entry.billing == "mistral_plan"
     }
@@ -49,13 +57,15 @@ public enum VibeSignInPredicates {
     public enum ActionState: Equatable {
         case signIn
         case starting
+        /// An attempt was approved and the agent is finishing the sign-in: no controls.
+        case finishing
         /// An attempt is in flight: its link, code and Cancel.
         case waiting(VibeLogin)
         case signedIn
     }
 
     public static func actionState(account: VibeAccount, busy: Bool) -> ActionState {
-        if let login = account.login { return .waiting(login) }
+        if let login = account.login { return login.finishing == true ? .finishing : .waiting(login) }
         if account.signedIn { return .signedIn }
         return busy ? .starting : .signIn
     }
@@ -82,6 +92,12 @@ public final class VibeAccountStore {
     public private(set) var busy = false
     /// The last refusal of one of those, cleared when the next begins.
     public private(set) var actionError: String?
+    /// Counts the times the sign-in flipped between signed in and not: what the model catalogue
+    /// depends on, so every screen holding one reloads it when this changes.
+    public private(set) var signInRevision = 0
+    /// A Vibe session's own sign-in banner is on screen, so the app-wide prompt stays down. Set
+    /// by the screen that shows the banner.
+    public var sessionBannerShown = false
 
     private let api: any VibeAccountApiClient
     private var pollTask: Task<Void, Never>?
@@ -94,14 +110,19 @@ public final class VibeAccountStore {
     /// answer.
     public func load() async {
         guard let response = try? await api.getSessionModels() else { return }
-        account = response.vibeAccount
+        adopt(response.vibeAccount)
+    }
+
+    private func adopt(_ fresh: VibeAccount?) {
+        if let old = account, let fresh, old.signedIn != fresh.signedIn { signInRevision += 1 }
+        account = fresh
     }
 
     /// Reads the sign-in state alone. A failed read keeps the last answer: a pod that cannot answer
     /// is no evidence about the sign-in.
     public func refresh() async {
         guard let fetched = try? await api.getVibeAuth() else { return }
-        account = fetched.account
+        adopt(fetched.account)
     }
 
     /// Idempotent. The cadence follows the last answer, so a link appearing mid-poll is picked up
@@ -134,7 +155,7 @@ public final class VibeAccountStore {
         actionError = nil
         defer { busy = false }
         do {
-            account = try await call(api).account
+            adopt(try await call(api).account)
         } catch {
             actionError = (error as? PaiError)?.userMessage ?? failure
         }
@@ -155,6 +176,7 @@ public enum VibeAccountPresenter {
     public static func lostHeadline(_ account: VibeAccount) -> String {
         account.health == .rejected ? "Mistral is rejecting this VM's sign-in" : "Mistral is signed out on the VM"
     }
+    public static let finishingText = "Finishing the sign-in…"
     public static let lostDetail = "Vibe sessions cannot run until you sign in again."
     public static let sessionHeadline = "Mistral sign-in needed"
     public static let sessionDetail = "This session runs on your Mistral plan. Sign in, then send the message again."
