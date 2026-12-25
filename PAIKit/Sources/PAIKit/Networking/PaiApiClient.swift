@@ -1746,6 +1746,25 @@ public struct PaiApiClient: Sendable {
         try await send(path: "/api/auth/claude/login/cancel", method: "POST", body: nil, contentType: nil)
     }
 
+    // MARK: Mistral sign-in on the VM
+
+    public func getVibeAuth() async throws -> VibeAuth {
+        try await send(path: "/api/auth/vibe")
+    }
+
+    /// Begin a sign-in, or rejoin the one already in flight. Safe to call twice.
+    public func startVibeLogin() async throws -> VibeAuth {
+        try await send(path: "/api/auth/vibe/login", method: "POST", body: nil, contentType: nil)
+    }
+
+    public func cancelVibeLogin() async throws -> VibeAuth {
+        try await send(path: "/api/auth/vibe/login/cancel", method: "POST", body: nil, contentType: nil)
+    }
+
+    public func vibeLogout() async throws -> VibeAuth {
+        try await send(path: "/api/auth/vibe/logout", method: "POST", body: nil, contentType: nil)
+    }
+
     // MARK: VM shell / terminal
 
     /// Raw key data from the terminal view's input handler: plain characters, control sequences.

@@ -196,4 +196,8 @@ private final class FakeVibeAccountApi: VibeAccountApiClient, @unchecked Sendabl
     var result: Result<SessionModelsResponse, Error>
     init(result: Result<SessionModelsResponse, Error>) { self.result = result }
     func getSessionModels() async throws -> SessionModelsResponse { try result.get() }
+    func getVibeAuth() async throws -> VibeAuth { throw URLError(.badURL) }
+    func startVibeLogin() async throws -> VibeAuth { throw URLError(.badURL) }
+    func cancelVibeLogin() async throws -> VibeAuth { throw URLError(.badURL) }
+    func vibeLogout() async throws -> VibeAuth { throw URLError(.badURL) }
 }

@@ -1060,11 +1060,53 @@ public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// The Mistral account Vibe is signed in to, as `GET /api/session-models` carries it for the owner
-/// (`vibe_account`): `nil` there where Vibe is not installed, absent for a guest and from an older
-/// server. Percentages are 0-100 and a `nil` is unknown, never zero.
+/// The device-flow sign-in to Mistral the VM agent holds open. Times are ISO-8601 strings.
+public struct VibeLogin: Codable, Sendable, Equatable {
+    public let id: String
+    /// The page to open, the code already in it. Offered as a button and a copy action, never as
+    /// body text.
+    public let url: String
+    /// The code that page asks for, shown large beside the link.
+    public let userCode: String
+    /// When the code stops working.
+    public let expiresAt: String
+    public let startedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, url
+        case userCode = "user_code"
+        case expiresAt = "expires_at"
+        case startedAt = "started_at"
+    }
+
+    public init(id: String, url: String, userCode: String, expiresAt: String, startedAt: String) {
+        self.id = id
+        self.url = url
+        self.userCode = userCode
+        self.expiresAt = expiresAt
+        self.startedAt = startedAt
+    }
+}
+
+/// The Mistral account Vibe is signed in to, as `GET /api/session-models` and `GET /api/auth/vibe`
+/// carry it for the owner (`vibe_account`): `nil` there where Vibe is not installed, absent for a
+/// guest and from an older server. Percentages are 0-100 and a `nil` is unknown, never zero. The
+/// sign-in fields (`health` to `signInLost`) are `nil` from a server that does not send them.
 public struct VibeAccount: Codable, Sendable, Equatable {
+    /// `health == ok`: a Mistral route can open now.
     public let signedIn: Bool
+    /// What the sign-in is worth: `ok`, `signed_out` (none stored) or `rejected` (Mistral refused
+    /// it).
+    public let health: CredentialHealth?
+    /// The sign-in in flight, or `nil`.
+    public let login: VibeLogin?
+    /// Why the last attempt, sign-out or check failed; `nil` once one succeeds.
+    public let lastError: String?
+    public let checkedAt: String?
+    /// Vibe has been signed in on the VM at least once since the last deliberate sign-out.
+    public let signedInOnce: Bool?
+    /// A sign-in that worked is gone. The agent computes it; nothing here derives it.
+    public let signInLost: Bool?
     /// The plan's name as Mistral shows it.
     public let plan: String?
     public let monthPct: Double?
@@ -1077,8 +1119,12 @@ public struct VibeAccount: Codable, Sendable, Equatable {
     public let reportedAt: String?
 
     enum CodingKeys: String, CodingKey {
-        case plan, payg
+        case plan, payg, health, login
         case signedIn = "signed_in"
+        case lastError = "last_error"
+        case checkedAt = "checked_at"
+        case signedInOnce = "signed_in_once"
+        case signInLost = "sign_in_lost"
         case monthPct = "month_pct"
         case monthResetsAt = "month_resets_at"
         case weekPct = "week_pct"
@@ -1087,10 +1133,18 @@ public struct VibeAccount: Codable, Sendable, Equatable {
     }
 
     public init(
-        signedIn: Bool, plan: String? = nil, monthPct: Double? = nil, monthResetsAt: String? = nil,
+        signedIn: Bool, health: CredentialHealth? = nil, login: VibeLogin? = nil, lastError: String? = nil,
+        checkedAt: String? = nil, signedInOnce: Bool? = nil, signInLost: Bool? = nil,
+        plan: String? = nil, monthPct: Double? = nil, monthResetsAt: String? = nil,
         weekPct: Double? = nil, weekResetsAt: String? = nil, payg: Bool? = nil, reportedAt: String? = nil
     ) {
         self.signedIn = signedIn
+        self.health = health
+        self.login = login
+        self.lastError = lastError
+        self.checkedAt = checkedAt
+        self.signedInOnce = signedInOnce
+        self.signInLost = signInLost
         self.plan = plan
         self.monthPct = monthPct
         self.monthResetsAt = monthResetsAt
@@ -1098,6 +1152,26 @@ public struct VibeAccount: Codable, Sendable, Equatable {
         self.weekResetsAt = weekResetsAt
         self.payg = payg
         self.reportedAt = reportedAt
+    }
+}
+
+/// `GET /api/auth/vibe` and the answers of its three `POST`s: the VM's `vibe_account` flat beside
+/// `known`, which is `false` (and nothing else sent) while the VM agent is not connected or reports
+/// no Vibe.
+public struct VibeAuth: Decodable, Sendable, Equatable {
+    public let known: Bool
+    public let account: VibeAccount?
+
+    private enum CodingKeys: String, CodingKey { case known }
+
+    public init(from decoder: Decoder) throws {
+        known = try decoder.container(keyedBy: CodingKeys.self).decode(Bool.self, forKey: .known)
+        account = known ? try VibeAccount(from: decoder) : nil
+    }
+
+    public init(known: Bool, account: VibeAccount?) {
+        self.known = known
+        self.account = account
     }
 }
 

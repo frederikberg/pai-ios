@@ -32,6 +32,8 @@ struct ModelPickerSheet: View {
                     }
                 }
 
+                VibeSignInPickerSection()
+
                 // Only once a model is known — "Default" thinking has no meaning without one,
                 // and a model with no effort levels of its own offers none.
                 if createSession.resolvedModel != nil, !createSession.effortLevelsForResolvedModel.isEmpty {
