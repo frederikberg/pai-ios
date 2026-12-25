@@ -1,3 +1,5 @@
+import PAIKit
+
 /// The words every encryption control and lock shares, so Todos, Notes, Me and Settings say the
 /// same thing as the web does.
 enum EncryptionWords {
