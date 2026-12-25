@@ -44,10 +44,6 @@ public final class CreateSessionStore {
     /// through `get_selectable_session_types`'s own built-ins, once the backend registers it.
     public static let ultrafastSessionTypeId = "ultrafast"
 
-    /// The session types a Hermes model entry may start (the server refuses it elsewhere), so
-    /// the picker offers those entries on these types only.
-    private static let hermesCapableSessionTypeIds: Set<String> = ["home", "custom"]
-
     /// Session types built into the pod rather than the ConfigMap (see
     /// `backend/src/pai_cloud/config.py`'s `WEBSEARCH_SESSION_TYPE_ID`) sink under Custom rather
     /// than sitting at the top level next to home and fast, so the top-level
@@ -78,6 +74,7 @@ public final class CreateSessionStore {
     /// doesn't know falls back to its own id rather than disappearing.
     public static let effortLevelLabels: [String: String] = [
         "none": "No thinking", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max",
+        "off": "Off",
     ]
 
     /// `modelOptions` above, keyed for a lookup by id — every real alias (`Default`'s `nil` id
@@ -96,7 +93,8 @@ public final class CreateSessionStore {
     public private(set) var selectedThinking: String?
     /// Whether the next session is a no-memory one: nothing of it reaches PAI memory and it is
     /// deleted when it closes. Independent of the model and thinking choices, and fixed at
-    /// creation. Never offered together with a Hermes model, whose history PAI cannot delete.
+    /// creation. Never offered together with a model that keeps its own history (`noMemoryOk`),
+    /// which PAI cannot delete.
     public private(set) var noMemory = false
     /// Every `claude --model` alias and the `claude --effort` levels it supports — the model
     /// picker's own data, fetched once by `start()` so it never hand-mirrors
@@ -122,18 +120,27 @@ public final class CreateSessionStore {
     /// model catalogue of its own, and photos as the only attachments.
     public var isUltrafastSelected: Bool { selectedSessionTypeId == Self.ultrafastSessionTypeId }
 
-    /// Whether the chosen model entry is answered by Hermes, which keeps the ordinary composer,
-    /// files and model picker but needs no Claude credential.
-    public var isHermesModelSelected: Bool {
+    /// The chosen model's entry; `nil` for Default and for an id the catalogue does not list.
+    private var selectedEntry: SessionModelInfo? {
+        guard let selectedModel else { return nil }
+        return sessionModels.first { $0.id == selectedModel }
+    }
+
+    /// Whether the chosen model entry is another engine's route (Hermes, Vibe), which keeps the
+    /// ordinary composer, files and model picker. A model the catalogue does not list reads off
+    /// its id prefix.
+    public var isOtherEngineModelSelected: Bool {
         guard let selectedModel else { return false }
-        let entry = sessionModels.first { $0.id == selectedModel }
-        return (entry?.engine ?? SessionModelInfo.engine(forId: selectedModel)) == SessionModelInfo.hermesEngine
+        return (selectedEntry?.engine ?? SessionModelInfo.engine(forId: selectedModel)) != SessionModelInfo.claudeEngine
     }
 
     /// Whether a signed-out Claude stops the selected type and model from starting. Ultra-fast
-    /// and a Hermes model need no Claude credential.
+    /// and a model that needs no Claude credential (Hermes, Vibe) start without it.
     public func signInBlocksStart(_ auth: ClaudeAuth) -> Bool {
-        ClaudeAuthPredicates.needsSignIn(auth) && !isUltrafastSelected && !isHermesModelSelected
+        guard ClaudeAuthPredicates.needsSignIn(auth), !isUltrafastSelected else { return false }
+        guard let selectedModel else { return true }
+        return selectedEntry?.needsClaudeSignIn
+            ?? (SessionModelInfo.engine(forId: selectedModel) == SessionModelInfo.claudeEngine)
     }
 
     /// What will actually launch if nothing more is chosen — an explicit selection always wins;
@@ -150,18 +157,22 @@ public final class CreateSessionStore {
     private var defaultThinking: String? {
         isUltrafastSelected ? ultrafastCatalog?.defaultThinking : (isFastSelected ? fastDefaultThinking : nil)
     }
-    /// The picker's models: ultra-fast's wire ids, or the launch aliases plus, on a type that can
-    /// start them, the Hermes entries.
+    /// The picker's models: ultra-fast's wire ids, or the launch aliases plus the entries of other
+    /// engines that name the selected session type. Those run on the VM only, so another machine
+    /// offers the Claude aliases alone.
     public var pickerModels: [SessionModelInfo] {
-        guard isUltrafastSelected else {
-            let hermesCapable = selectedSessionTypeId.map(Self.hermesCapableSessionTypeIds.contains) ?? false
-            return sessionModels.filter { hermesCapable || !$0.isHermes }
-        }
+        guard isUltrafastSelected else { return sessionModels.filter(isOffered) }
         return (ultrafastCatalog?.models ?? []).map { SessionModelInfo(id: $0.id, effortLevels: $0.effortLevels) }
     }
-    /// A Hermes entry stays listed while no memory is on but cannot be chosen: its history lives in
-    /// Hermes, out of reach of the delete.
-    public func isModelDisabled(_ model: SessionModelInfo) -> Bool { noMemory && model.isHermes }
+
+    private func isOffered(_ model: SessionModelInfo) -> Bool {
+        guard model.restrictsSessionTypes else { return true }
+        return selectedMachine == MachineStore.defaultMachineSlug && model.fits(sessionType: selectedSessionTypeId)
+    }
+
+    /// An entry that keeps its own history stays listed while no memory is on but cannot be chosen:
+    /// it is out of reach of the delete.
+    public func isModelDisabled(_ model: SessionModelInfo) -> Bool { noMemory && !model.allowsNoMemory }
 
     public func modelLabel(_ id: String) -> String {
         if isUltrafastSelected { return UltraFastModelInfo.label(for: id) }
@@ -268,6 +279,11 @@ public final class CreateSessionStore {
         workingDir = nil
         selectedSessionTypeId = nil
         applyPreselectionIfNeeded()
+        // A route of another engine runs on the VM only.
+        if let entry = selectedEntry, !isOffered(entry) {
+            selectedModel = nil
+            selectedThinking = nil
+        }
     }
 
     /// Any type but Custom drops a previously browsed directory: the directory is what makes a
@@ -279,8 +295,8 @@ public final class CreateSessionStore {
             selectedModel = nil
             selectedThinking = nil
         }
-        // A Hermes entry only starts on the types that can run it.
-        if isHermesModelSelected, !Self.hermesCapableSessionTypeIds.contains(id) {
+        // An entry only starts on the types it names.
+        if let entry = selectedEntry, entry.restrictsSessionTypes, !entry.fits(sessionType: id) {
             selectedModel = nil
             selectedThinking = nil
         }
@@ -300,10 +316,10 @@ public final class CreateSessionStore {
         selectedThinking = id
     }
 
-    /// Turning it on drops a chosen Hermes model, since the combination is refused.
+    /// Turning it on drops a chosen model that cannot run no-memory, since the combination is refused.
     public func selectNoMemory(_ on: Bool) {
         noMemory = on
-        if on, isHermesModelSelected {
+        if on, let entry = selectedEntry, !entry.allowsNoMemory {
             selectedModel = nil
             selectedThinking = nil
         }

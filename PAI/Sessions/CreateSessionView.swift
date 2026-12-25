@@ -288,7 +288,7 @@ struct CreateSessionView: View {
                 // has no session to be listed under. Same bubbles, and the same Retry / Put back
                 // in composer / Discard, as a session's own composer.
                 OutboxBubbleStack(sessionID: nil)
-                // Ultra-fast and a Hermes model need no Claude credential at all — the ones that
+                // Ultra-fast and a model of another engine need no Claude credential at all — the ones that
                 // still work while the sign-in gate would otherwise block everything else.
                 if createSession.signInBlocksStart(claudeAuth.auth) {
                     signInBlockedRow
@@ -330,7 +330,7 @@ struct CreateSessionView: View {
                     onSelectNoMemory: { on in
                         createSession.selectNoMemory(on)
                         drafts.selectNoMemory(on)
-                        // Turning it on drops a chosen Hermes model; the draft follows.
+                        // Turning it on drops a chosen model that cannot run no-memory; the draft follows.
                         if on, createSession.selectedModel == nil, drafts.draft(for: DraftKey.newSession).model != nil {
                             drafts.selectModel(nil)
                         }

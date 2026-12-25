@@ -503,7 +503,9 @@ struct SessionDetailView: View {
 
     /// Opens "From this message" for a message, or `nil` when this session does not offer it.
     private var forkOpener: ((Int) -> Void)? {
-        guard let session = currentSession, MessageFork.isOffered(for: session) else { return nil }
+        guard let session = currentSession, MessageFork.isOffered(for: session, models: modelCatalog.models) else {
+            return nil
+        }
         return { (messageId: Int) in forkTarget = MessageForkTarget(messageId: messageId) }
     }
 

@@ -896,38 +896,68 @@ public struct SessionType: Codable, Sendable, Equatable, Identifiable {
 /// One entry of the model picker — `GET /api/session-models`, the one declaration a model picker
 /// reads rather than hand-mirroring its own copy (`pai_cloud.config.SESSION_MODEL_EFFORT_LEVELS`).
 /// A Claude entry is a `claude --model` alias with the `claude --effort` levels it supports; a
-/// Hermes entry (`hermes:<alias>`) carries no levels.
+/// Hermes (`hermes:<alias>`) or Vibe (`vibe:<alias>`) entry is another engine's route.
 ///
-/// An older server sends neither `label` nor `engine`: the label then stays `nil` (callers fall
-/// back to their own name for the id) and the engine is read off the `hermes:` id prefix. The same
-/// holds for `model_id` and `version_label`, which a Claude entry carries once the server defines
-/// what each name means: without them a picker reads the name alone.
+/// What an engine can do rides on the entry as capability fields (`needsClaude`, `canCompact`,
+/// `canFork`, `noMemoryOk`, `sessionTypes`, `billing`), and every rule reads them through the
+/// accessors below rather than testing `engine`. An older server sends none of them, nor `label`
+/// or `engine`: the label then stays `nil` (callers fall back to their own name for the id), the
+/// engine is read off the id prefix, and the accessors answer as the Hermes-only rules did. The
+/// same holds for `model_id` and `version_label`, which a Claude entry carries once the server
+/// defines what each name means: without them a picker reads the name alone.
 public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
     public static let claudeEngine = "claude"
     public static let hermesEngine = "hermes"
+    public static let vibeEngine = "vibe"
     static let hermesIdPrefix = "hermes:"
+    static let vibeIdPrefix = "vibe:"
+    /// The session types a route of another engine may start when the server names none.
+    private static let legacyOtherEngineSessionTypes: Set<String> = ["home", "custom"]
 
     public let id: String
     public let effortLevels: [String]
     /// What the picker shows, as the server names it.
     public let label: String?
-    /// Which engine answers a session on this entry; decides whether a Claude sign-in matters.
+    /// Which engine answers a session on this entry. An engine this build does not know decodes
+    /// as it is sent and is treated as another engine, never as Claude.
     public let engine: String
     /// The wire model id this name means now (`claude-opus-5-6`); `nil` from an older server.
     public let modelId: String?
     /// The name with its version as the server words it (`Opus 5.6`); `nil` from an older server.
     public let versionLabel: String?
+    /// Starting it needs the VM's Claude sign-in; `nil` from a server that does not say.
+    public let needsClaude: Bool?
+    /// `/compact` and Compact & close work on it; `nil` from a server that does not say.
+    public let canCompact: Bool?
+    /// Clone and reset work on it; `nil` from a server that does not say.
+    public let canFork: Bool?
+    /// A no-memory session may run on it; `nil` from a server that does not say.
+    public let noMemoryOk: Bool?
+    /// Who pays for its calls: `claude_plan`, `mistral_plan` or `api`; `nil` from a server that
+    /// does not say. A plain string, so a value added later still decodes.
+    public let billing: String?
+    /// The session types it may run in; `nil` is every type. Read through ``fits(sessionType:)``.
+    public let sessionTypes: [String]?
+    /// Whether the server sent the capability fields at all. They arrive together or not at all.
+    public let statesCapabilities: Bool
 
     enum CodingKeys: String, CodingKey {
-        case id, label, engine
+        case id, label, engine, billing
         case effortLevels = "effort_levels"
         case modelId = "model_id"
         case versionLabel = "version_label"
+        case needsClaude = "needs_claude"
+        case canCompact = "can_compact"
+        case canFork = "can_fork"
+        case noMemoryOk = "no_memory_ok"
+        case sessionTypes = "session_types"
     }
 
     public init(
         id: String, effortLevels: [String], label: String? = nil, engine: String? = nil,
-        modelId: String? = nil, versionLabel: String? = nil
+        modelId: String? = nil, versionLabel: String? = nil,
+        needsClaude: Bool? = nil, canCompact: Bool? = nil, canFork: Bool? = nil, noMemoryOk: Bool? = nil,
+        billing: String? = nil, sessionTypes: [String]? = nil, statesCapabilities: Bool? = nil
     ) {
         self.id = id
         self.effortLevels = effortLevels
@@ -935,6 +965,14 @@ public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
         self.engine = engine ?? Self.engine(forId: id)
         self.modelId = modelId
         self.versionLabel = versionLabel
+        self.needsClaude = needsClaude
+        self.canCompact = canCompact
+        self.canFork = canFork
+        self.noMemoryOk = noMemoryOk
+        self.billing = billing
+        self.sessionTypes = sessionTypes
+        self.statesCapabilities =
+            statesCapabilities ?? (needsClaude != nil || canCompact != nil || canFork != nil || noMemoryOk != nil)
     }
 
     public init(from decoder: Decoder) throws {
@@ -945,10 +983,53 @@ public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
             label: container.decodeIfPresent(String.self, forKey: .label),
             engine: container.decodeIfPresent(String.self, forKey: .engine),
             modelId: container.decodeIfPresent(String.self, forKey: .modelId),
-            versionLabel: container.decodeIfPresent(String.self, forKey: .versionLabel))
+            versionLabel: container.decodeIfPresent(String.self, forKey: .versionLabel),
+            needsClaude: container.decodeIfPresent(Bool.self, forKey: .needsClaude),
+            canCompact: container.decodeIfPresent(Bool.self, forKey: .canCompact),
+            canFork: container.decodeIfPresent(Bool.self, forKey: .canFork),
+            noMemoryOk: container.decodeIfPresent(Bool.self, forKey: .noMemoryOk),
+            billing: container.decodeIfPresent(String.self, forKey: .billing),
+            sessionTypes: container.decodeIfPresent([String].self, forKey: .sessionTypes),
+            statesCapabilities: container.contains(.needsClaude) || container.contains(.canCompact)
+                || container.contains(.canFork) || container.contains(.noMemoryOk))
     }
 
     public var isHermes: Bool { engine == Self.hermesEngine }
+
+    /// Whether the entry is another engine's route rather than a Claude alias.
+    public var isOtherEngine: Bool { engine != Self.claudeEngine }
+
+    /// Whether starting a session on it needs the VM's Claude sign-in.
+    public var needsClaudeSignIn: Bool { needsClaude ?? !isOtherEngine }
+
+    /// Whether `/compact` (Compact & close) works on it.
+    public var supportsCompact: Bool { canCompact ?? !isOtherEngine }
+
+    /// Whether clone and reset work on it.
+    public var supportsFork: Bool { canFork ?? !isOtherEngine }
+
+    /// Whether a no-memory session may run on it: another engine keeps its own history, out of
+    /// reach of the delete.
+    public var allowsNoMemory: Bool { noMemoryOk ?? !isOtherEngine }
+
+    /// Whether the entry restricts where it runs: the VM only, in the session types it names.
+    /// The server says so with a session-type list; a server that sends no capability fields
+    /// restricts every route of another engine to the home and custom types.
+    public var restrictsSessionTypes: Bool {
+        statesCapabilities ? sessionTypes != nil : isOtherEngine
+    }
+
+    /// Whether a session of `sessionType` may run on it. With the capability fields: a `nil` list
+    /// is every type, and a `nil` type (the agent's default) is offered everything. Without them,
+    /// as before: a route of another engine starts on home and custom only.
+    public func fits(sessionType: String?) -> Bool {
+        if statesCapabilities {
+            guard let sessionTypes, let sessionType else { return true }
+            return sessionTypes.contains(sessionType)
+        }
+        guard isOtherEngine else { return true }
+        return sessionType.map(Self.legacyOtherEngineSessionTypes.contains) ?? false
+    }
 
     /// The row a picker draws: the name and its version, `Opus · 5.6`. Without a version the
     /// server's label, or `nil` for the caller's own name for the id.
@@ -958,9 +1039,65 @@ public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
         return name + " · " + versionLabel.dropFirst(name.count + 1)
     }
 
+    /// Whether a session on `model` can compact: its entry in `models` says, and a model that entry
+    /// does not list (or one with no model at all) reads off its id prefix.
+    public static func supportsCompact(model: String?, in models: [SessionModelInfo]) -> Bool {
+        guard let model else { return true }
+        return models.first { $0.id == model }?.supportsCompact ?? (engine(forId: model) == claudeEngine)
+    }
+
+    /// Whether clone and reset work on a session on `model`, read as ``supportsCompact(model:in:)``.
+    public static func supportsFork(model: String?, in models: [SessionModelInfo]) -> Bool {
+        guard let model else { return true }
+        return models.first { $0.id == model }?.supportsFork ?? (engine(forId: model) == claudeEngine)
+    }
+
     /// The engine a model id implies when the server did not say.
     public static func engine(forId id: String) -> String {
-        id.hasPrefix(hermesIdPrefix) ? hermesEngine : claudeEngine
+        if id.hasPrefix(hermesIdPrefix) { return hermesEngine }
+        if id.hasPrefix(vibeIdPrefix) { return vibeEngine }
+        return claudeEngine
+    }
+}
+
+/// The Mistral account Vibe is signed in to, as `GET /api/session-models` carries it for the owner
+/// (`vibe_account`): `nil` there where Vibe is not installed, absent for a guest and from an older
+/// server. Percentages are 0-100 and a `nil` is unknown, never zero.
+public struct VibeAccount: Codable, Sendable, Equatable {
+    public let signedIn: Bool
+    /// The plan's name as Mistral shows it.
+    public let plan: String?
+    public let monthPct: Double?
+    public let monthResetsAt: String?
+    public let weekPct: Double?
+    public let weekResetsAt: String?
+    /// Pay-as-you-go: usage past the allowance is billed instead of stopping.
+    public let payg: Bool?
+    /// When a session last read the plan's usage; `nil` before any has.
+    public let reportedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case plan, payg
+        case signedIn = "signed_in"
+        case monthPct = "month_pct"
+        case monthResetsAt = "month_resets_at"
+        case weekPct = "week_pct"
+        case weekResetsAt = "week_resets_at"
+        case reportedAt = "reported_at"
+    }
+
+    public init(
+        signedIn: Bool, plan: String? = nil, monthPct: Double? = nil, monthResetsAt: String? = nil,
+        weekPct: Double? = nil, weekResetsAt: String? = nil, payg: Bool? = nil, reportedAt: String? = nil
+    ) {
+        self.signedIn = signedIn
+        self.plan = plan
+        self.monthPct = monthPct
+        self.monthResetsAt = monthResetsAt
+        self.weekPct = weekPct
+        self.weekResetsAt = weekResetsAt
+        self.payg = payg
+        self.reportedAt = reportedAt
     }
 }
 
@@ -1025,6 +1162,9 @@ public struct SessionModelsResponse: Codable, Sendable {
     /// The name a new session starts on when none is picked (`opus`); `nil` from a backend that
     /// does not say.
     public var defaultModel: String? = nil
+    /// The VM's Mistral account, for the owner; `nil` where Vibe is not installed, for a guest and
+    /// from a backend that does not send it.
+    public var vibeAccount: VibeAccount? = nil
 
     enum CodingKeys: String, CodingKey {
         case models
@@ -1032,6 +1172,7 @@ public struct SessionModelsResponse: Codable, Sendable {
         case fastDefaultThinking = "fast_default_thinking"
         case ultrafast
         case defaultModel = "default_model"
+        case vibeAccount = "vibe_account"
     }
 }
 

@@ -10,6 +10,7 @@ struct ProvidersSections: View {
     var body: some View {
         ConnectionCards(
             settings: settings, kinds: [.model, .speech, .search, .subscription])
+        VibeAccountCard(store: settings.vibeAccount)
         RegistryPlaceholder(store: settings.registry)
         ScopedSection(
             title: "Billing", registry: settings.registry, keys: ["anthropic_cycle_day"],
@@ -17,6 +18,69 @@ struct ProvidersSections: View {
         ) {
             RegistryRows(store: settings.registry, keys: ["anthropic_cycle_day"])
         }
+    }
+}
+
+/// The Mistral plan Vibe sessions draw on, with its quota: whether the VM is signed in, the plan,
+/// the week and month with their reset times, and whether pay-as-you-go is on. Drawn only where
+/// the server reports an account at all (the owner, with Vibe installed).
+struct VibeAccountCard: View {
+    let store: VibeAccountStore
+
+    var body: some View {
+        if let account = store.account {
+            ScopedSection(title: "Mistral · Vibe") {
+                if account.signedIn {
+                    signedIn(account)
+                } else {
+                    Text(VibeAccountPresenter.signedOutNotice)
+                        .font(PaiTypography.caption.font)
+                        .foregroundStyle(PaiPalette.Semantic.warningText)
+                        .accessibilityIdentifier("vibe-signed-out")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func signedIn(_ account: VibeAccount) -> some View {
+        LabeledContent("Sign-in") {
+            Text(VibeAccountPresenter.signInText(account))
+                .foregroundStyle(PaiPalette.green500)
+        }
+        .accessibilityIdentifier("vibe-sign-in")
+        Text(VibeAccountPresenter.planReadNote(account))
+            .font(PaiTypography.caption.font)
+            .foregroundStyle(PaiPalette.Semantic.textMuted)
+        usageRow("This week", id: "vibe-week", pct: account.weekPct, resetsAt: account.weekResetsAt)
+        usageRow("This month", id: "vibe-month", pct: account.monthPct, resetsAt: account.monthResetsAt)
+        LabeledContent("Pay-as-you-go") {
+            Text(VibeAccountPresenter.paygText(account.payg))
+                .foregroundStyle(
+                    account.payg == true ? PaiPalette.Semantic.warningText : PaiPalette.Semantic.textMuted)
+        }
+        .accessibilityIdentifier("vibe-payg")
+        if account.payg == true {
+            Text(VibeAccountPresenter.paygOnWarning)
+                .font(PaiTypography.caption.font)
+                .foregroundStyle(PaiPalette.Semantic.warningText)
+        } else if account.payg == false {
+            Text(VibeAccountPresenter.paygOffNote)
+                .font(PaiTypography.caption.font)
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+        }
+    }
+
+    private func usageRow(_ title: String, id: String, pct: Double?, resetsAt: String?) -> some View {
+        LabeledContent(title) {
+            Text(VibeAccountPresenter.usageText(pct: pct, resetsAt: resetsAt))
+                .foregroundStyle(
+                    VibeAccountPresenter.isNearlySpent(pct)
+                        ? PaiPalette.Semantic.warningText : PaiPalette.Semantic.textMuted
+                )
+                .multilineTextAlignment(.trailing)
+        }
+        .accessibilityIdentifier(id)
     }
 }
 

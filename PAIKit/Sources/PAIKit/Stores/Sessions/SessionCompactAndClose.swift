@@ -4,15 +4,15 @@ import Foundation
 /// what the no-memory wording says. The rules mirror the web's `SessionActionsMenu`.
 public enum SessionCompactAndClose {
     /// Whether the menu offers "Compact & close": a live conversation with a Claude process of its
-    /// own. Pod-resident sessions have no `/compact`, a Hermes model would be handed the command as
-    /// plain text, and compacting a no-memory session is pointless because it is deleted on close.
-    public static func isAvailable(for session: Session) -> Bool {
+    /// own. Pod-resident sessions have no `/compact`, a model that cannot compact would be handed the
+    /// command as plain text, and compacting a no-memory session is pointless because it is deleted
+    /// on close. `models` is the catalogue: the session's model entry says whether it can compact,
+    /// and a model it does not list reads off its id prefix.
+    public static func isAvailable(for session: Session, models: [SessionModelInfo] = []) -> Bool {
         guard session.state != nil, session.state != .closed else { return false }
         if session.kind.map(sessionKindsWithoutProcess.contains) ?? false { return false }
         if session.kind.map(sessionKindsPodResident.contains) ?? false { return false }
-        if let model = session.model, SessionModelInfo.engine(forId: model) == SessionModelInfo.hermesEngine {
-            return false
-        }
+        if !SessionModelInfo.supportsCompact(model: session.model, in: models) { return false }
         return !session.isNoMemory
     }
 

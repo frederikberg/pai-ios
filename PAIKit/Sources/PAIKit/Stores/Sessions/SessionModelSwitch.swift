@@ -44,8 +44,11 @@ public enum SessionModelSwitch {
         if let pending = pendingAlias(session, live: live) {
             return catalog.versionLabel(forAlias: pending) ?? aliasLabel(pending)
         }
-        // A Hermes session names its route, not the provider's model id its replies report.
-        if let alias = live?.model ?? session.model, isHermesAlias(alias) { return aliasLabel(alias) }
+        // A session on another engine names its route, not the provider's model id its replies
+        // report: the entry's own label, else the route read off the id.
+        if let alias = live?.model ?? session.model, isOtherEngineAlias(alias) {
+            return catalog.models.first { $0.id == alias }?.label ?? aliasLabel(alias)
+        }
         let wireId = live?.liveModel ?? session.liveModel
         if let label = catalog.versionLabel(forWireId: wireId) ?? ModelDisplay.label(forWireId: wireId) {
             return label
@@ -56,17 +59,29 @@ public enum SessionModelSwitch {
         return canSwitch(session) ? "Default" : nil
     }
 
-    /// An alias or wire id as a person reads it. A Hermes route the picker's catalogue did not
-    /// label (`SessionModelInfo.label`) reads "Hermes · Kimi".
+    /// An alias or wire id as a person reads it. A route of another engine the picker's catalogue
+    /// did not label (`SessionModelInfo.label`) reads "Hermes · Kimi" or "Vibe · Large".
     public static func aliasLabel(_ alias: String) -> String {
-        if isHermesAlias(alias) {
-            return "Hermes · \(alias.dropFirst(SessionModelInfo.hermesIdPrefix.count).capitalized)"
+        for (prefix, engineName) in [
+            (SessionModelInfo.hermesIdPrefix, "Hermes"), (SessionModelInfo.vibeIdPrefix, "Vibe"),
+        ] where alias.hasPrefix(prefix) {
+            return "\(engineName) · \(alias.dropFirst(prefix.count).capitalized)"
         }
         return CreateSessionStore.modelDisplayLabels[alias] ?? UltraFastModelInfo.label(for: alias)
     }
 
-    private static func isHermesAlias(_ alias: String) -> Bool {
-        SessionModelInfo.engine(forId: alias) == SessionModelInfo.hermesEngine
+    private static func isOtherEngineAlias(_ alias: String) -> Bool {
+        SessionModelInfo.engine(forId: alias) != SessionModelInfo.claudeEngine
+    }
+
+    /// The entries a running session's picker lists: every Claude alias, and a route of another
+    /// engine where it names the session's type (the session may move either way). Another
+    /// machine's session offers the Claude aliases alone.
+    public static func switchableModels(_ models: [SessionModelInfo], for session: Session) -> [SessionModelInfo] {
+        let onDefaultMachine = (session.agent ?? MachineStore.defaultMachineSlug) == MachineStore.defaultMachineSlug
+        return models.filter {
+            !$0.restrictsSessionTypes || (onDefaultMachine && $0.fits(sessionType: session.sessionType))
+        }
     }
 
     private static func pendingAlias(_ session: Session, live: TranscriptStore.LiveSessionStatus?) -> String? {

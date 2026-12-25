@@ -34,7 +34,7 @@ final class HermesModelEntryTests: XCTestCase {
         XCTAssertTrue(store.signInBlocksStart(signedOut))
 
         store.selectModel("hermes:kimi")
-        XCTAssertTrue(store.isHermesModelSelected)
+        XCTAssertTrue(store.isOtherEngineModelSelected)
         XCTAssertFalse(store.isUltrafastSelected)
         XCTAssertFalse(store.signInBlocksStart(signedOut))
 
@@ -50,7 +50,7 @@ final class HermesModelEntryTests: XCTestCase {
         store.selectSessionType("home")
         store.selectModel("hermes:odd")
 
-        XCTAssertFalse(store.isHermesModelSelected)
+        XCTAssertFalse(store.isOtherEngineModelSelected)
         XCTAssertTrue(store.signInBlocksStart(auth(loggedIn: false)))
     }
 

@@ -38,16 +38,14 @@ extension PaiApiClient: MessageForkApiClient {}
 public enum MessageFork {
     /// Whether a session's messages offer clone and reset: a conversation run by Claude Code with a
     /// conversation of its own. A no-memory session would leave a copy its deletion does not
-    /// reach, a transferred one lives elsewhere now, and a Hermes model's transcript is not Claude
-    /// Code's.
-    public static func isOffered(for session: Session) -> Bool {
+    /// reach, a transferred one lives elsewhere now, and the transcript of a model that cannot fork
+    /// is not Claude Code's. `models` is the catalogue, read as in
+    /// ``SessionCompactAndClose/isAvailable(for:models:)``.
+    public static func isOffered(for session: Session, models: [SessionModelInfo] = []) -> Bool {
         if let kind = session.kind, kind != .conversation { return false }
         guard session.claudeSessionId != nil, !session.isNoMemory, session.transferredToSessionId == nil
         else { return false }
-        if let model = session.model, SessionModelInfo.engine(forId: model) == SessionModelInfo.hermesEngine {
-            return false
-        }
-        return true
+        return SessionModelInfo.supportsFork(model: session.model, in: models)
     }
 
     public static let title = "From this message"
