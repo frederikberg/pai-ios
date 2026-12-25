@@ -85,11 +85,35 @@ final class VibeSignInTests: XCTestCase {
         XCTAssertEqual(VibeSignInPredicates.pollInterval(account), VibeSignInPredicates.activePollNanos)
     }
 
+    /// An account the agent has not judged (health null) offers no sign-in and claims nothing:
+    /// starting a code there would run on a machine that may be signed in.
+    @MainActor
+    func testAnUnjudgedAccountOffersNoSignInAndStartsNone() async throws {
+        let unjudged = try XCTUnwrap(try decode(#"{"known": true, "signed_in": false, "health": null}"#).account)
+        XCTAssertTrue(VibeSignInPredicates.isChecking(unjudged))
+        XCTAssertEqual(VibeSignInPredicates.actionState(account: unjudged, busy: false), .checking)
+        XCTAssertEqual(VibeAccountPresenter.signedOutText(unjudged), VibeAccountPresenter.checkingText)
+        XCTAssertFalse(VibeSignInPredicates.isLost(unjudged))
+        XCTAssertFalse(VibeSignInPredicates.isChecking(VibeAccount(signedIn: false, health: .signedOut)))
+        XCTAssertFalse(VibeSignInPredicates.isChecking(VibeAccount(signedIn: true)))
+
+        let api = ScriptedVibeAuthApi()
+        let store = VibeAccountStore(api: api)
+        api.next = .success(try decode(#"{"known": true, "signed_in": false}"#))
+        await store.refresh()
+        await store.startLogin()
+        XCTAssertEqual(api.starts, 0)
+        // The re-read finds a judged account: only then does a start go out.
+        api.next = .success(try decode(#"{"known": true, "signed_in": false, "health": "signed_out"}"#))
+        await store.startLogin()
+        XCTAssertEqual(api.starts, 1)
+    }
+
     func testTheBlockOffersWhatTheAccountAllows() throws {
         let attempt = try XCTUnwrap(try decode(waiting).account)
         let login = try XCTUnwrap(attempt.login)
         XCTAssertEqual(VibeSignInPredicates.actionState(account: attempt, busy: false), .waiting(login))
-        let out = VibeAccount(signedIn: false)
+        let out = VibeAccount(signedIn: false, health: .signedOut)
         XCTAssertEqual(VibeSignInPredicates.actionState(account: out, busy: false), .signIn)
         XCTAssertEqual(VibeSignInPredicates.actionState(account: out, busy: true), .starting)
         XCTAssertEqual(VibeSignInPredicates.actionState(account: VibeAccount(signedIn: true), busy: false), .signedIn)
@@ -130,7 +154,7 @@ final class VibeSignInTests: XCTestCase {
     func testTheSignInRevisionCountsOnlyFlipsOfSignedIn() async throws {
         let api = ScriptedVibeAuthApi()
         let store = VibeAccountStore(api: api)
-        api.next = .success(try decode(#"{"known": true, "signed_in": false}"#))
+        api.next = .success(try decode(#"{"known": true, "signed_in": false, "health": "signed_out"}"#))
         await store.refresh()
         await store.refresh()
         XCTAssertEqual(store.signInRevision, 0)
@@ -139,7 +163,7 @@ final class VibeSignInTests: XCTestCase {
         XCTAssertEqual(store.signInRevision, 1)
         await store.refresh()
         XCTAssertEqual(store.signInRevision, 1)
-        api.next = .success(try decode(#"{"known": true, "signed_in": false}"#))
+        api.next = .success(try decode(#"{"known": true, "signed_in": false, "health": "signed_out"}"#))
         await store.startLogin()
         XCTAssertEqual(store.signInRevision, 2)
     }
@@ -149,7 +173,11 @@ private final class ScriptedVibeAuthApi: VibeAccountApiClient, @unchecked Sendab
     var next: Result<VibeAuth, Error> = .failure(URLError(.badURL))
     func getSessionModels() async throws -> SessionModelsResponse { throw URLError(.badURL) }
     func getVibeAuth() async throws -> VibeAuth { try next.get() }
-    func startVibeLogin() async throws -> VibeAuth { try next.get() }
+    var starts = 0
+    func startVibeLogin() async throws -> VibeAuth {
+        starts += 1
+        return try next.get()
+    }
     func cancelVibeLogin() async throws -> VibeAuth { try next.get() }
     func vibeLogout() async throws -> VibeAuth { try next.get() }
 }

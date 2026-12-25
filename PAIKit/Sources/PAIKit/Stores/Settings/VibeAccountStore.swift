@@ -30,6 +30,13 @@ public enum VibeSignInPredicates {
         account?.signInLost == true
     }
 
+    /// The agent has not judged the sign-in yet (`health` absent or null, no attempt running):
+    /// nothing may claim the VM is signed out, and nothing may offer to start a sign-in.
+    public static func isChecking(_ account: VibeAccount?) -> Bool {
+        guard let account else { return false }
+        return account.health == nil && !account.signedIn && account.login == nil
+    }
+
     public static func pollInterval(_ account: VibeAccount?) -> UInt64 {
         account?.login != nil ? activePollNanos : idlePollNanos
     }
@@ -57,6 +64,8 @@ public enum VibeSignInPredicates {
     public enum ActionState: Equatable {
         case signIn
         case starting
+        /// The agent has not judged the sign-in yet: a line, no button.
+        case checking
         /// An attempt was approved and the agent is finishing the sign-in: no controls.
         case finishing
         /// An attempt is in flight: its link, code and Cancel.
@@ -67,6 +76,7 @@ public enum VibeSignInPredicates {
     public static func actionState(account: VibeAccount, busy: Bool) -> ActionState {
         if let login = account.login { return login.finishing == true ? .finishing : .waiting(login) }
         if account.signedIn { return .signedIn }
+        if isChecking(account) { return .checking }
         return busy ? .starting : .signIn
     }
 
@@ -144,7 +154,15 @@ public final class VibeAccountStore {
         pollTask = nil
     }
 
-    public func startLogin() async { await act("Could not start the sign-in") { try await $0.startVibeLogin() } }
+    /// An account still unjudged is read again first: starting a code on a machine that is signed
+    /// in would leave a stray attempt behind.
+    public func startLogin() async {
+        if VibeSignInPredicates.isChecking(account) {
+            await refresh()
+            if VibeSignInPredicates.isChecking(account) { return }
+        }
+        await act("Could not start the sign-in") { try await $0.startVibeLogin() }
+    }
 
     public func cancelLogin() async { await act("Could not cancel the sign-in") { try await $0.cancelVibeLogin() } }
 
@@ -169,7 +187,8 @@ public enum VibeAccountPresenter {
 
     /// The status line of the card while no Mistral route can open.
     public static func signedOutText(_ account: VibeAccount) -> String {
-        account.health == .rejected ? "Mistral is rejecting this VM's sign-in" : "Not signed in to Mistral"
+        if VibeSignInPredicates.isChecking(account) { return checkingText }
+        return account.health == .rejected ? "Mistral is rejecting this VM's sign-in" : "Not signed in to Mistral"
     }
 
     /// The headline of the app-wide prompt: a sign-in that worked is gone.
@@ -178,8 +197,17 @@ public enum VibeAccountPresenter {
     }
     public static let finishingText = "Finishing the sign-in…"
     public static let lostDetail = "Vibe sessions cannot run until you sign in again."
-    public static let sessionHeadline = "Mistral sign-in needed"
-    public static let sessionDetail = "This session runs on your Mistral plan. Sign in, then send the message again."
+    public static let checkingText = "Checking the Mistral sign-in…"
+
+    public static func sessionHeadline(_ account: VibeAccount) -> String {
+        VibeSignInPredicates.isChecking(account) ? "Mistral sign-in" : "Mistral sign-in needed"
+    }
+
+    public static func sessionDetail(_ account: VibeAccount) -> String {
+        VibeSignInPredicates.isChecking(account)
+            ? "This session runs on your Mistral plan."
+            : "This session runs on your Mistral plan. Sign in, then send the message again."
+    }
     public static let paygOnWarning =
         "On: usage past the allowance is billed as money. Switch it off at mistral.ai to stop sessions at the limit instead."
     public static let paygOffNote = "A session stops when the allowance is used up."

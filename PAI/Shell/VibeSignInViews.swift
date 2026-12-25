@@ -46,6 +46,14 @@ struct VibeSignInBlock: View {
                     .font(PaiTypography.body.font)
                     .foregroundStyle(textColor)
             }
+        case .checking:
+            HStack(spacing: 6) {
+                ProgressView()
+                Text(VibeAccountPresenter.checkingText)
+                    .font(PaiTypography.body.font)
+                    .foregroundStyle(textColor)
+            }
+            .accessibilityIdentifier("vibe-sign-in-checking")
         case .finishing:
             HStack(spacing: 6) {
                 ProgressView()
@@ -189,9 +197,12 @@ struct VibeSessionSignInBanner: View {
     @Environment(VibeAccountStore.self) private var store
 
     var body: some View {
-        VibeSignInBanner(
-            store: store, headline: VibeAccountPresenter.sessionHeadline,
-            detail: VibeAccountPresenter.sessionDetail, tone: .amber, identifier: "vibe-session-sign-in")
+        if let account = store.account {
+            VibeSignInBanner(
+                store: store, headline: VibeAccountPresenter.sessionHeadline(account),
+                detail: VibeAccountPresenter.sessionDetail(account), tone: .amber,
+                identifier: "vibe-session-sign-in")
+        }
     }
 }
 
