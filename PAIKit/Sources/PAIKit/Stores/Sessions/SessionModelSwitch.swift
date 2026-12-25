@@ -19,6 +19,20 @@ public enum SessionModelSwitch {
         pendingAlias(session, live: live) ?? live?.model ?? session.model
     }
 
+    /// The session's own name and how it compares with the model the session runs. A switch in
+    /// flight has nothing to catch up to yet; the name is the stored one, else the catalogue's
+    /// default.
+    public static func staleness(
+        _ session: Session, live: TranscriptStore.LiveSessionStatus?, catalog: SessionModelCatalog
+    ) -> (name: String, staleness: ModelStaleness)? {
+        guard pendingAlias(session, live: live) == nil,
+            let name = live?.model ?? session.model ?? catalog.defaultModel,
+            let staleness = ModelStaleness(
+                entry: catalog.models.first { $0.id == name }, liveModel: live?.liveModel ?? session.liveModel)
+        else { return nil }
+        return (name, staleness)
+    }
+
     /// The badge text: a pending switch, else the exact model the last reply came from, else the
     /// launch alias. `nil` when there is nothing to say and the badge is not a button; a button
     /// reads "Default" so the picker stays reachable. The server's version label (`catalog`) words

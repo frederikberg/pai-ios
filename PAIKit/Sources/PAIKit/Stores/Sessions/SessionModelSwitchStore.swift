@@ -50,10 +50,11 @@ public final class SessionModelSwitchStore {
     }
 
     /// Switches to `alias`. `current` is what the badge already runs on (`SessionModelSwitch
-    /// .currentAlias`).
-    public func choose(_ alias: String, current: String?) async -> Outcome {
+    /// .currentAlias`). `catchUp` sends the switch even to the current name, because the name now
+    /// means another model than the one running.
+    public func choose(_ alias: String, current: String?, catchUp: Bool = false) async -> Outcome {
         guard !isBusy else { return .failed }
-        guard alias != current else { return .unchanged }
+        guard alias != current || catchUp else { return .unchanged }
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }

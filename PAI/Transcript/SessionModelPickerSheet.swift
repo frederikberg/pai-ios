@@ -8,6 +8,14 @@ struct SessionModelPickerSheet: View {
     @Environment(ToastCenter.self) private var toasts
     let store: SessionModelSwitchStore
     let current: String?
+    let session: Session
+    let live: TranscriptStore.LiveSessionStatus?
+
+    /// The session's own name when it moved since the session started; read here because the
+    /// catalogue arrives after the sheet is up.
+    private var staleness: (name: String, staleness: ModelStaleness)? {
+        SessionModelSwitch.staleness(session, live: live, catalog: store.catalog)
+    }
 
     var body: some View {
         NavigationStack {
@@ -19,7 +27,7 @@ struct SessionModelPickerSheet: View {
                 } header: {
                     Text("Model")
                 } footer: {
-                    Text("Applies to this session only, from its next reply, and stays when it is resumed.")
+                    footer
                 }
 
                 if let message = store.errorMessage {
@@ -43,6 +51,31 @@ struct SessionModelPickerSheet: View {
         .task { await store.load() }
     }
 
+    private var footer: some View {
+        let applies = "Applies to this session only, from its next reply, and stays when it is resumed."
+        let note: String? = staleness.map { $0.staleness.note(name: ownLabel($0.name)) }
+        return VStack(alignment: .leading, spacing: 6) {
+            if let note {
+                Text(note).accessibilityIdentifier("session-model-picker-stale-note")
+            }
+            Text(applies)
+        }
+    }
+
+    private func ownLabel(_ name: String) -> String {
+        guard let model = store.catalog.models.first(where: { $0.id == name }) else {
+            return SessionModelSwitch.aliasLabel(name)
+        }
+        return model.label ?? SessionModelSwitch.aliasLabel(name)
+    }
+
+    private func rowLabel(_ model: SessionModelInfo) -> String {
+        if let staleness, staleness.name == model.id {
+            return staleness.staleness.rowLabel(name: ownLabel(model.id))
+        }
+        return model.pickerLabel ?? SessionModelSwitch.aliasLabel(model.id)
+    }
+
     private func modelRow(_ model: SessionModelInfo) -> some View {
         let id = model.id
         let isSelected = current == id
@@ -50,8 +83,7 @@ struct SessionModelPickerSheet: View {
             Task { await choose(id) }
         } label: {
             HStack {
-                Text(model.pickerLabel ?? SessionModelSwitch.aliasLabel(id)).foregroundStyle(
-                    PaiPalette.Semantic.textPrimary)
+                Text(rowLabel(model)).foregroundStyle(PaiPalette.Semantic.textPrimary)
                 Spacer()
                 if isSelected {
                     Image(systemName: "checkmark").foregroundStyle(PaiPalette.primary500)
@@ -64,7 +96,8 @@ struct SessionModelPickerSheet: View {
     }
 
     private func choose(_ id: String) async {
-        switch await store.choose(id, current: current) {
+        let catchUp = staleness?.name == id
+        switch await store.choose(id, current: current, catchUp: catchUp) {
         case .unchanged, .switched:
             dismiss()
         case let .nextLaunch(message):
