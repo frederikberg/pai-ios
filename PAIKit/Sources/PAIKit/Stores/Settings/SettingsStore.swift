@@ -70,6 +70,8 @@ public final class SettingsStore {
     public let connections: ConnectionsStore
     public let modelRoutes: ModelRoutesStore
     public let sessionModels: SessionModelDefinitionsStore
+    /// The Mistral account Vibe sessions draw on (owner only).
+    public let vibeAccount: VibeAccountStore
     public let statusMessage: StatusMessageStore
     /// The settings the server declares once: the person's own (recording mode, mail switch,
     /// playback and call voices, dictation) and, for the owner, the instance's.
@@ -103,6 +105,7 @@ public final class SettingsStore {
         self.connections = ConnectionsStore(api: apiClient)
         self.modelRoutes = ModelRoutesStore(api: apiClient)
         self.sessionModels = SessionModelDefinitionsStore(api: apiClient)
+        self.vibeAccount = VibeAccountStore(api: apiClient)
         self.statusMessage = StatusMessageStore(api: apiClient)
         self.registry = SettingsRegistryStore(api: apiClient, cache: storage)
         self.playbackVoices = PlaybackVoicesStore(api: apiClient)

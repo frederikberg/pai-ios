@@ -21,7 +21,7 @@ struct SessionModelPickerSheet: View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(store.catalog.models) { model in
+                    ForEach(SessionModelSwitch.switchableModels(store.catalog.models, for: session)) { model in
                         modelRow(model)
                     }
                 } header: {

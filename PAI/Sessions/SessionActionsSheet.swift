@@ -28,6 +28,9 @@ struct SessionActionsSheet: View {
     @State private var actions: SessionActionsStore?
     @State private var path: [ActionsRoute] = []
     @State private var arcSpecTarget: ArcSpecResolution?
+    /// The model catalogue, which says what the session's model can do; empty until it is read,
+    /// when the model's id prefix answers.
+    @State private var models: [SessionModelInfo] = []
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -35,7 +38,7 @@ struct SessionActionsSheet: View {
                 if let actions {
                     RootActionsList(
                         actions: actions, capabilities: me.capabilities, machines: machines.machines, toasts: toasts,
-                        path: $path, onSearch: searchAction, onOpenTerminal: terminalAction
+                        models: models, path: $path, onSearch: searchAction, onOpenTerminal: terminalAction
                     ) {
                         actions.deleteNow()
                         // This is the one moment a deleted session's staged attachments can be
@@ -99,6 +102,12 @@ struct SessionActionsSheet: View {
         // The transfer entry and its picker read the machine list, and an online flag older than
         // the sheet would offer a machine that has since gone away.
         .task { await machines.refresh() }
+        .task {
+            guard let client = environment.connection?.apiClient,
+                let response = try? await client.getSessionModels()
+            else { return }
+            models = response.models
+        }
         .presentationDetents([.medium, .large])
         // A picker chosen here also closes THIS sheet — the web's own menu closes itself before
         // routing to the spec (`SessionActionsMenu.tsx`'s `openArcForSession` call), and leaving
@@ -170,6 +179,7 @@ private struct RootActionsList: View {
     let capabilities: Capabilities
     let machines: [Machine]
     let toasts: ToastCenter
+    let models: [SessionModelInfo]
     @Binding var path: [ActionsRoute]
     let onSearch: (() -> Void)?
     let onOpenTerminal: (() -> Void)?
@@ -337,7 +347,7 @@ private struct RootActionsList: View {
                         }
                     }
 
-                    if SessionCompactAndClose.isAvailable(for: session) {
+                    if SessionCompactAndClose.isAvailable(for: session, models: models) {
                         Button {
                             // Fires and dismisses at once, like Close: the compaction runs on the
                             // backend and the row reads closed when it is done.
