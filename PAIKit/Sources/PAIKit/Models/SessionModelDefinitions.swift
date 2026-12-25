@@ -4,27 +4,41 @@ import Foundation
 /// `support` map in `GET /api/session-model-definitions`.
 public struct SessionModelSupport: Codable, Sendable, Equatable {
     public let ok: Bool
+    /// Whether the API refused the model. Not ok and not refused means the check could not be made
+    /// yet (usage limit, signed out, timeout); an entry without the field counts as refused.
+    public let refused: Bool
     public let answeredBy: String?
     public let error: String?
     public let claudeVersion: String?
     public let checkedAt: String?
 
     enum CodingKeys: String, CodingKey {
-        case ok, error
+        case ok, error, refused
         case answeredBy = "answered_by"
         case claudeVersion = "claude_version"
         case checkedAt = "checked_at"
     }
 
     public init(
-        ok: Bool, answeredBy: String? = nil, error: String? = nil, claudeVersion: String? = nil,
-        checkedAt: String? = nil
+        ok: Bool, refused: Bool = true, answeredBy: String? = nil, error: String? = nil,
+        claudeVersion: String? = nil, checkedAt: String? = nil
     ) {
         self.ok = ok
+        self.refused = refused
         self.answeredBy = answeredBy
         self.error = error
         self.claudeVersion = claudeVersion
         self.checkedAt = checkedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ok = try c.decode(Bool.self, forKey: .ok)
+        refused = try c.decodeIfPresent(Bool.self, forKey: .refused) ?? true
+        answeredBy = try c.decodeIfPresent(String.self, forKey: .answeredBy)
+        error = try c.decodeIfPresent(String.self, forKey: .error)
+        claudeVersion = try c.decodeIfPresent(String.self, forKey: .claudeVersion)
+        checkedAt = try c.decodeIfPresent(String.self, forKey: .checkedAt)
     }
 }
 
@@ -37,7 +51,8 @@ public struct SessionModelMachine: Codable, Sendable, Equatable, Identifiable {
     /// The id this machine launches the name with; `nil` when it sets none and its own Claude Code
     /// table applies.
     public let effectiveModelId: String?
-    public let support: [String: SessionModelSupport]
+    /// `nil` for an agent that predates the checks: it does not say what its Claude Code accepts.
+    public let support: [String: SessionModelSupport]?
 
     public var id: String { agent }
 
@@ -49,7 +64,7 @@ public struct SessionModelMachine: Codable, Sendable, Equatable, Identifiable {
 
     public init(
         agent: String, online: Bool, claudeVersion: String? = nil, effectiveModelId: String? = nil,
-        support: [String: SessionModelSupport] = [:]
+        support: [String: SessionModelSupport]? = [:]
     ) {
         self.agent = agent
         self.online = online
@@ -64,7 +79,7 @@ public struct SessionModelMachine: Codable, Sendable, Equatable, Identifiable {
         online = try c.decodeIfPresent(Bool.self, forKey: .online) ?? false
         claudeVersion = try c.decodeIfPresent(String.self, forKey: .claudeVersion)
         effectiveModelId = try c.decodeIfPresent(String.self, forKey: .effectiveModelId)
-        support = try c.decodeIfPresent([String: SessionModelSupport].self, forKey: .support) ?? [:]
+        support = try c.decodeIfPresent([String: SessionModelSupport].self, forKey: .support)
     }
 }
 
@@ -154,19 +169,31 @@ public struct SessionModelDefinition: Codable, Sendable, Equatable, Identifiable
         skippedLabel.map { "Use " + Self.versionWord(of: $0) + " again" }
     }
 
-    /// One line for a machine: a tick when it launches the name with the current id, else which
-    /// id it stays on and why when its Claude Code refused the current one.
+    /// The version of an id as a person reads it (`5.5` of `claude-opus-5-5`); the id itself when
+    /// it has no known shape.
+    private static func versionOfId(_ id: String) -> String {
+        ModelDisplay.label(forWireId: id).map(versionWord(of:)) ?? id
+    }
+
+    /// One line for a machine: in step, behind (with the reason its Claude Code gave), an agent too
+    /// old to check models, or on Claude Code's own table. Worded as the web's Settings page does.
     public func machineLine(_ machine: SessionModelMachine) -> String {
-        guard machine.online else { return "\(machine.agent): offline" }
-        if machine.effectiveModelId == modelId { return "\(machine.agent) ✓" }
-        let staysOn =
-            machine.effectiveModelId.flatMap { ModelDisplay.label(forWireId: $0) }
-            .map { "still " + Self.versionWord(of: $0) } ?? "on its own Claude Code's table"
-        let version = machine.claudeVersion.map { "its Claude Code \($0)" } ?? "its Claude Code"
-        if let support = machine.support[modelId], !support.ok {
-            return "\(machine.agent): \(staysOn), \(version) is refused \(Self.versionWord(of: label))"
+        let agent = machine.agent
+        guard let support = machine.support else {
+            return "\(agent): its PAI agent is older and does not check models yet, so its Claude Code picks "
+                + "\(family) itself\(machine.online ? "" : ", offline")"
         }
-        return "\(machine.agent): \(staysOn)"
+        if machine.effectiveModelId == modelId { return "\(agent) ✓\(machine.online ? "" : " (offline)")" }
+        let staysOn = machine.effectiveModelId.map { "still " + Self.versionOfId($0) } ?? "on Claude Code's own table"
+        guard machine.online else { return "\(agent): \(staysOn), offline" }
+        let wanted = Self.versionOfId(modelId)
+        let version = machine.claudeVersion.map { "its Claude Code \($0)" } ?? "its Claude Code"
+        if let entry = support[modelId], !entry.ok {
+            return entry.refused
+                ? "\(agent): \(staysOn), \(version) is refused \(wanted)"
+                : "\(agent): \(staysOn), \(wanted) could not be checked yet, trying again"
+        }
+        return "\(agent): \(staysOn), \(wanted) not checked yet"
     }
 }
 

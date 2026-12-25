@@ -4,8 +4,8 @@ import Observation
 /// What `SessionModelDefinitionsStore` needs from the API; `PaiApiClient` conforms structurally.
 public protocol SessionModelDefinitionsApiClient: Sendable {
     func getSessionModelDefinitions() async throws -> SessionModelDefinitions
-    func revertSessionModelDefinition(family: String) async throws -> SessionModelDefinition
-    func followSessionModelDefinition(family: String) async throws -> SessionModelDefinition
+    func revertSessionModelDefinition(family: String, fromModelId: String) async throws -> SessionModelDefinition
+    func followSessionModelDefinition(family: String, fromModelId: String) async throws -> SessionModelDefinition
 }
 
 extension PaiApiClient: SessionModelDefinitionsApiClient {}
@@ -40,26 +40,31 @@ public final class SessionModelDefinitionsStore {
 
     /// Goes back one version of `family`, skipping the one left.
     public func goBack(_ family: String) async {
-        await move(family) { try await $0.revertSessionModelDefinition(family: family) }
+        await move(family) { try await $0.revertSessionModelDefinition(family: family, fromModelId: $1) }
     }
 
     /// Releases the skip of `family` and moves to the version that was skipped.
     public func useSkippedAgain(_ family: String) async {
-        await move(family) { try await $0.followSessionModelDefinition(family: family) }
+        await move(family) { try await $0.followSessionModelDefinition(family: family, fromModelId: $1) }
     }
 
+    /// Sends the id this screen shows for `family`, so a screen that moved on is refused instead of
+    /// acted on. A refusal re-reads the page, then shows the server's words.
     private func move(
-        _ family: String, _ call: (any SessionModelDefinitionsApiClient) async throws -> SessionModelDefinition
+        _ family: String,
+        _ call: (any SessionModelDefinitionsApiClient, String) async throws -> SessionModelDefinition
     ) async {
-        guard !busy.contains(family) else { return }
+        guard !busy.contains(family), let shown = definitions?.first(where: { $0.family == family }) else { return }
         busy.insert(family)
         actionError = nil
         defer { busy.remove(family) }
         do {
-            let saved = try await call(api)
+            let saved = try await call(api, shown.modelId)
             definitions = definitions?.map { $0.family == saved.family ? saved : $0 }
         } catch {
-            actionError = (error as? PaiError)?.userMessage ?? "Could not change the model"
+            let message = (error as? PaiError)?.userMessage ?? "Could not change the model"
+            await load()
+            actionError = message
         }
     }
 }

@@ -1025,7 +1025,7 @@ extension PaiFixtures {
                 "effective_model_id": "claude-opus-5-6", "support": {} },
               { "agent": "laptop", "online": true, "claude_version": "2.1.352",
                 "effective_model_id": "claude-opus-5-5",
-                "support": { "claude-opus-5-6": { "ok": false, "answered_by": null, "error": "refused" } } }
+                "support": { "claude-opus-5-6": { "ok": false, "refused": true, "answered_by": null, "error": "refused" } } }
             ] },
           { "family": "sonnet", "model_id": "claude-sonnet-5-5", "label": "Sonnet 5.5",
             "previous_model_id": "claude-sonnet-5-4", "previous_label": "Sonnet 5.4",

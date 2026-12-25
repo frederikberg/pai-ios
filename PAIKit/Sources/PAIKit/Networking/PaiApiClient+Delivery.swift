@@ -74,16 +74,27 @@ extension PaiApiClient {
     }
 
     /// `POST /api/session-model-definitions/{family}/revert` — goes back one version, skipping the
-    /// one left; answers the row. 409 when there is nothing to go back to.
-    public func revertSessionModelDefinition(family: String) async throws -> SessionModelDefinition {
+    /// one left; answers the row. `fromModelId` is the id the screen showed the name meaning: 409
+    /// when the name means another by now, or when there is nothing to go back to.
+    public func revertSessionModelDefinition(family: String, fromModelId: String) async throws
+        -> SessionModelDefinition
+    {
         try await send(
-            path: "/api/session-model-definitions/\(family)/revert", method: "POST", body: Data("{}".utf8))
+            path: "/api/session-model-definitions/\(family)/revert", method: "POST",
+            body: Self.fromModelIdBody(fromModelId))
     }
 
     /// `POST /api/session-model-definitions/{family}/follow` — moves back to the skipped version and
-    /// clears the skip; answers the row.
-    public func followSessionModelDefinition(family: String) async throws -> SessionModelDefinition {
+    /// clears the skip; answers the row. `fromModelId` as for the revert.
+    public func followSessionModelDefinition(family: String, fromModelId: String) async throws
+        -> SessionModelDefinition
+    {
         try await send(
-            path: "/api/session-model-definitions/\(family)/follow", method: "POST", body: Data("{}".utf8))
+            path: "/api/session-model-definitions/\(family)/follow", method: "POST",
+            body: Self.fromModelIdBody(fromModelId))
+    }
+
+    private static func fromModelIdBody(_ id: String) -> Data {
+        (try? JSONEncoder().encode(["from_model_id": id])) ?? Data("{}".utf8)
     }
 }
