@@ -92,7 +92,7 @@ struct CreateSessionView: View {
                 handleCreated()
             }
             .task { await prepare() }
-            .onChange(of: vibeAccount.signInRevision) { Task { await createSession.reloadModels() } }
+            .onChange(of: vibeAccount.signInRevision) { Task { await createSession?.reloadModels() } }
             #if DEBUG
                 .task { await autoCreate() }
             #endif
