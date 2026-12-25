@@ -62,7 +62,7 @@ struct TodoSwitcherSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
         }
-        .presentationDetents([.large])
+        .sheetHeights([.large])
         .task {
             if query.isEmpty { query = initialQuery }
             focused = true

@@ -40,7 +40,7 @@ struct NoMemoryInfoSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         .accessibilityIdentifier("no-memory-info-sheet")
     }
 }

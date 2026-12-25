@@ -109,20 +109,22 @@ struct AppTile: View {
     @Environment(AppEnvironment.self) private var environment
     let entry: AppEntry
     let identifier: String
+    /// The start screen of a wide window has room for a tile seen from an arm's length.
+    var isLarge = false
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
             VStack(spacing: 8) {
                 Image(systemName: entry.systemImage)
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.system(size: isLarge ? 36 : 22, weight: .semibold))
                     .foregroundStyle(PaiPalette.primary400)
                 Text(entry.title)
                     .font(PaiTypography.bodyEmphasized.font)
                     .foregroundStyle(PaiPalette.Semantic.textPrimary)
                     .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, minHeight: 86)
+            .frame(maxWidth: .infinity, minHeight: isLarge ? 148 : 86)
             .overlay(alignment: .topTrailing) { badge }
             .background(PaiPalette.Semantic.raisedSurface)
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(PaiPalette.Semantic.borderDefault, lineWidth: 1))
@@ -154,9 +156,12 @@ struct AppTileGrid: View {
     let identifierPrefix: String
     let open: (AppEntry) -> Void
 
+    @Environment(\.pageWidth) private var pageWidth: CGFloat?
+    private var isWide: Bool { (pageWidth ?? 0) >= DeviceKind.wideWindow }
+
     /// Two columns on a phone; on an iPad as many as fit.
     private var columns: [GridItem] {
-        if DeviceKind.isPad { return [GridItem(.adaptive(minimum: 150), spacing: 12)] }
+        if DeviceKind.isPad { return [GridItem(.adaptive(minimum: isWide ? 200 : 150), spacing: 12)] }
         return [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
     }
 
@@ -176,7 +181,7 @@ struct AppTileGrid: View {
     private func grid(_ entries: [AppEntry]) -> some View {
         LazyVGrid(columns: columns, spacing: 12) {
             ForEach(entries) { entry in
-                AppTile(entry: entry, identifier: "\(identifierPrefix)-\(entry.id)") { open(entry) }
+                AppTile(entry: entry, identifier: "\(identifierPrefix)-\(entry.id)", isLarge: isWide) { open(entry) }
             }
         }
     }

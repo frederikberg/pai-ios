@@ -52,7 +52,7 @@ struct NoteActionsSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
     }
 
     @ViewBuilder

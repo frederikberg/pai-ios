@@ -36,24 +36,26 @@ struct TodoDayRows: View {
     private var loaded: Bool { layout == "agenda" ? store.upcoming != nil : store.logbook != nil }
 
     var body: some View {
-        if layout == "agenda", loaded { earlierControl.listRowSeparator(.hidden) }
+        if layout == "agenda", loaded { earlierControl.listRowSeparator(.hidden).padRowGround() }
         ForEach(rows) { row in
             rowView(row)
         }
         .fixtureFact("todosDayRows", String(rows.count))
         if !loaded {
-            ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
+            ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden).padRowGround()
         } else if rows.isEmpty {
             Text(layout == "agenda" ? "Nothing ahead." : "Nothing done yet.")
                 .font(.footnote)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
+                .padRowGround()
         }
         if layout == "log", store.logbook?.nextCursor != nil {
             ProgressView()
                 .frame(maxWidth: .infinity)
                 .task { await store.loadLogbook(more: true) }
+                .padRowGround()
         }
-        Color.clear.frame(height: 72).listRowSeparator(.hidden)
+        Color.clear.frame(height: 72).listRowSeparator(.hidden).padRowGround()
     }
 
     /// Looks further back than the days already read; once a look brings nothing older it says so.
@@ -90,6 +92,7 @@ struct TodoDayRows: View {
             }
             .padding(.top, 10)
             .listRowSeparator(.hidden)
+            .padRowGround()
         case .todo(_, let id):
             if let todo = store.todos[id] {
                 let isSelected: Bool? = selection.map { $0.contains(id) }
@@ -98,7 +101,7 @@ struct TodoDayRows: View {
                     model: rowModel(todo), onTick: { onTick(id) }, onOpen: { onOpen(id) }, selected: isSelected,
                     onSelect: { onSelect(id) }
                 )
-                .listRowBackground(highlight)
+                .listRowBackground(highlight ?? (DeviceKind.isPad ? Color.clear : nil))
                 .contextMenu {
                     if selection == nil {
                         Button("Select", systemImage: "checkmark.circle") { onStartSelecting(id) }
@@ -111,6 +114,7 @@ struct TodoDayRows: View {
                     .font(.subheadline)
                     .foregroundStyle(PaiPalette.Semantic.textFaint)
                     .padding(.leading, 24)
+                    .padRowGround()
             }
         case .entry(_, let todoId, _, _, let kind, let byLabel):
             if let todo = store.logbookTodos[todoId] {
@@ -133,6 +137,7 @@ struct TodoDayRows: View {
                     .contentShape(Rectangle())
                     .onTapGesture { onOpen(todoId) }
                 }
+                .padRowGround()
             }
         }
     }

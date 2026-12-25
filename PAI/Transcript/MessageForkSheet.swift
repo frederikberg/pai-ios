@@ -56,7 +56,7 @@ struct MessageForkSheet: View {
             }
         }
         .interactiveDismissDisabled(store?.busy != nil)
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         .task {
             guard store == nil, let connection = environment.connection else { return }
             store = MessageForkStore(

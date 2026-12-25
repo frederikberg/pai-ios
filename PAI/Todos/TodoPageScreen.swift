@@ -230,8 +230,10 @@ struct TodoPageScreen: View {
             List {
                 header
                     .listRowSeparator(.hidden)
+                    .padRowGround()
                 defaultsOffer
                     .listRowSeparator(.hidden)
+                    .padRowGround()
                 if let dayLayout {
                     TodoDayRows(
                         layout: dayLayout, rowModel: rowModel, onTick: tick, onOpen: { open($0) }, selection: selection,
@@ -261,12 +263,14 @@ struct TodoPageScreen: View {
                 .font(.footnote)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
                 .listRowSeparator(.hidden)
+                .padRowGround()
         }
         ForEach(rows) { row in
             rowView(row)
         }
         footer
             .listRowSeparator(.hidden)
+            .padRowGround()
     }
 
     private var header: some View {
@@ -334,6 +338,7 @@ struct TodoPageScreen: View {
                 Text(label.uppercased()).font(.caption.weight(.semibold))
                 Text("\(count)").font(.caption).monospacedDigit()
             }
+            .padRowGround()
             .foregroundStyle(PaiPalette.Semantic.textMuted)
             .padding(.top, 10)
             .listRowSeparator(.hidden)
@@ -355,7 +360,7 @@ struct TodoPageScreen: View {
             selected: isSelected, onSelect: { toggleSelected(id) }
         )
         .opacity(store.pendingIds.contains(id) ? 0.75 : 1)
-        .listRowBackground(highlight)
+        .listRowBackground(highlight ?? (DeviceKind.isPad ? Color.clear : nil))
         .contextMenu {
             if selection == nil {
                 Button("Select", systemImage: "checkmark.circle") { startSelecting(id) }

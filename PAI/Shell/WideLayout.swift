@@ -7,6 +7,17 @@ import UIKit
 @MainActor
 enum DeviceKind {
     static let isPad: Bool = UIDevice.current.userInterfaceIdiom == .pad
+
+    /// The least width that holds a list beside a page, and a sheet as a card of its own.
+    static let wideWindow: CGFloat = 700
+
+    /// An iPad window wide enough for that, asked by what is presented over the screens: inside a
+    /// sheet the size class describes the sheet.
+    static var hasWideWindow: Bool {
+        guard isPad else { return false }
+        let scenes: [UIWindowScene] = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return (scenes.first?.coordinateSpace.bounds.width ?? 0) >= wideWindow
+    }
 }
 
 extension EnvironmentValues {
@@ -49,6 +60,8 @@ private struct ReadablePage: ViewModifier {
         if DeviceKind.isPad {
             content
                 .safeAreaPadding(.horizontal, margin)
+                // One ground under every screen, beside the list column's.
+                .scrollContentBackground(.hidden)
                 .paiScreenBackground()
         } else {
             content
@@ -86,6 +99,17 @@ extension View {
         } else {
             self
         }
+    }
+
+    /// The heights a sheet offers. In a wide window it is a card in the middle instead, where a
+    /// part-height sheet would lie see-through along the bottom edge and cut its content off.
+    @ViewBuilder func sheetHeights(_ heights: Set<PresentationDetent>) -> some View {
+        if DeviceKind.hasWideWindow { self } else { presentationDetents(heights) }
+    }
+
+    /// The rows of a plain list on an iPad, on the screen's ground instead of a black of their own.
+    @ViewBuilder func padRowGround() -> some View {
+        if DeviceKind.isPad { listRowBackground(Color.clear) } else { self }
     }
 
     func marksOpenBeside(_ isOpen: Bool) -> some View { modifier(OpenBesideRow(isOpen: isOpen)) }
@@ -126,9 +150,10 @@ struct AppsColumn: View {
     var body: some View {
         let apps: AppOrder.Arranged = environment.arrangedApps
         List {
-            Section { rows(apps.pinned) }
+            Section { rows(apps.pinned) }.listSectionSeparator(.hidden, edges: .top)
             if !apps.more.isEmpty {
                 Section(apps.pinned.isEmpty ? "" : "More") { rows(apps.more) }
+                    .listSectionSeparator(.hidden, edges: .top)
             }
         }
         .listStyle(.plain)

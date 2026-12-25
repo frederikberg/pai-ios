@@ -119,28 +119,24 @@ sim_wait_booted() {
   wait "$pid"
 }
 
-# Turns the device to `landscape` or `portrait` and answers once the app's window has that shape.
-# `simctl` cannot turn a device, so the app asks for it itself; a window the system does not let an
-# app turn is turned through the Simulator's own menu.
+# Turns the device to `landscape` or `portrait` and answers once the app on screen has that shape.
+# `simctl` cannot turn a device and an iPad app in a window may not turn itself, so a UI test does
+# it (`Tooling/sim/turn`).
 sim_turn() {
-  local udid=$1 want=$2 attempt
+  local udid=$1 want=$2 test log=artifacts/turn-$2.log attempt
+  case $want in landscape) test=testLandscape ;; *) test=testPortrait ;; esac
   _sim_is_turned() {
     curl -sS --max-time 3 "$BRIDGE/window" 2> /dev/null \
       | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin)['landscape'] == ('$want' == 'landscape') else 1)" 2> /dev/null
   }
-  _sim_is_turned && return 0
-  curl -sS --max-time 5 -X POST "$BRIDGE/window/turn?to=$want" > /dev/null || true
-  for attempt in 1 2 3 4; do sleep 1; _sim_is_turned && return 0; done
-  echo "turn: the app's own request did not turn the window: $(curl -sS --max-time 3 "$BRIDGE/window")" >&2
-  open -a Simulator --args -CurrentDeviceUDID "$udid" || true
-  for attempt in 1 2 3 4; do
-    sleep 4
-    osascript -e 'tell application "Simulator" to activate' \
-      -e 'tell application "System Events" to key code 123 using command down' >&2 || true
-    sleep 3
-    _sim_is_turned && return 0
-  done
-  echo "::error::the window never turned to $want: $(curl -sS --max-time 3 "$BRIDGE/window")" >&2
+  xcodebuild test -project "$SIM_DIR/turn/Turn.xcodeproj" -scheme Turn -destination "id=$udid" \
+    -derivedDataPath build/turn -only-testing:"Turn/TurnTests/$test" > "$log" 2>&1 \
+    || { echo "::error::the UI test that turns the device failed, see turn-$want.log" >&2; tail -25 "$log" >&2; }
+  # The test runner is in front now; the app takes the device's shape as it opens.
+  xcrun simctl terminate "$udid" "$BUNDLE" > /dev/null 2>&1 || true
+  xcrun simctl launch "$udid" "$BUNDLE" -PaiFixtureMode > /dev/null
+  for attempt in $(seq 1 15); do sleep 1; _sim_is_turned && return 0; done
+  echo "::error::the window is not $want: $(curl -sS --max-time 3 "$BRIDGE/window" | tr -d '\n')" >&2
   return 1
 }
 

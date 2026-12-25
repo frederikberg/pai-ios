@@ -7,7 +7,7 @@ public enum ReadableWidth {
     /// A page of rows, cards or form fields.
     public static let page: Double = 760
     /// The start screen's grid of tiles.
-    public static let tiles: Double = 980
+    public static let tiles: Double = 1160
 
     /// The margin on each side that centres a column of at most `cap` in `width`, never less than
     /// `minimum`.

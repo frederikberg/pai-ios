@@ -28,12 +28,15 @@ struct TodoSearchScreen: View {
 
     var body: some View {
         List {
-            if failed {
-                Text("Search could not be reached.").foregroundStyle(PaiPalette.Semantic.textMuted)
+            Group {
+                if failed {
+                    Text("Search could not be reached.").foregroundStyle(PaiPalette.Semantic.textMuted)
+                }
+                if let answer {
+                    results(answer)
+                }
             }
-            if let answer {
-                results(answer)
-            }
+            .padRowGround()
         }
         .listStyle(.plain)
         .searchable(
@@ -250,7 +253,7 @@ struct TodoSearchScreen: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { showsHelp = false } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
     }
 
     @ViewBuilder private func jumps(_ answer: TodosSearchAnswer) -> some View {

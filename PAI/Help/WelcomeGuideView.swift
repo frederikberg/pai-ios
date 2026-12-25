@@ -25,7 +25,7 @@ struct WelcomeGuideView: View {
             buttons
         }
         .background(PaiPalette.Semantic.panelBackground)
-        .presentationDetents([.large])
+        .sheetHeights([.large])
         .interactiveDismissDisabled()
         .accessibilityIdentifier("welcome-guide")
     }

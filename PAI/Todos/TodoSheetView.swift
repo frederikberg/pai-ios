@@ -131,7 +131,7 @@ struct TodoScreen: View {
                 }
                 backdating = false
             }
-            .presentationDetents([.medium, .large])
+            .sheetHeights([.medium, .large])
         }
         .sheet(isPresented: $reparenting) {
             if let todo {
@@ -229,7 +229,7 @@ struct TodoScreen: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !toasts.toasts.isEmpty { ToastOverlay(toasts: toasts) }
             }
-            .presentationDetents([.height(TodoKeyboard.shared.lastHeight + 40), .large])
+            .sheetHeights([.height(TodoKeyboard.shared.lastHeight + 40), .large])
             .presentationBackground(PaiPalette.Semantic.panelBackground)
     }
 

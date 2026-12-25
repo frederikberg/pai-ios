@@ -180,7 +180,7 @@ struct SessionDetailView: View {
                         current: SessionModelSwitch.currentAlias(session, live: transcript.liveStatus[sessionID]),
                         session: session, live: transcript.liveStatus[sessionID]
                     )
-                    .presentationDetents([.medium])
+                    .sheetHeights([.medium])
                 }
             }
         }
