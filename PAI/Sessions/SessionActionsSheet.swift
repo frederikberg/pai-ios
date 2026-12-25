@@ -20,6 +20,7 @@ struct SessionActionsSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     @Environment(SessionListStore.self) private var sessionList
     @Environment(MeStore.self) private var me
     @Environment(MachineStore.self) private var machines
@@ -60,7 +61,7 @@ struct SessionActionsSheet: View {
                         environment.router.dismissSession(id: sessionId)
                     } onOpenSubagents: {
                         dismiss()
-                        environment.router.push(.subagents(parentID: sessionId))
+                        environment.router.show(.subagents(parentID: sessionId), from: listColumn)
                     } onOpenSpec: {
                         Task {
                             // A single bound spec is already pushed by the time this returns
@@ -116,7 +117,7 @@ struct SessionActionsSheet: View {
         // actions use, since only this entry point also needs to dismiss its own sheet.
         .sheet(item: $arcSpecTarget) { resolution in
             ArcSpecPickerSheet(resolution: resolution) { specUuid in
-                environment.router.push(.arcSpec(specUuid: specUuid))
+                environment.router.show(.arcSpec(specUuid: specUuid), from: listColumn)
                 dismiss()
             }
         }
@@ -156,7 +157,7 @@ struct SessionActionsSheet: View {
                 // Pushed BEFORE this sheet dismisses: a push made while a sheet is dismissing is
                 // dropped silently (`CreateSessionView` has the same ordering and the reason).
                 withTransaction(Transaction(animation: nil)) {
-                    environment.router.push(.session(id: newSessionId))
+                    environment.router.show(.session(id: newSessionId), from: listColumn)
                 }
                 dismiss()
             }

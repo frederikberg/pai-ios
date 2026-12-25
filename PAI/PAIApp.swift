@@ -14,6 +14,7 @@ struct PAIApp: App {
     #endif
 
     init() {
+        if DeviceKind.isPad { ThisDevice.name = "iPad" }
         // Unconditional — a TestFlight build is exactly where this matters, and the debug bridge
         // it feeds `/crash` for is the DEBUG-only half of this facility, not the capture itself.
         CrashReporter.install()
@@ -34,8 +35,13 @@ struct PAIApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            #if DEBUG
+                RootView().fixtureWindow()
+            #else
+                RootView()
+            #endif
         }
+        .commands { PaiCommands() }
     }
 }
 
@@ -227,6 +233,20 @@ struct PAIApp: App {
             router.register("GET", "/screen/scroll-views") { _ in
                 DispatchQueue.main.sync {
                     MainActor.assumeIsolated { .encoding(ScreenScrollViews.current()) }
+                }
+            }
+
+            // The window as the app sees it, and turning it: a simulator has no command for either.
+            router.register("GET", "/window") { _ in
+                DispatchQueue.main.sync { MainActor.assumeIsolated { .encoding(FixtureWindow.facts()) } }
+            }
+            router.register("POST", "/window/turn") { request in
+                let landscape = request.query["to"] == "landscape"
+                return DispatchQueue.main.sync {
+                    MainActor.assumeIsolated {
+                        FixtureWindow.turn(landscape: landscape)
+                        return .message("requested")
+                    }
                 }
             }
 

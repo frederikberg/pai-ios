@@ -15,7 +15,9 @@ PRODUCT_NAME = PAI
 
 IPHONEOS_DEPLOYMENT_TARGET = 26.0
 SWIFT_VERSION = 6.0
-TARGETED_DEVICE_FAMILY = 1
+// iPhone and iPad, for the app and both extensions. App Store Connect refuses a later version that
+// drops a device family an earlier one supported.
+TARGETED_DEVICE_FAMILY = 1,2
 
 // Merged with the keys `GENERATE_INFOPLIST_FILE` produces, so this file holds only what that
 // mechanism cannot express — see the comment inside it.

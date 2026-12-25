@@ -21,6 +21,9 @@ enum OverlayDismissal {
         root.dismiss(animated: true) { Task { @MainActor in completion() } }
     }
 
+    /// Whether anything is presented over the screens.
+    static var isPresenting: Bool { rootViewController()?.presentedViewController != nil }
+
     private static func rootViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first

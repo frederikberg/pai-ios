@@ -32,6 +32,7 @@ struct CreateSessionView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     @Environment(MachineStore.self) private var machines
     @Environment(UsageStore.self) private var usage
     @Environment(SettingsStore.self) private var settings
@@ -920,7 +921,7 @@ struct CreateSessionView: View {
         // Back out of that session lands on the plain session list underneath — the push below
         // lands on an empty path, so an interactive pop simply empties it back out.
         withTransaction(Transaction(animation: nil)) {
-            environment.router.push(.session(id: sessionID))
+            environment.router.show(.session(id: sessionID), from: listColumn)
         }
         dismiss()
     }

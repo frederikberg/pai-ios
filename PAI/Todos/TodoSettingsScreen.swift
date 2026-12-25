@@ -24,7 +24,7 @@ struct TodoSettingsScreen: View {
             Section {
                 ForEach(TodoSettingsSection.allCases) { section in
                     NavigationLink {
-                        section.screen
+                        section.screen.readablePage()
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: section.symbol)
@@ -54,7 +54,7 @@ struct TodoSettingsScreen: View {
         }
         .navigationTitle("Todos settings")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $openSection) { $0.screen }
+        .navigationDestination(item: $openSection) { $0.screen.readablePage() }
         .task {
             if let opening, !openedOnce {
                 openedOnce = true
@@ -152,7 +152,8 @@ enum TodoSettingsApply {
         Task {
             switch await store.applySettings(ops) {
             case .refused(let refusal): toasts.show(refusal.message, kind: .error)
-            case .waiting: toasts.show("Saved on this iPhone. It is sent once there is a connection.", kind: .info)
+            case .waiting:
+                toasts.show("Saved on this \(ThisDevice.name). It is sent once there is a connection.", kind: .info)
             case .applied: break
             }
         }
@@ -1174,7 +1175,7 @@ struct TodoViewSettingsScreen: View {
             case .refused(let refused):
                 refusal = refused.message
             case .waiting:
-                toasts.show("Saved on this iPhone. It is sent once there is a connection.", kind: .info)
+                toasts.show("Saved on this \(ThisDevice.name). It is sent once there is a connection.", kind: .info)
                 dismiss()
             }
         }

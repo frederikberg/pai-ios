@@ -30,7 +30,7 @@ struct NotificationsSections: View {
             Text("Sleep mode · \(SettingsScope.thisDevice.label)")
         } footer: {
             Text(
-                "Puts the sessions away on this iPhone and holds back every push except alarms, for a window each day, guarded by a PIN."
+                "Puts the sessions away on this \(ThisDevice.name) and holds back every push except alarms, for a window each day, guarded by a PIN."
             )
         }
         .navigationDestination(isPresented: $fixtureSleepSettings) { SleepModeSettingsScreen() }
@@ -147,7 +147,7 @@ struct ThisPhoneDeliverySection: View {
             Section {
                 switch push.registration.status {
                 case .notRequested:
-                    Button("Enable push on this iPhone") {
+                    Button("Enable push on this \(ThisDevice.name)") {
                         Task {
                             await PushRegistrar.requestAuthorizationIfNeeded(store: push)
                             await push.registerWithBackendIfNeeded()
@@ -158,9 +158,9 @@ struct ThisPhoneDeliverySection: View {
                 case .authorized:
                     authorized(push)
                 case .denied:
-                    LabeledContent("Push on this iPhone", value: "Off in iOS Settings")
+                    LabeledContent("Push on this \(ThisDevice.name)", value: "Off in iOS Settings")
                 case .failed:
-                    LabeledContent("Push on this iPhone", value: "Unavailable")
+                    LabeledContent("Push on this \(ThisDevice.name)", value: "Unavailable")
                 }
                 if let error = devices.errorMessage {
                     Text(error)
@@ -168,7 +168,7 @@ struct ThisPhoneDeliverySection: View {
                         .foregroundStyle(PaiPalette.Semantic.errorText)
                 }
             } header: {
-                Text("This iPhone · \(SettingsScope.thisDevice.label)")
+                Text("This \(ThisDevice.name) · \(SettingsScope.thisDevice.label)")
             } footer: {
                 Text(footer(push))
             }
@@ -180,7 +180,7 @@ struct ThisPhoneDeliverySection: View {
         if let phone = devices.thisDevice {
             PauseRow(device: phone, store: devices)
         } else if push.registration.registeredToken == nil {
-            LabeledContent("Push on this iPhone", value: "Not yet registered")
+            LabeledContent("Push on this \(ThisDevice.name)", value: "Not yet registered")
         } else {
             ProgressView()
         }
@@ -209,10 +209,10 @@ private struct ThisPhoneTicksSection: View {
             Section {
                 DeviceTickRows(device: phone, settings: settings)
             } header: {
-                Text("Reaches this iPhone · \(SettingsScope.thisDevice.label)")
+                Text("Reaches this \(ThisDevice.name) · \(SettingsScope.thisDevice.label)")
             } footer: {
                 Text(
-                    "A kind switched off everywhere stays quiet here whatever is ticked. Nothing ticked: this iPhone gets no push."
+                    "A kind switched off everywhere stays quiet here whatever is ticked. Nothing ticked: this \(ThisDevice.name) gets no push."
                 )
             }
         }

@@ -59,7 +59,7 @@ struct SleepModeSettingsScreen: View {
                 Text("Sleep mode · \(SettingsScope.thisDevice.label)")
             } footer: {
                 Text(
-                    "From the start time to the end time, every day, the sessions and everything about the agents are put away on this iPhone: no push reaches it, and its screen is the list of the other apps. A recording into a session ends when the window begins. Alarms still ring. A PIN stands in the way of changing it on impulse; it is no security."
+                    "From the start time to the end time, every day, the sessions and everything about the agents are put away on this \(ThisDevice.name): no push reaches it, and its screen is the list of the other apps. A recording into a session ends when the window begins. Alarms still ring. A PIN stands in the way of changing it on impulse; it is no security."
                 )
             }
         }

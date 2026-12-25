@@ -36,7 +36,7 @@ struct EncryptionSections: View {
         .task { await encryption.refresh() }
         .onDisappear { shownText = nil }
         .confirmationDialog(
-            "Remove the key from this iPhone?", isPresented: $confirmingRemove, titleVisibility: .visible
+            "Remove the key from this \(ThisDevice.name)?", isPresented: $confirmingRemove, titleVisibility: .visible
         ) {
             Button("Remove key", role: .destructive) { encryption.forget() }
             Button("Cancel", role: .cancel) {}
@@ -49,7 +49,7 @@ struct EncryptionSections: View {
 
     private func onSection(_ key: E2EKey) -> some View {
         ScopedSection(title: "Your key", scope: .thisDevice) {
-            Label("On for this iPhone", systemImage: "lock.shield.fill")
+            Label("On for this \(ThisDevice.name)", systemImage: "lock.shield.fill")
                 .foregroundStyle(PaiPalette.green500)
             Text("Encrypted todos, notes and private entries open here, and what you write in them is encrypted here.")
                 .font(PaiTypography.caption.font)
@@ -57,12 +57,12 @@ struct EncryptionSections: View {
             LabeledContent("Key id", value: key.kid)
                 .font(PaiTypography.caption.font)
             if !encryption.keptOnPhone {
-                Text("This iPhone could not store the key: enter it again after the app was closed.")
+                Text("This \(ThisDevice.name) could not store the key: enter it again after the app was closed.")
                     .font(PaiTypography.caption.font)
                     .foregroundStyle(PaiPalette.Semantic.errorText)
             }
             showKeyRows
-            Button("Remove key from this iPhone", role: .destructive) { confirmingRemove = true }
+            Button("Remove key from this \(ThisDevice.name)", role: .destructive) { confirmingRemove = true }
                 .accessibilityIdentifier("encryption-remove")
         }
     }
@@ -129,7 +129,7 @@ struct EncryptionSections: View {
                 .accessibilityIdentifier("encryption-saved")
             Button("Done") {
                 made = nil
-                toasts.show("Encryption is on for this iPhone", kind: .success)
+                toasts.show("Encryption is on for this \(ThisDevice.name)", kind: .success)
             }
             .disabled(!saved)
             .accessibilityIdentifier("encryption-done")
@@ -146,7 +146,7 @@ struct EncryptionSections: View {
                 .submitLabel(.done)
                 .onSubmit(enter)
                 .accessibilityIdentifier("encryption-key-field")
-            Button("Unlock on this iPhone", action: enter)
+            Button("Unlock on this \(ThisDevice.name)", action: enter)
                 .disabled(entered.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || working)
                 .accessibilityIdentifier("encryption-enter")
             failureLine
@@ -187,14 +187,14 @@ struct EncryptionSections: View {
     }
 
     private static let createFooter =
-        "Encryption is optional. Your key is made on this iPhone and never sent to PAI Cloud; you keep it in "
+        "Encryption is optional. Your key is made on this \(ThisDevice.name) and never sent to PAI Cloud; you keep it in "
         + "your password manager and enter it on your other devices."
     private static let saveFooter =
         "Encryption is on as soon as this page is shown. There is no recovery: lose this key everywhere and "
-        + "what it encrypted cannot be read again. This iPhone shows it again, after Face ID, while it holds it."
+        + "what it encrypted cannot be read again. This \(ThisDevice.name) shows it again, after Face ID, while it holds it."
     private static let enterFooter =
         "You have a key. Paste it from your password manager to read and write encrypted todos, notes and "
-        + "private entries on this iPhone."
+        + "private entries on this \(ThisDevice.name)."
     private static let notesCoverage =
         "A note's body, from its actions. The title stays readable, so links to it keep working."
     private static let whatStays =
@@ -240,7 +240,7 @@ struct EncryptionSections: View {
                 try await action()
                 made = nil
                 entered = ""
-                toasts.show("Encryption is on for this iPhone", kind: .success)
+                toasts.show("Encryption is on for this \(ThisDevice.name)", kind: .success)
             } catch let error as EncryptionStore.Failure {
                 failure = error.message
             } catch {

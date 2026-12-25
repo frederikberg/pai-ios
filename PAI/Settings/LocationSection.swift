@@ -14,7 +14,7 @@ struct LocationSection: View {
         if let store = environment.connection?.location {
             Section {
                 Toggle(
-                    "Use this iPhone for location",
+                    "Use this \(ThisDevice.name) for location",
                     isOn: Binding(
                         get: { store.usesThisDevice },
                         set: { on in

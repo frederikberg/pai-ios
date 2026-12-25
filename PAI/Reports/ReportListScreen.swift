@@ -87,6 +87,7 @@ struct ReportListScreen: View {
 /// The Reports tab: the view (Inbox, Unread, Archive), the type filter, search, and the rows.
 private struct ReportListContent: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     let store: ReportListStore
     @Binding var searchText: String
     @Binding var confirmingDelete: DynamicReport?
@@ -204,7 +205,7 @@ private struct ReportListContent: View {
     private func open(_ report: DynamicReport) {
         ReportPathRequest.shared.arm(
             openedId: report.id, path: ReportPath(rows: store.shown.map(\.id), view: store.query.view))
-        environment.router.push(.report(id: report.id))
+        environment.router.show(.report(id: report.id), from: listColumn)
     }
 
     private func readAction(_ report: DynamicReport) -> some View {

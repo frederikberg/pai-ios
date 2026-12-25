@@ -5,6 +5,7 @@ import SwiftUI
 /// agent writes a reminder from a sentence, so there is no way to create one here.
 struct ReminderListContent: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     let store: ReminderListStore
 
     var body: some View {
@@ -36,7 +37,7 @@ struct ReminderListContent: View {
             List {
                 ForEach(store.reminders) { reminder in
                     Button {
-                        environment.router.push(.reminder(id: reminder.id))
+                        environment.router.show(.reminder(id: reminder.id), from: listColumn)
                     } label: {
                         ReminderRow(reminder: reminder)
                     }

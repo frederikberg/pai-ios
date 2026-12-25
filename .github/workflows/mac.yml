@@ -26,6 +26,11 @@ on:
         type: choice
         options: [Debug, Release]
         default: Debug
+      device:
+        description: 'The simulator: an iPhone, or an iPad (which runs its own sections)'
+        type: choice
+        options: [iphone, ipad]
+        default: iphone
       only:
         description: 'Comma-separated sections or screens from Tooling/sim/sweep.sh; empty runs all. Also skips the Mac-only tests.'
         type: string
@@ -64,6 +69,8 @@ jobs:
       - name: Start a simulator
         id: sim
         if: inputs.run_app != false
+        env:
+          SIM_FAMILY: ${{ inputs.device || 'iphone' }}
         run: |
           udid=$(Tooling/sim/boot.sh start) || exit 1
           [ -n "$udid" ] || exit 1
@@ -132,6 +139,21 @@ jobs:
           grep -q '"pai"' /tmp/built-info.txt \
             || { echo '::error::the pai:// URL scheme is missing — every note shortcut opens nothing'; \
                  cat /tmp/built-info.txt; exit 1; }
+          # An iPad runs a bundle without its device family in a phone-sized window, and offers no
+          # window beside another app unless every orientation is declared.
+          share_plist="$app/PlugIns/PAIShare.appex/Info.plist"
+          controls_plist="$app/PlugIns/PAIControls.appex/Info.plist"
+          for plist in "$app/Info.plist" "$share_plist" "$controls_plist"; do
+            [ "$(plutil -extract UIDeviceFamily json -o - "$plist")" = "[1,2]" ] \
+              || { echo "::error::$plist does not declare iPhone and iPad"; plutil -p "$plist"; exit 1; }
+          done
+          pad_sides=$(plutil -extract 'UISupportedInterfaceOrientations~ipad' json -o - "$app/Info.plist" | grep -o 'UIInterfaceOrientation[A-Za-z]*' | sort -u | wc -l)
+          [ "$pad_sides" -eq 4 ] \
+            || { echo "::error::an iPad needs all four orientations, the bundle declares $pad_sides"; cat /tmp/built-info.txt; exit 1; }
+          [ "$(plutil -extract UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes raw "$app/Info.plist")" = false ] \
+            || { echo '::error::the bundle allows several windows, which would share one navigation path'; cat /tmp/built-info.txt; exit 1; }
+          grep -q 'CFBundleIcons~ipad' /tmp/built-info.txt \
+            || { echo '::error::the bundle has no iPad icon — App Store Connect refuses the upload'; cat /tmp/built-info.txt; exit 1; }
           for item in new-todo describe-todo; do
             grep -q "com.frederikberg.pai.$item" /tmp/built-info.txt \
               || { echo "::error::UIApplicationShortcutItems is missing the $item item — the app icon does not offer it"; \
@@ -272,6 +294,7 @@ jobs:
         if: inputs.run_app != false && (inputs.configuration || 'Debug') == 'Debug'
         env:
           SIM_UDID: ${{ steps.sim.outputs.udid }}
+          SIM_FAMILY: ${{ inputs.device || 'iphone' }}
           ONLY: ${{ inputs.only }}
           PROBE: ${{ inputs.script }}
         run: Tooling/sim/sweep.sh

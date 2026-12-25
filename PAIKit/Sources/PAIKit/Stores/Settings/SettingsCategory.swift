@@ -21,7 +21,7 @@ public enum SettingsScope: Sendable, Equatable {
     public var label: String {
         switch self {
         case .synced: "Synced"
-        case .thisDevice: "This iPhone"
+        case .thisDevice: "This \(ThisDevice.name)"
         case .everyone: "All users"
         }
     }
@@ -60,7 +60,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .devices: "Devices & sign-ins"
         case .encryption: "Encryption"
         case .history: "History"
-        case .thisPhone: "This iPhone"
+        case .thisPhone: "This \(ThisDevice.name)"
         case .help: "Help"
         case .system: "System"
         case .alerts: "Alerts & routing"
@@ -77,15 +77,15 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
 
     public var summary: String {
         switch self {
-        case .microphone: "How this iPhone listens, and how what you dictate is transcribed."
+        case .microphone: "How this \(ThisDevice.name) listens, and how what you dictate is transcribed."
         case .notifications: "What reaches you, and where. Everything is always kept in Notifications."
         case .voices: "How replies, calls and Computer sound to you."
-        case .appearance: "How PAI looks on this iPhone."
+        case .appearance: "How PAI looks on this \(ThisDevice.name)."
         case .location: "The iPhone that keeps your location current, for the weather and places."
         case .devices: "The phones and browsers signed in as you, and the keys your watch reaches your alarms with."
         case .encryption:
             "Your key for encrypted todos, notes and private entries: only devices holding it read their words."
-        case .history: "What this iPhone remembers of what you dictated and sent."
+        case .history: "What this \(ThisDevice.name) remembers of what you dictated and sent."
         case .thisPhone: "Notes kept for offline use, and what the app captured when it last crashed."
         case .help: "What each part of PAI is, and what its signs and words mean."
         case .system: "What needs attention on the machine PAI runs on."

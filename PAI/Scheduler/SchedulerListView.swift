@@ -13,6 +13,7 @@ struct SchedulerListView: View {
     }
 
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     @State private var store: SchedulerListStore?
     @State private var reminders: ReminderListStore?
     @State private var section = ListKind.tasks
@@ -23,7 +24,7 @@ struct SchedulerListView: View {
     @ViewBuilder private var newTaskButton: some View {
         if section == .tasks {
             Button {
-                environment.router.push(.schedulerTask(id: nil))
+                environment.router.show(.schedulerTask(id: nil), from: listColumn)
             } label: {
                 Image(systemName: "plus")
             }
@@ -116,7 +117,7 @@ struct SchedulerListView: View {
             List {
                 ForEach(store.tasks) { task in
                     Button {
-                        environment.router.push(.schedulerTask(id: task.id))
+                        environment.router.show(.schedulerTask(id: task.id), from: listColumn)
                     } label: {
                         SchedulerTaskRow(task: task)
                     }
@@ -211,6 +212,7 @@ private struct SchedulerTaskRow: View {
 /// wake, what is waiting, with a way into the session and a confirmed removal.
 private struct InboxWakeRow: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     let wake: InboxWake
     let onRemove: () -> Void
     @State private var confirmingRemoval = false
@@ -240,7 +242,7 @@ private struct InboxWakeRow: View {
             HStack(spacing: 16) {
                 Spacer()
                 Button("Open session") {
-                    environment.router.push(.session(id: wake.sessionId))
+                    environment.router.show(.session(id: wake.sessionId), from: listColumn)
                 }
                 .buttonStyle(.borderless)
                 Button("Remove", role: .destructive) { confirmingRemoval = true }

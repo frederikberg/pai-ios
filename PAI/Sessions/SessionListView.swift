@@ -10,6 +10,7 @@ import SwiftUI
 /// virtualization a long list needs, so nothing beyond that is needed here.
 struct SessionListView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     @Environment(SessionListStore.self) private var sessions
     @Environment(MachineStore.self) private var machines
     @Environment(ToastCenter.self) private var toasts
@@ -114,7 +115,7 @@ struct SessionListView: View {
 
     private var settingsButton: some View {
         Button {
-            environment.router.push(.settings)
+            environment.router.surface(.settings)
         } label: {
             Image(systemName: "gearshape")
         }
@@ -190,8 +191,9 @@ struct SessionListView: View {
                     LessLikelyDividerRow()
                 }
                 SessionRowButton(row: row) {
-                    environment.router.push(.session(id: row.id))
+                    environment.router.show(.session(id: row.id), from: listColumn)
                 }
+                .marksOpenBeside(environment.router.openSessionID == row.id)
                 // The text matches wait, muted, for the tiered result to replace them.
                 .opacity(sessions.semanticStatus == .searching ? 0.5 : 1)
                 // The only two swipe actions left: pin/unpin on the trailing edge (a thumb's
@@ -488,6 +490,7 @@ private struct SessionRowButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .hoverEffect(.highlight)
         .accessibilityIdentifier("session-row-\(row.id)")
     }
 }

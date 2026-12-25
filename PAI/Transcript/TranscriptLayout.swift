@@ -1,3 +1,4 @@
+import PAIKit
 import UIKit
 
 /// A single-column list with precomputed row heights, and identity-based delta compensation for
@@ -28,7 +29,14 @@ final class TranscriptLayout: UICollectionViewLayout {
     var interItemSpacing: CGFloat = 0
     var topInset: CGFloat = 12
     var bottomInset: CGFloat = 12
-    var horizontalInset: CGFloat = 16
+    /// The margin on each side of a row in a list `width` wide. On an iPad it grows so the rows
+    /// stay a readable column, while the list itself still scrolls across the whole width.
+    func horizontalInset(in width: CGFloat) -> CGFloat {
+        let minimum: CGFloat = 16
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return minimum }
+        return CGFloat(
+            ReadableWidth.margin(in: Double(width), cap: ReadableWidth.transcript, minimum: Double(minimum)))
+    }
 
     /// Set immediately before a data change that might move content above the reader — a
     /// prepend, or a card expanding/collapsing. `targetContentOffset(forProposedContentOffset:)`
@@ -50,12 +58,13 @@ final class TranscriptLayout: UICollectionViewLayout {
         var attributes: [UICollectionViewLayoutAttributes] = []
         attributes.reserveCapacity(rows.count)
 
+        let inset = horizontalInset(in: contentWidth)
         var y = topInset
         for (index, row) in rows.enumerated() {
             offsets[row.id] = y
             let attrs = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: index, section: 0))
             attrs.frame = CGRect(
-                x: horizontalInset, y: y, width: max(0, contentWidth - horizontalInset * 2), height: CGFloat(row.height)
+                x: inset, y: y, width: max(0, contentWidth - inset * 2), height: CGFloat(row.height)
             )
             attributes.append(attrs)
             y += CGFloat(row.height) + interItemSpacing

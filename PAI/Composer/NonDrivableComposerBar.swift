@@ -92,8 +92,9 @@ struct NonDrivableComposerBar: View {
                     .foregroundStyle(PaiPalette.Semantic.errorText)
             }
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .readableColumn()
+        .padding(12)
         // Matches `ComposerBar`'s own material — the same bar, replaced, not a different chrome.
         .background(.bar)
         .accessibilityIdentifier("non-drivable-composer")

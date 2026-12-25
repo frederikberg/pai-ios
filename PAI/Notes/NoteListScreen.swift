@@ -9,6 +9,7 @@ import SwiftUI
 /// narrows every mode by when a note was last modified.
 struct NoteListScreen: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     @Environment(NotesStore.self) private var notes
     @Environment(EncryptionStore.self) private var encryption
     @Environment(NotesBrowseStore.self) private var browse
@@ -102,7 +103,7 @@ struct NoteListScreen: View {
             }
             .accessibilityIdentifier("open-note-toolbar-settings")
             Button {
-                environment.router.push(.noteContainers)
+                environment.router.show(.noteContainers, from: listColumn)
             } label: {
                 Label("Containers", systemImage: "folder")
             }
@@ -193,10 +194,10 @@ struct NoteListScreen: View {
             .sheet(item: Binding(get: { actionsTargetId.map(NoteId.init) }, set: { actionsTargetId = $0?.value })) {
                 target in
                 NoteActionsSheet(
-                    noteId: target.value, onOpenNote: { environment.router.push(.note(id: $0)) },
+                    noteId: target.value, onOpenNote: { environment.router.show(.note(id: $0), from: listColumn) },
                     // Nothing is open to put a caret in, so a heading tapped from here opens the
                     // note — at the top, which is where opening a note lands anyway.
-                    onJumpTo: { _ in environment.router.push(.note(id: target.value)) })
+                    onJumpTo: { _ in environment.router.show(.note(id: target.value), from: listColumn) })
             }
             .sheet(item: Binding(get: { previewTargetId.map(NoteId.init) }, set: { previewTargetId = $0?.value })) {
                 target in
@@ -254,7 +255,7 @@ struct NoteListScreen: View {
         // `NoteCreationFocus`'s own doc comment for why this is a one-shot side channel rather
         // than something `Route` itself carries.
         NoteCreationFocus.shared.markCreated(id: created.id)
-        environment.router.push(.note(id: created.id))
+        environment.router.show(.note(id: created.id), from: listColumn)
     }
 
     @ViewBuilder
@@ -347,15 +348,21 @@ struct NoteListScreen: View {
         }
     }
 
+    private func isOpenBeside(_ note: NoteSummary) -> Bool {
+        listColumn != nil && environment.router.path.contains(.note(id: note.id))
+    }
+
     @ViewBuilder
     private func row(for note: NoteSummary) -> some View {
         Button {
-            environment.router.push(.note(id: note.id))
+            environment.router.show(.note(id: note.id), from: listColumn)
         } label: {
             NoteRow(note: note)
         }
         .buttonStyle(.plain)
-        .listRowBackground(PaiPalette.Notes.panelBackground)
+        .listRowBackground(
+            isOpenBeside(note) ? PaiPalette.Semantic.accentBackground : PaiPalette.Notes.panelBackground
+        )
         // One edge, two buttons: the outer one (listed first) is the full-swipe default. A
         // small swipe reaches Actions first since it sits nearer the row's content; continuing
         // to a full swipe triggers Favourite without a tap, since it owns the edge.
@@ -427,7 +434,7 @@ struct NoteListScreen: View {
                 }
                 ForEach(fullTextVisible) { hit in
                     Button {
-                        environment.router.push(.note(id: hit.note.id))
+                        environment.router.show(.note(id: hit.note.id), from: listColumn)
                     } label: {
                         NoteSearchHitRow(hit: hit)
                     }
@@ -478,7 +485,7 @@ struct NoteListScreen: View {
                         LessLikelyDividerRow()
                     }
                     Button {
-                        environment.router.push(.note(id: entry.note.id))
+                        environment.router.show(.note(id: entry.note.id), from: listColumn)
                     } label: {
                         NoteRow(note: entry.note)
                     }

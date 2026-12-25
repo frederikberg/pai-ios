@@ -371,6 +371,8 @@ struct TodoAddSheet: View {
                 if let notice { noticeView(notice) }
                 panel
             }
+            // A panel over the keyboard, not a band across an iPad's whole width.
+            .readableColumn(640)
         }
         .presentationBackground(.clear)
         .confirmationDialog("Discard this todo?", isPresented: $asking, titleVisibility: .visible) {
@@ -818,7 +820,9 @@ struct TodoAddSheet: View {
                     deskPosition: position)
             else {
                 draft.text = taken.text
-                withAnimation { notice = Notice(text: "The encryption key is no longer on this iPhone.", kind: .info) }
+                withAnimation {
+                    notice = Notice(text: "The encryption key is no longer on this \(ThisDevice.name).", kind: .info)
+                }
                 return
             }
             changeId = sealedChange

@@ -10,9 +10,17 @@ BRIDGE=http://127.0.0.1:8765
 # lists "iPhone Duo") has a wide first display, which draws every screen with the top bar as a
 # rail. `rank` scores a device or device type name, 0 for a wide one and for anything that
 # is not an iPhone; among the rest the newest "Pro" wins, then the newest plain model.
+#
+# With SIM_FAMILY=ipad the device is an iPad instead: the largest "Pro" first, since a layout meant
+# for a wide window shows most there.
+SIM_FAMILY=${SIM_FAMILY:-iphone}
 PHONE_RANK_PY="
 import re
 def rank(name):
+    if '$SIM_FAMILY' == 'ipad':
+        if 'iPad' not in name: return (0, 0)
+        size = re.search(r'(\\d+(?:\\.\\d+)?)-inch', name)
+        return (3 if 'Pro' in name else 2 if 'Air' in name else 1, float(size.group(1)) if size else 0)
     if 'iPhone' not in name or re.search(r'Duo|Fold|Flip', name, re.I): return (0, 0)
     m = re.fullmatch(r'iPhone (\\d+)( Pro)?', name)
     if m: return (3 if m.group(2) else 2, int(m.group(1)))
@@ -69,7 +77,7 @@ for t in phones:
   while read -r type runtime name; do
     [ -n "$type" ] || continue
     echo "create: $name on $runtime" >&2
-    if udid=$(xcrun simctl create "PAI sweep phone" "$type" "$runtime") && [ -n "$udid" ]; then
+    if udid=$(xcrun simctl create "PAI sweep $SIM_FAMILY" "$type" "$runtime") && [ -n "$udid" ]; then
       echo "created: $name ($udid)" >&2
       echo "$udid"
       return 0
@@ -109,6 +117,31 @@ sim_wait_booted() {
     sleep 2
   done
   wait "$pid"
+}
+
+# Turns the device to `landscape` or `portrait` and answers once the app's window has that shape.
+# `simctl` cannot turn a device, so the app asks for it itself; a window the system does not let an
+# app turn is turned through the Simulator's own menu.
+sim_turn() {
+  local udid=$1 want=$2 attempt
+  _sim_is_turned() {
+    curl -sS --max-time 3 "$BRIDGE/window" 2> /dev/null \
+      | python3 -c "import json,sys; sys.exit(0 if json.load(sys.stdin)['landscape'] == ('$want' == 'landscape') else 1)" 2> /dev/null
+  }
+  _sim_is_turned && return 0
+  curl -sS --max-time 5 -X POST "$BRIDGE/window/turn?to=$want" > /dev/null || true
+  for attempt in 1 2 3 4; do sleep 1; _sim_is_turned && return 0; done
+  echo "turn: the app's own request did not turn the window: $(curl -sS --max-time 3 "$BRIDGE/window")" >&2
+  open -a Simulator --args -CurrentDeviceUDID "$udid" || true
+  for attempt in 1 2 3 4; do
+    sleep 4
+    osascript -e 'tell application "Simulator" to activate' \
+      -e 'tell application "System Events" to key code 123 using command down' >&2 || true
+    sleep 3
+    _sim_is_turned && return 0
+  done
+  echo "::error::the window never turned to $want: $(curl -sS --max-time 3 "$BRIDGE/window")" >&2
+  return 1
 }
 
 sim_find_app() {

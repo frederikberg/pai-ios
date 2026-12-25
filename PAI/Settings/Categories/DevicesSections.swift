@@ -78,7 +78,7 @@ struct SignInListSections: View {
     private func row(_ signIn: SignIn) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(SignInLabel.title(signIn) + (signIn.current == true ? " (this iPhone)" : ""))
+                Text(SignInLabel.title(signIn) + (signIn.current == true ? " (this \(ThisDevice.name))" : ""))
                 Text(SignInLabel.detail(signIn))
                     .font(PaiTypography.caption.font)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)

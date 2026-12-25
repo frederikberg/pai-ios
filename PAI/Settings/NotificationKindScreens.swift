@@ -46,7 +46,7 @@ struct NotificationKindScreen: View {
                         get: { current(device).isTicked(kind.id) },
                         set: { on in Task { await devices.setTick(kind.id, on: on, for: current(device)) } })
                 ) {
-                    Text(device.thisDevice ? "\(device.name) (this iPhone)" : device.name)
+                    Text(device.thisDevice ? "\(device.name) (this \(ThisDevice.name))" : device.name)
                 }
                 .opacity(isOff(kind) ? 0.45 : 1)
                 .accessibilityIdentifier("tick-\(device.id)-\(kind.id)")

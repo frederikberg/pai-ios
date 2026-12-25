@@ -210,7 +210,7 @@ struct TodoDescriptionScreen: View {
         case .saving, .unsaved:
             Text("Saving…").font(.caption).foregroundStyle(PaiPalette.Semantic.textMuted)
         case .waiting:
-            Text("Kept on this iPhone").font(.caption).foregroundStyle(PaiPalette.Semantic.warningText)
+            Text("Kept on this \(ThisDevice.name)").font(.caption).foregroundStyle(PaiPalette.Semantic.warningText)
         case .refused:
             Text("Not saved").font(.caption).foregroundStyle(PaiPalette.Semantic.errorText)
         }
@@ -227,7 +227,9 @@ struct TodoDescriptionScreen: View {
         for image in images {
             let file = AttachmentCompression.stage(data: image.data, filename: image.filename, mimeType: image.mimeType)
             if store.attach(todoId: todo.id, name: file.filename, contentType: file.mimeType, data: file.data) == nil {
-                toasts.show("Could not keep \u{201C}\(file.filename)\u{201D} on this iPhone to send it.", kind: .error)
+                toasts.show(
+                    "Could not keep \u{201C}\(file.filename)\u{201D} on this \(ThisDevice.name) to send it.",
+                    kind: .error)
             } else {
                 kept += 1
             }
