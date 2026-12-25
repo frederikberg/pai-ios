@@ -575,7 +575,7 @@ struct CreateSessionView: View {
     private func modelButton(_ createSession: CreateSessionStore) -> some View {
         let modelLabel =
             createSession.resolvedModel.map { createSession.modelLabel($0) }
-            ?? "Default"
+            ?? createSession.defaultRowLabel
         let thinkingLabel = createSession.resolvedThinking.map { CreateSessionStore.effortLevelLabels[$0] ?? $0 }
         return HStack(spacing: 8) {
             Button {

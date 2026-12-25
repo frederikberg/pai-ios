@@ -5,13 +5,36 @@ import Foundation
 /// their own.
 public struct SessionModelCatalog: Sendable, Equatable {
     public var models: [SessionModelInfo]
+    /// The name a new session starts on when none is picked; `nil` when the server does not say.
+    public var defaultModel: String?
 
-    public init(models: [SessionModelInfo] = []) {
+    public init(models: [SessionModelInfo] = [], defaultModel: String? = nil) {
         self.models = models
+        self.defaultModel = defaultModel
     }
 
     public init(_ response: SessionModelsResponse) {
-        self.init(models: response.models)
+        self.init(models: response.models, defaultModel: response.defaultModel)
+    }
+
+    /// What a new session's "Default" row reads: the default name with its version, as the
+    /// server words it (`Opus 5.6`). `nil` without a default name or a version for it.
+    public var defaultVersionLabel: String? {
+        guard let defaultModel else { return nil }
+        return versionLabel(forAlias: defaultModel)
+    }
+
+    /// The version label of a name (`opus`), `nil` from a server that sends none.
+    public func versionLabel(forAlias alias: String) -> String? {
+        models.first { $0.id == alias }?.versionLabel
+    }
+
+    /// The version label of the model a reply came from, matched to the id a name means now. `nil`
+    /// for an id no name means (an older version, a model typed into the pane).
+    public func versionLabel(forWireId wireId: String?) -> String? {
+        guard let wireId, !wireId.isEmpty else { return nil }
+        let id = ModelDisplay.strippingContextSuffix(wireId)
+        return models.first { $0.modelId == id }?.versionLabel
     }
 
     /// The thinking levels `model` accepts. Empty without a named model (which levels the plan's

@@ -33,7 +33,10 @@ struct SettingsCategoryScreen: View {
             if category == .voices || category == .voiceSound { await settings.playbackVoices.load() }
             if category == .voiceSound { await settings.playbackUsage.load() }
             if category == .providers || category == .integrations { await settings.connections.load() }
-            if category == .models { await settings.modelRoutes.load() }
+            if category == .models {
+                await settings.modelRoutes.load()
+                await settings.sessionModels.load()
+            }
             if category == .notifications { await settings.pushDevices.load() }
             await loadSignIns()
         }

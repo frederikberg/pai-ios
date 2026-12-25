@@ -35,17 +35,26 @@ public enum ModelDisplay {
     /// predates."
     public static func label(forWireId wireId: String?) -> String? {
         guard let wireId, !wireId.isEmpty else { return nil }
-        return knownLabels[wireId] ?? fallbackLabel(for: wireId)
+        let id = strippingContextSuffix(wireId)
+        return knownLabels[id] ?? fallbackLabel(for: id)
     }
 
     /// Strips the `claude-` prefix and title-cases what is left, rather than showing the raw
-    /// hyphenated wire string or hiding an id this table has not caught up to yet.
+    /// hyphenated wire string or hiding an id this table has not caught up to yet. The version
+    /// digits at the end join with a dot (`claude-opus-5-7` reads `Opus 5.7`).
     private static func fallbackLabel(for wireId: String) -> String {
-        let trimmed = wireId.hasPrefix("claude-") ? String(wireId.dropFirst("claude-".count)) : wireId
-        return
-            trimmed
-            .split(separator: "-")
-            .map { segment in segment.first?.isNumber == true ? String(segment) : segment.capitalized }
-            .joined(separator: " ")
+        let trimmed = strippingContextSuffix(wireId)
+        let withoutPrefix = trimmed.hasPrefix("claude-") ? String(trimmed.dropFirst("claude-".count)) : trimmed
+        let segments = withoutPrefix.split(separator: "-").map(String.init)
+        let numberStart = segments.lastIndex { $0.first?.isNumber != true }.map { $0 + 1 } ?? 0
+        let words = segments[..<numberStart].map { $0.capitalized }
+        let version = segments[numberStart...].joined(separator: ".")
+        return (words + (version.isEmpty ? [] : [version])).joined(separator: " ")
+    }
+
+    /// The id without a trailing `[1m]`-style context marker.
+    static func strippingContextSuffix(_ wireId: String) -> String {
+        guard wireId.hasSuffix("]"), let open = wireId.lastIndex(of: "[") else { return wireId }
+        return String(wireId[..<open])
     }
 }

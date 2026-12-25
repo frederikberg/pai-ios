@@ -102,6 +102,9 @@ public final class CreateSessionStore {
     /// picker's own data, fetched once by `start()` so it never hand-mirrors
     /// `config.SESSION_MODEL_EFFORT_LEVELS`.
     public private(set) var sessionModels: [SessionModelInfo] = []
+    /// The name a session with no pick starts on, from the same response; `nil` from a server that
+    /// does not say.
+    public private(set) var serverDefaultModel: String?
     /// What the fast sandbox launches with when nothing is chosen — read from `start()`'s own
     /// `GET /api/session-models` rather than hardcoded, so the picker never drifts from
     /// `agent/src/fast-sandbox.ts`'s actual default. These two are only what shows before that
@@ -162,8 +165,17 @@ public final class CreateSessionStore {
 
     public func modelLabel(_ id: String) -> String {
         if isUltrafastSelected { return UltraFastModelInfo.label(for: id) }
-        let served = sessionModels.first { $0.id == id }?.label
-        return served ?? Self.modelDisplayLabels[id] ?? id
+        let entry = sessionModels.first { $0.id == id }
+        return entry?.pickerLabel ?? Self.modelDisplayLabels[id] ?? id
+    }
+
+    /// The "Default" row of a Claude session's picker: with the version it starts on once the
+    /// server names one (`Default · Opus 5.6`), else the bare word. API sessions and a server
+    /// that sends no version keep "Default".
+    public var defaultRowLabel: String {
+        let catalog = SessionModelCatalog(models: sessionModels, defaultModel: serverDefaultModel)
+        guard !isUltrafastSelected, let version = catalog.defaultVersionLabel else { return "Default" }
+        return "Default · \(version)"
     }
     /// The effort levels the currently active model accepts — empty for "Default" (no model
     /// resolved) or for a model that declares none of its own.
@@ -227,6 +239,7 @@ public final class CreateSessionStore {
         globalSessionTypes = (try? await api.getSessionTypes()) ?? globalSessionTypes
         if let response = try? await api.getSessionModels() {
             sessionModels = response.models
+            serverDefaultModel = response.defaultModel
             fastDefaultModel = response.fastDefaultModel
             fastDefaultThinking = response.fastDefaultThinking
             ultrafastCatalog = response.ultrafast

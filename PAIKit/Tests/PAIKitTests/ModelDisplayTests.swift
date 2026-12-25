@@ -21,7 +21,8 @@ final class ModelDisplayTests: XCTestCase {
     /// An id this table predates must still read as something, not blank and not the raw
     /// hyphenated wire string — the badge degrades gracefully rather than disappearing.
     func testUnrecognizedWireIdFallsBackToATitleCasedLabel() {
-        XCTAssertEqual(ModelDisplay.label(forWireId: "claude-opus-9-1"), "Opus 9 1")
+        XCTAssertEqual(ModelDisplay.label(forWireId: "claude-opus-9-1"), "Opus 9.1")
+        XCTAssertEqual(ModelDisplay.label(forWireId: "claude-opus-9-1[1m]"), "Opus 9.1")
         XCTAssertEqual(ModelDisplay.label(forWireId: "some-future-model"), "Some Future Model")
     }
 }
