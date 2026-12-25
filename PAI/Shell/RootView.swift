@@ -213,7 +213,10 @@ struct RootView: View {
                     // bar the same way, since a `VStack` respects the top safe area by default.
                     VStack(spacing: 0) {
                         // About the agents' sign-in, so it waits with them.
-                        if !environment.router.isAsleep { ClaudeAuthBanner() }
+                        if !environment.router.isAsleep {
+                            ClaudeAuthBanner()
+                            VibeSignInPrompt()
+                        }
                         // Sits with the auth banner rather than inside the stack, and for the
                         // same reason its own comment gives: this has to push the screen down,
                         // not draw over it, and a pushed screen that paints its own background
@@ -265,6 +268,7 @@ struct RootView: View {
                 .environment(connection.machines)
                 .environment(connection.usage)
                 .environment(connection.claudeAuth)
+                .environment(connection.settings.vibeAccount)
                 .environment(connection.transcript)
                 .environment(connection.settings)
                 .environment(connection.drafts)

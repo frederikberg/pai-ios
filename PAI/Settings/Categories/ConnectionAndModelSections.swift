@@ -22,7 +22,7 @@ struct ProvidersSections: View {
 }
 
 /// The Mistral plan Vibe sessions draw on, with its quota: whether the VM is signed in, the plan,
-/// the week and month with their reset times, and whether pay-as-you-go is on. Drawn only where
+/// the week and month with their reset times, whether pay-as-you-go is on, and the sign-in block. Drawn only where
 /// the server reports an account at all (the owner, with Vibe installed).
 struct VibeAccountCard: View {
     let store: VibeAccountStore
@@ -33,11 +33,13 @@ struct VibeAccountCard: View {
                 if account.signedIn {
                     signedIn(account)
                 } else {
-                    Text(VibeAccountPresenter.signedOutNotice)
+                    Text(VibeAccountPresenter.signedOutText(account))
                         .font(PaiTypography.caption.font)
                         .foregroundStyle(PaiPalette.Semantic.warningText)
                         .accessibilityIdentifier("vibe-signed-out")
                 }
+                VibeSignInBlock(
+                    store: store, accent: PaiPalette.primary500, textColor: PaiPalette.Semantic.textMuted)
             }
         }
     }

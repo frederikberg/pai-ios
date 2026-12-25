@@ -30,6 +30,8 @@ struct SessionModelPickerSheet: View {
                     footer
                 }
 
+                VibeSignInPickerSection()
+
                 if let message = store.errorMessage {
                     Section {
                         Text(message)

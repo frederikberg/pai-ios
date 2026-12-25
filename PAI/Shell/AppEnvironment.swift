@@ -253,6 +253,7 @@ final class AppEnvironment {
         encryption.disconnect()
         connection?.sessions.stopPolling()
         connection?.claudeAuth.stopPolling()
+        connection?.settings.vibeAccount.stopPolling()
         await connection?.voice.stop()
         await connection?.computerCall.end()
         forgetPushRegistration()
@@ -273,6 +274,7 @@ final class AppEnvironment {
         encryption.forget()
         connection?.sessions.stopPolling()
         connection?.claudeAuth.stopPolling()
+        connection?.settings.vibeAccount.stopPolling()
         await connection?.voice.stop()
         await connection?.computerCall.end()
         // While the sign-in still works: end it on the backend too, which drops this phone's push
@@ -692,6 +694,8 @@ final class AppEnvironment {
         // reason.
         connection.sessions.startPolling()
         connection.claudeAuth.startPolling()
+        // The Mistral sign-in belongs to the owner: a guest has no Vibe, and its routes refuse.
+        if connection.me.capabilities.canManageVibe { connection.settings.vibeAccount.startPolling() }
     }
 
     /// The notes store over its two directories in Application Support. `NotesCache` holds only

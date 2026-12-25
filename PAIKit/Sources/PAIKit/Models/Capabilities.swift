@@ -63,6 +63,9 @@ public struct Capabilities: Sendable, Equatable {
     /// sends its latest position for the weather, but nothing is kept and no place is watched.
     public var canReadLocationHistory: Bool { isOwner }
 
+    /// The Mistral sign-in on the VM (`/api/auth/vibe`): owner-only, a guest has no Vibe.
+    public var canManageVibe: Bool { isOwner }
+
     /// The write-only secrets' presence read (`GET /api/settings/secrets`).
     public var canReadSecrets: Bool { isOwner }
 

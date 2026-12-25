@@ -4,28 +4,140 @@ import Observation
 /// What `VibeAccountStore` needs from the API; `PaiApiClient` conforms structurally.
 public protocol VibeAccountApiClient: Sendable {
     func getSessionModels() async throws -> SessionModelsResponse
+    func getVibeAuth() async throws -> VibeAuth
+    func startVibeLogin() async throws -> VibeAuth
+    func cancelVibeLogin() async throws -> VibeAuth
+    func vibeLogout() async throws -> VibeAuth
 }
 
 extension PaiApiClient: VibeAccountApiClient {}
 
-/// The VM's Mistral account that Vibe sessions draw on (owner only), read from the same answer
-/// as the model catalogue. `account` stays `nil` where Vibe is not installed and from a server
-/// that does not send it, and the card then draws nothing.
+/// What a `VibeAccount` snapshot means for the sign-in block and its four places. The agent
+/// decides every verdict (`signedIn`, `signInLost`); nothing here re-derives one.
+public enum VibeSignInPredicates {
+    /// Poll cadence while an attempt runs; otherwise the account is read at the idle cadence.
+    public static let activePollNanos: UInt64 = 3_000_000_000
+    public static let idlePollNanos: UInt64 = 60_000_000_000
+
+    /// Vibe is installed and no Mistral route can open now.
+    public static func needsSignIn(_ account: VibeAccount?) -> Bool {
+        guard let account else { return false }
+        return !account.signedIn
+    }
+
+    /// A sign-in that once worked is gone: the app-wide prompt shows exactly while this holds.
+    public static func isLost(_ account: VibeAccount?) -> Bool {
+        account?.signInLost == true
+    }
+
+    public static func pollInterval(_ account: VibeAccount?) -> UInt64 {
+        account?.login != nil ? activePollNanos : idlePollNanos
+    }
+
+    /// Whether a session on `model` is blocked by the Mistral sign-in: a Vibe route on the
+    /// Mistral plan, or one the catalogue no longer lists (Mistral routes leave it while the
+    /// sign-in is not ok).
+    public static func sessionNeedsSignIn(model: String?, models: [SessionModelInfo], account: VibeAccount?) -> Bool {
+        guard needsSignIn(account), let model,
+            SessionModelInfo.engine(forId: model) == SessionModelInfo.vibeEngine
+        else { return false }
+        guard let entry = models.first(where: { $0.id == model }) else { return true }
+        return entry.billing == "mistral_plan"
+    }
+
+    /// What the sign-in block offers right now.
+    public enum ActionState: Equatable {
+        case signIn
+        case starting
+        /// An attempt is in flight: its link, code and Cancel.
+        case waiting(VibeLogin)
+        case signedIn
+    }
+
+    public static func actionState(account: VibeAccount, busy: Bool) -> ActionState {
+        if let login = account.login { return .waiting(login) }
+        if account.signedIn { return .signedIn }
+        return busy ? .starting : .signIn
+    }
+
+    /// How long the code stays valid: `Valid for 9 min`, `Valid for under a minute`, `Expired`.
+    public static func validityText(_ login: VibeLogin, now: Date) -> String {
+        guard let expires = IsoTimestamp.date(from: login.expiresAt) else { return "" }
+        let seconds = expires.timeIntervalSince(now)
+        if seconds <= 0 { return "Expired" }
+        if seconds < 60 { return "Valid for under a minute" }
+        return "Valid for \(Int((seconds / 60).rounded(.up))) min"
+    }
+}
+
+/// The VM's Mistral account that Vibe sessions draw on (owner only): its sign-in, the plan and its
+/// quota. One instance serves the Settings card, the Vibe-session banner, the picker row and the
+/// app-wide prompt. `account` stays `nil` where Vibe is not installed and from a server that does
+/// not send it, and every surface then draws nothing.
 @MainActor
 @Observable
 public final class VibeAccountStore {
     public private(set) var account: VibeAccount?
+    /// A start, cancel or sign-out is in flight from this device.
+    public private(set) var busy = false
+    /// The last refusal of one of those, cleared when the next begins.
+    public private(set) var actionError: String?
 
     private let api: any VibeAccountApiClient
+    private var pollTask: Task<Void, Never>?
 
     public init(api: any VibeAccountApiClient) {
         self.api = api
     }
 
-    /// A failed read keeps the last answer.
+    /// Reads the account with the model catalogue (the plan card). A failed read keeps the last
+    /// answer.
     public func load() async {
         guard let response = try? await api.getSessionModels() else { return }
         account = response.vibeAccount
+    }
+
+    /// Reads the sign-in state alone. A failed read keeps the last answer: a pod that cannot answer
+    /// is no evidence about the sign-in.
+    public func refresh() async {
+        guard let fetched = try? await api.getVibeAuth() else { return }
+        account = fetched.account
+    }
+
+    /// Idempotent. The cadence follows the last answer, so a link appearing mid-poll is picked up
+    /// within seconds.
+    public func startPolling() {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.refresh()
+                guard !Task.isCancelled else { return }
+                try? await Task.sleep(nanoseconds: VibeSignInPredicates.pollInterval(self.account))
+            }
+        }
+    }
+
+    public func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    public func startLogin() async { await act("Could not start the sign-in") { try await $0.startVibeLogin() } }
+
+    public func cancelLogin() async { await act("Could not cancel the sign-in") { try await $0.cancelVibeLogin() } }
+
+    public func logout() async { await act("Could not sign out") { try await $0.vibeLogout() } }
+
+    private func act(_ failure: String, _ call: (any VibeAccountApiClient) async throws -> VibeAuth) async {
+        busy = true
+        actionError = nil
+        defer { busy = false }
+        do {
+            account = try await call(api).account
+        } catch {
+            actionError = (error as? PaiError)?.userMessage ?? failure
+        }
     }
 }
 
@@ -34,7 +146,18 @@ public enum VibeAccountPresenter {
     /// Percent used from which a window reads as nearly spent.
     public static let nearlySpentPct = 85.0
 
-    public static let signedOutNotice = "Not signed in. Run pai-vibe login in a session on the VM."
+    /// The status line of the card while no Mistral route can open.
+    public static func signedOutText(_ account: VibeAccount) -> String {
+        account.health == .rejected ? "Mistral is rejecting this VM's sign-in" : "Not signed in to Mistral"
+    }
+
+    /// The headline of the app-wide prompt: a sign-in that worked is gone.
+    public static func lostHeadline(_ account: VibeAccount) -> String {
+        account.health == .rejected ? "Mistral is rejecting this VM's sign-in" : "Mistral is signed out on the VM"
+    }
+    public static let lostDetail = "Vibe sessions cannot run until you sign in again."
+    public static let sessionHeadline = "Mistral sign-in needed"
+    public static let sessionDetail = "This session runs on your Mistral plan. Sign in, then send the message again."
     public static let paygOnWarning =
         "On: usage past the allowance is billed as money. Switch it off at mistral.ai to stop sessions at the limit instead."
     public static let paygOffNote = "A session stops when the allowance is used up."

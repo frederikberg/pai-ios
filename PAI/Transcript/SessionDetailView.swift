@@ -87,6 +87,7 @@ struct SessionDetailView: View {
                     .overlay(alignment: .top) { TranscriptOlderPageState(sessionID: sessionID) }
                     .overlay(alignment: .bottom) { TranscriptStreamStallBanner(sessionID: sessionID) }
                     OutboxBubbleStack(sessionID: sessionID)
+                    VibeSessionSignInBanner(model: currentSession?.model, models: modelCatalog.models)
                     Divider()
                     if searchState.isActive {
                         TranscriptSearchBar(state: searchState)
