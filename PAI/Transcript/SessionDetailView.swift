@@ -169,7 +169,8 @@ struct SessionDetailView: View {
                 } else {
                     SessionModelPickerSheet(
                         store: modelSwitch,
-                        current: SessionModelSwitch.currentAlias(session, live: transcript.liveStatus[sessionID])
+                        current: SessionModelSwitch.currentAlias(session, live: transcript.liveStatus[sessionID]),
+                        session: session, live: transcript.liveStatus[sessionID]
                     )
                     .presentationDetents([.medium])
                 }
