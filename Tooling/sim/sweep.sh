@@ -1224,12 +1224,13 @@ if [ "$SIM_FAMILY" = ipad ]; then
     xcrun simctl terminate "$udid" "$bundle" || true
   }
 
-  # The orientation outlives the app, so one launch turns the device for every screen after it.
+  # The orientation outlives the app, so one turn serves every screen after it. A section whose turn
+  # failed takes no pictures: they would show the other orientation under this one's name.
   ipad_turn() {
-    xcrun simctl launch "$udid" "$bundle" -PaiFixtureMode > /dev/null
-    sleep 4
-    sim_turn "$udid" "$1" || fail=1
+    local turned=0
+    sim_turn "$udid" "$1" || { turned=1; fail=1; }
     xcrun simctl terminate "$udid" "$bundle" || true
+    return "$turned"
   }
 
   ipad_screens() {
@@ -1246,8 +1247,7 @@ if [ "$SIM_FAMILY" = ipad ]; then
     ipad_screen "$side-weather" apps -PaiFixtureRoute weather
   }
 
-  if want ipad-landscape; then
-    ipad_turn landscape
+  if want ipad-landscape && ipad_turn landscape; then
     ipad_screens landscape
     ipad_screen landscape-todos-list todosBrowse -PaiFixtureRoute todosGroceries
     ipad_screen landscape-todos-upcoming todosBrowse -PaiFixtureRoute todosUpcoming
@@ -1257,11 +1257,19 @@ if [ "$SIM_FAMILY" = ipad ]; then
     ipad_screen landscape-canteen apps -PaiFixtureRoute canteen
     ipad_screen landscape-camera-import apps -PaiFixtureRoute cameraImport
     ipad_screen landscape-subagents sessions -PaiFixtureRoute subagents
-    ipad_screen landscape-sign-in any -PaiFixtureAuthState rejected
+    ipad_screen landscape-todos-select todosBrowse -PaiFixtureRoute todosList -PaiFixtureTodosSelect 2
+    ipad_screen landscape-list-hidden sessions -PaiFixtureRoute session -PaiFixtureHideList
+    ipad_screen landscape-arrival sessions -PaiFixtureRoute session -PaiFixtureArrivalBanner
+    ipad_screen landscape-notification sessions -PaiFixtureRoute session -PaiFixtureJumpMessage 9020
+    # Without fixture mode nobody is signed in: the first screen a person sees.
+    xcrun simctl launch "$udid" "$bundle" > /dev/null
+    sleep 6
+    sim_screenshot "$udid" artifacts/screen-landscape-sign-in.png || fail=1
+    curl -sS --max-time 5 "$BRIDGE/window" -o artifacts/window-landscape-sign-in.json || true
+    xcrun simctl terminate "$udid" "$bundle" || true
   fi
 
-  if want ipad-sheets; then
-    ipad_turn landscape
+  if want ipad-sheets && ipad_turn landscape; then
     ipad_screen sheet-new-session sessions -PaiFixtureRoute createSession
     ipad_screen sheet-todo todosBrowse -PaiFixtureRoute todosList -PaiFixtureTodosOpen
     ipad_screen sheet-todo-add todosBrowse -PaiFixtureRoute todos -PaiFixtureTodosAdd "Buy oat milk tomorrow"
@@ -1271,6 +1279,7 @@ if [ "$SIM_FAMILY" = ipad ]; then
     ipad_screen sheet-feedback sessions -PaiFixtureRoute session -PaiFixtureFeedback "The answers were quick, but too long"
     # The Apps list over a session, through the Apps button's own switch.
     screenshot sheet-apps -PaiFixtureRole guest -PaiFixtureRoute session
+    curl -sS --max-time 5 "$BRIDGE/window" -o artifacts/window-sheet-apps.json || true
     curl -sS --max-time 5 -X POST "$BRIDGE/apps/step?do=apps" > /dev/null || true
     sleep 2
     sim_screenshot "$udid" artifacts/screen-sheet-apps.png
@@ -1285,23 +1294,24 @@ if [ "$SIM_FAMILY" = ipad ]; then
     xcrun simctl terminate "$udid" "$bundle" || true
   fi
 
-  if want ipad-portrait; then
-    ipad_turn portrait
+  if want ipad-portrait && ipad_turn portrait; then
     ipad_screens portrait
   fi
 
-  if want ipad-narrow; then
+  if want ipad-narrow && ipad_turn landscape; then
     # The layout a window beside another app gets, drawn in a column of that width: simctl cannot
     # put two apps side by side, so the system's own split view is not what this shows.
-    ipad_turn landscape
     ipad_screen narrow-session none -PaiFixtureRoute session -PaiFixtureWindowWidth 507
     ipad_screen narrow-todos none -PaiFixtureRoute todos -PaiFixtureWindowWidth 507
     ipad_screen narrow-sessions none -PaiFixtureWindowWidth 375
   fi
 
-  # A turned device's picture comes back in the panel's own upright shape on some Xcode versions.
-  for shot in artifacts/screen-landscape-*.png artifacts/screen-sheet-*.png artifacts/screen-narrow-*.png; do
-    [ -f "$shot" ] || continue
+  # A picture of a turned device comes back in the panel's own upright shape: turn it up the way
+  # the window was. `ipad_screen` read the window's shape right after each picture.
+  for facts in artifacts/window-*.json; do
+    [ -f "$facts" ] || continue
+    shot=artifacts/screen-$(basename "$facts" .json | sed 's/^window-//').png
+    grep -q '"landscape" : true' "$facts" || continue
     width=$(sips -g pixelWidth "$shot" | awk '/pixelWidth/ {print $2}')
     height=$(sips -g pixelHeight "$shot" | awk '/pixelHeight/ {print $2}')
     [ "$width" -ge "$height" ] || sips -r 270 "$shot" > /dev/null

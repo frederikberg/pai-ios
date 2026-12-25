@@ -221,7 +221,7 @@ the required gate.
 | `Mac` | the app target compiles and the built bundle declares what it needs; on dispatch it also boots the app, screenshots it and queries the debug bridge | macOS | pull requests that change the app, package, project or config (through `Free checks`), manual dispatch |
 | `Release` | signs and ships to TestFlight | macOS | a `v*.*.*` tag, manual dispatch |
 
-`-f device=ipad` runs on an iPad simulator, with its own sections of the sweep. A dispatch can ask one question: `gh workflow run mac.yml -f only=note,notes-offline` runs those
+`-f device=ipad` runs on an iPad simulator, with its own sections of the sweep; `Tooling/sim/turn` is the one-line UI test that turns the device, which `simctl` cannot. A dispatch can ask one question: `gh workflow run mac.yml -f only=note,notes-offline` runs those
 screens or sections of `Tooling/sim/sweep.sh`, and `-f script=<path>` sources a probe from the branch
 after them. Either also skips the macOS-only tests.
 

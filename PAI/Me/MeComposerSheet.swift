@@ -86,7 +86,7 @@ struct MeComposerSheet: View {
         }
         .background(PaiPalette.Semantic.panelBackground, ignoresSafeAreaEdges: .all)
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomInset }
-        .presentationDetents([.large])
+        .sheetHeights([.large])
         .presentationDragIndicator(.visible)
         .onAppear(perform: seed)
         .task { focused = true }

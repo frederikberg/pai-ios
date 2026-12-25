@@ -112,6 +112,7 @@ struct SubagentListScreen: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padRowGround()
                 .id(subagent.id)
                 .onAppear {
                     guard store.hasMore, !store.isLoading, index >= store.subagents.count - Self.loadMoreLeadRows

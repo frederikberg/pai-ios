@@ -45,7 +45,7 @@ struct AppsHomeSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         // A double tap on the Apps button closes the list while it is still rising, and a
         // dismissal asked for during a presentation can be dropped: once it has risen, a list
         // nobody wants on show any more closes itself.

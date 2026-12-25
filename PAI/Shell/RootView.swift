@@ -430,12 +430,9 @@ struct RootView: View {
         destination(for: route).benchAppearance(route).readablePage(route)
     }
 
-    /// The least width that holds a list beside a page.
-    private static let splitWidth: CGFloat = 700
-
     /// The two columns of a wide iPad window; `nil` in a narrow one and on the start screen.
     private var split: WideSplit? {
-        guard DeviceKind.isPad, widthClass == .regular, windowWidth == 0 || windowWidth >= Self.splitWidth,
+        guard DeviceKind.isPad, widthClass == .regular, windowWidth == 0 || windowWidth >= DeviceKind.wideWindow,
             landedAtLaunch || !environment.router.path.isEmpty
         else { return nil }
         return WideSplit(path: environment.router.path, asleep: environment.router.isAsleep)
@@ -478,6 +475,9 @@ struct RootView: View {
         .onChange(of: split.detail.isEmpty, initial: true) { (_: Bool, isEmpty: Bool) in
             if isEmpty { columns = .all }
         }
+        #if DEBUG
+            .onAppear { if PaiFixtureLaunch.isEnabled(), PaiFixtureLaunch.hidesList() { columns = .detailOnly } }
+        #endif
     }
 
     private func listColumn(_ split: WideSplit) -> some View {
@@ -495,7 +495,7 @@ struct RootView: View {
     private func listScreen(_ list: Route) -> some View {
         switch list {
         case .apps: AppsColumn()
-        case .todosBrowse: TodoBrowseScreen().appHeader()
+        case .todosBrowse: TodoBrowseScreen().appHeader().paiListBackground()
         default: destination(for: list)
         }
     }

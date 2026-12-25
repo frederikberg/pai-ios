@@ -271,7 +271,7 @@ private struct TranscriptPopup: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
     }
 }
 

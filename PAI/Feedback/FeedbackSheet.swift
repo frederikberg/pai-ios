@@ -78,7 +78,7 @@ struct FeedbackSheet: View {
                     dismiss()
                 })
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         .fixtureFact("feedbackSheet", isGuest ? "guest" : "owner")
         .recordScreen(draftKey: FeedbackWords.draftKey(sessionId: sessionID))
         .accessibilityIdentifier("feedback-sheet")

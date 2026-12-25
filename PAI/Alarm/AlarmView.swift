@@ -272,7 +272,7 @@ private struct NewAlarmSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .sheetHeights([.medium])
         .fixtureFact("alarmSheetMode", mode.rawValue)
     }
 
@@ -362,7 +362,7 @@ private struct AlarmRingSettingsSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .sheetHeights([.medium])
     }
 
     private func choices(_ base: [Int], including current: Int) -> [Int] {

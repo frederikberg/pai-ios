@@ -92,6 +92,11 @@
             arguments.contains(notesFilterFocusFlag)
         }
 
+        /// `-PaiFixtureHideList`: a wide window opens with its list column put away.
+        public static func hidesList(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains("-PaiFixtureHideList")
+        }
+
         /// The width in points `-PaiFixtureWindowWidth <points>` draws the app in, as a window beside
         /// another app would be.
         public static func requestedWindowWidth(arguments: [String] = ProcessInfo.processInfo.arguments) -> Double? {

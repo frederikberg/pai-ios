@@ -147,7 +147,7 @@ private struct CreatedKeySheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .sheetHeights([.medium])
         // What the simulator probe asserts: this sheet is on screen, and was not torn down.
         .fixtureFact("watchKeySheet", "shown")
         .onDisappear { fixtureFactGone() }

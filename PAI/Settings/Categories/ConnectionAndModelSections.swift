@@ -405,7 +405,7 @@ private struct ModelRouteSheet: View {
             }
             .onAppear { store.clearSaveError() }
         }
-        .presentationDetents([.large])
+        .sheetHeights([.large])
     }
 
     @ViewBuilder

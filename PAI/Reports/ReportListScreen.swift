@@ -115,7 +115,7 @@ private struct ReportListContent: View {
         .overlay { emptyState }
         .sheet(isPresented: $showingFilter) {
             ReportFilterSheet(store: store)
-                .presentationDetents([.medium, .large])
+                .sheetHeights([.medium, .large])
         }
         .fixtureFact("reportsShown", String(store.shown.count))
     }

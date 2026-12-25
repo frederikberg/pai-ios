@@ -115,7 +115,7 @@ struct PinEntrySheet: View {
             }
             .sensoryFeedback(.error, trigger: wrong)
         }
-        .presentationDetents([.large])
+        .sheetHeights([.large])
         .accessibilityIdentifier("pin-entry")
     }
 
@@ -171,7 +171,7 @@ struct PinCreateSheet: View {
             }
             .sensoryFeedback(.error, trigger: wrong)
         }
-        .presentationDetents([.large])
+        .sheetHeights([.large])
         .accessibilityIdentifier("pin-create")
     }
 

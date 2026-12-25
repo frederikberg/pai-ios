@@ -530,6 +530,6 @@ private struct WorkedSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
     }
 }

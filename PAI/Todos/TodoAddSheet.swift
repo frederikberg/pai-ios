@@ -361,8 +361,11 @@ struct TodoAddSheet: View {
             .onChange(of: suggesting) { (_: Bool, shown: Bool) in tagRowShown(shown) }
     }
 
+    /// In a wide window the sheet is a card in the middle of what the keyboard leaves.
+    private var isCard: Bool { DeviceKind.hasWideWindow }
+
     private var sheetBody: some View {
-        ZStack(alignment: .bottom) {
+        ZStack(alignment: isCard ? .center : .bottom) {
             Color.black.opacity(shown ? 0.4 : 0)
                 .ignoresSafeArea()
                 .onTapGesture(perform: requestClose)
@@ -432,6 +435,16 @@ struct TodoAddSheet: View {
 
     // MARK: - The panel
 
+    @ViewBuilder private var panelGround: some View {
+        if isCard {
+            RoundedRectangle(cornerRadius: 22).fill(PaiPalette.Semantic.panelBackground)
+        } else {
+            UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22)
+                .fill(PaiPalette.Semantic.panelBackground)
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
     private var panel: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
@@ -451,11 +464,7 @@ struct TodoAddSheet: View {
                 .frame(height: pickerHeight)
             }
         }
-        .background(
-            UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22)
-                .fill(PaiPalette.Semantic.panelBackground)
-                .ignoresSafeArea(edges: .bottom)
-        )
+        .background { panelGround }
     }
 
     /// The handle and the heading: pulling them down closes like the ✕.

@@ -54,6 +54,7 @@ struct CanteenView: View {
                     Task { await open(attachment, of: entry, store: store) }
                 }
                 .listRowSeparator(.hidden)
+                .padRowGround()
             }
             .listStyle(.plain)
             .refreshable { await store.load() }

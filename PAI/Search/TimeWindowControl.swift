@@ -342,7 +342,7 @@ struct TimeWindowCustomForm: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .sheetHeights([.medium])
     }
 
     private func dayField(_ title: String, text: Binding<String>, identifier: String) -> some View {

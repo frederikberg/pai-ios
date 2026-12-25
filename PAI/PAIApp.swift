@@ -236,18 +236,9 @@ struct PAIApp: App {
                 }
             }
 
-            // The window as the app sees it, and turning it: a simulator has no command for either.
+            // The window as the app sees it: which way it is turned and how wide it counts as.
             router.register("GET", "/window") { _ in
                 DispatchQueue.main.sync { MainActor.assumeIsolated { .encoding(FixtureWindow.facts()) } }
-            }
-            router.register("POST", "/window/turn") { request in
-                let landscape = request.query["to"] == "landscape"
-                return DispatchQueue.main.sync {
-                    MainActor.assumeIsolated {
-                        FixtureWindow.turn(landscape: landscape)
-                        return .message("requested")
-                    }
-                }
             }
 
             // What the location launch path set up: the permission, whether the geofences are

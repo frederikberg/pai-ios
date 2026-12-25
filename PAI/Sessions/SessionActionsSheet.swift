@@ -109,7 +109,7 @@ struct SessionActionsSheet: View {
             else { return }
             models = response.models
         }
-        .presentationDetents([.medium, .large])
+        .sheetHeights([.medium, .large])
         // A picker chosen here also closes THIS sheet — the web's own menu closes itself before
         // routing to the spec (`SessionActionsMenu.tsx`'s `openArcForSession` call), and leaving
         // it open would strand it on top of wherever the push just landed. Built inline rather

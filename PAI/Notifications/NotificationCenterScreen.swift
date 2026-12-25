@@ -28,6 +28,8 @@ struct NotificationCenterScreen: View {
         list
             .paiScreenBackground()
             .navigationTitle("Notifications")
+            // Beside the bar's buttons the list column has no room for the word.
+            .navigationBarTitleDisplayMode(listColumn == nil ? .automatic : .large)
             .accessibilityIdentifier("notification-center")
             .fixtureFact("notificationKinds", store.rows.map(\.kind.rawValue).joined(separator: ","))
             .toolbar {

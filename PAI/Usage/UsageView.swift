@@ -57,6 +57,7 @@ struct UsageView: View {
             List(store.rows) { row in
                 UsageRowView(row: row)
                     .listRowSeparator(.hidden)
+                    .padRowGround()
             }
             .listStyle(.plain)
             .refreshable { await store.load() }
@@ -66,7 +67,7 @@ struct UsageView: View {
     /// A guest's page: their shared part of the week first, the plan's own windows underneath.
     private func guestList(_ guest: GuestUsageDisplay) -> some View {
         List {
-            Section { GuestShareCard(display: guest) }
+            Section { GuestShareCard(display: guest).padRowGround() }
                 .listRowSeparator(.hidden)
             if store.rows.isEmpty {
                 Text("Plan usage unknown — no agent has reported recently.")
@@ -75,7 +76,7 @@ struct UsageView: View {
             } else {
                 Section {
                     ForEach(store.rows) { row in
-                        UsageRowView(row: row).listRowSeparator(.hidden)
+                        UsageRowView(row: row).listRowSeparator(.hidden).padRowGround()
                     }
                 } header: {
                     VStack(alignment: .leading, spacing: 2) {

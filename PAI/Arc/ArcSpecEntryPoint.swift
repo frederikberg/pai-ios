@@ -69,7 +69,7 @@ struct ArcSpecPickerSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .sheetHeights([.medium])
         .accessibilityIdentifier("arc-spec-picker")
     }
 

@@ -566,6 +566,8 @@ struct CreateSessionView: View {
             }
             .accessibilityIdentifier("session-type-custom")
         }
+        // A card's width leaves room beside the few types there are: they stand in the middle.
+        .frame(maxWidth: DeviceKind.isPad ? CGFloat(createSession.primarySessionTypes.count + 1) * 100 : nil)
     }
 
     // MARK: - Model button
