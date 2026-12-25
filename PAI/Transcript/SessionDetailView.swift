@@ -18,6 +18,7 @@ struct SessionDetailView: View {
     @Environment(OutboxStore.self) private var outbox
     @Environment(DraftStore.self) private var drafts
     @Environment(ToastCenter.self) private var toasts
+    @Environment(VibeAccountStore.self) private var vibeAccount
     @State private var searchState = TranscriptSearchState()
     @State private var isPresentingActionsSheet = false
     @State private var forkTarget: MessageForkTarget?
@@ -87,7 +88,7 @@ struct SessionDetailView: View {
                     .overlay(alignment: .top) { TranscriptOlderPageState(sessionID: sessionID) }
                     .overlay(alignment: .bottom) { TranscriptStreamStallBanner(sessionID: sessionID) }
                     OutboxBubbleStack(sessionID: sessionID)
-                    VibeSessionSignInBanner(model: currentSession?.model, models: modelCatalog.models)
+                    if showsVibeSignIn { VibeSessionSignInBanner() }
                     Divider()
                     if searchState.isActive {
                         TranscriptSearchBar(state: searchState)
@@ -125,7 +126,10 @@ struct SessionDetailView: View {
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("session-detail")
-        .task { await loadModelCatalog() }
+        // The catalogue's Mistral routes follow the sign-in, so it is read again when that flips.
+        .task(id: vibeAccount.signInRevision) { await loadModelCatalog() }
+        .onChange(of: showsVibeSignIn, initial: true) { _, shown in vibeAccount.sessionBannerShown = shown }
+        .onDisappear { vibeAccount.sessionBannerShown = false }
         .toolbar {
             // The Apps button first, then the one way into everything a session can do: search,
             // the terminal and the session's actions are one list in one sheet.
@@ -442,6 +446,11 @@ struct SessionDetailView: View {
         } else {
             text.accessibilityIdentifier("session-model-badge")
         }
+    }
+
+    private var showsVibeSignIn: Bool {
+        VibeSignInPredicates.sessionNeedsSignIn(
+            model: currentSession?.model, models: modelCatalog.models, account: vibeAccount.account)
     }
 
     private func loadModelCatalog() async {

@@ -38,6 +38,7 @@ struct CreateSessionView: View {
     @Environment(DraftStore.self) private var drafts
     @Environment(StagedAttachmentStore.self) private var staging
     @Environment(ClaudeAuthStore.self) private var claudeAuth
+    @Environment(VibeAccountStore.self) private var vibeAccount
     @Environment(OutboxStore.self) private var outbox
 
     /// A guest's voice socket opens dictation only, never the call a hands-free start opens.
@@ -91,6 +92,7 @@ struct CreateSessionView: View {
                 handleCreated()
             }
             .task { await prepare() }
+            .onChange(of: vibeAccount.signInRevision) { Task { await createSession.reloadModels() } }
             #if DEBUG
                 .task { await autoCreate() }
             #endif

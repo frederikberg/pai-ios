@@ -248,6 +248,12 @@ public final class CreateSessionStore {
     /// when the screen appears.
     public func start() async {
         globalSessionTypes = (try? await api.getSessionTypes()) ?? globalSessionTypes
+        await reloadModels()
+        applyPreselectionIfNeeded()
+    }
+
+    /// Reads the model catalogue again: the picker's entries follow the Mistral sign-in.
+    public func reloadModels() async {
         if let response = try? await api.getSessionModels() {
             sessionModels = response.models
             serverDefaultModel = response.defaultModel
@@ -255,7 +261,6 @@ public final class CreateSessionStore {
             fastDefaultThinking = response.fastDefaultThinking
             ultrafastCatalog = response.ultrafast
         }
-        applyPreselectionIfNeeded()
     }
 
     /// Call again whenever `MachineStore.machines` may have just changed. This store has no

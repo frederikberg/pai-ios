@@ -46,6 +46,14 @@ struct VibeSignInBlock: View {
                     .font(PaiTypography.body.font)
                     .foregroundStyle(textColor)
             }
+        case .finishing:
+            HStack(spacing: 6) {
+                ProgressView()
+                Text(VibeAccountPresenter.finishingText)
+                    .font(PaiTypography.body.font)
+                    .foregroundStyle(textColor)
+            }
+            .accessibilityIdentifier("vibe-sign-in-finishing")
         case .waiting(let login):
             waiting(login)
         case .signedIn:
@@ -164,7 +172,9 @@ struct VibeSignInPrompt: View {
     @Environment(VibeAccountStore.self) private var store
 
     var body: some View {
-        if let account = store.account, VibeSignInPredicates.isLost(account) {
+        if let account = store.account,
+            VibeSignInPredicates.promptShows(account: account, sessionBannerShown: store.sessionBannerShown)
+        {
             VibeSignInBanner(
                 store: store, headline: VibeAccountPresenter.lostHeadline(account),
                 detail: VibeAccountPresenter.lostDetail, tone: .red, identifier: "vibe-sign-in-lost")
@@ -173,17 +183,15 @@ struct VibeSignInPrompt: View {
 }
 
 /// Above the composer of a Vibe session on a Mistral plan route while the sign-in is not ok.
+/// The screen decides whether it shows (`VibeSignInPredicates.sessionNeedsSignIn`) and tells the
+/// store, so the app-wide prompt stands down meanwhile.
 struct VibeSessionSignInBanner: View {
     @Environment(VibeAccountStore.self) private var store
-    let model: String?
-    let models: [SessionModelInfo]
 
     var body: some View {
-        if VibeSignInPredicates.sessionNeedsSignIn(model: model, models: models, account: store.account) {
-            VibeSignInBanner(
-                store: store, headline: VibeAccountPresenter.sessionHeadline,
-                detail: VibeAccountPresenter.sessionDetail, tone: .amber, identifier: "vibe-session-sign-in")
-        }
+        VibeSignInBanner(
+            store: store, headline: VibeAccountPresenter.sessionHeadline,
+            detail: VibeAccountPresenter.sessionDetail, tone: .amber, identifier: "vibe-session-sign-in")
     }
 }
 

@@ -1071,15 +1071,21 @@ public struct VibeLogin: Codable, Sendable, Equatable {
     /// When the code stops working.
     public let expiresAt: String
     public let startedAt: String
+    /// The attempt was approved and the agent is still finishing the sign-in (routes probe and
+    /// check); `nil` from an agent that does not say.
+    public let finishing: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, url
+        case id, url, finishing
         case userCode = "user_code"
         case expiresAt = "expires_at"
         case startedAt = "started_at"
     }
 
-    public init(id: String, url: String, userCode: String, expiresAt: String, startedAt: String) {
+    public init(
+        id: String, url: String, userCode: String, expiresAt: String, startedAt: String, finishing: Bool? = nil
+    ) {
+        self.finishing = finishing
         self.id = id
         self.url = url
         self.userCode = userCode
@@ -1091,7 +1097,7 @@ public struct VibeLogin: Codable, Sendable, Equatable {
 /// The Mistral account Vibe is signed in to, as `GET /api/session-models` and `GET /api/auth/vibe`
 /// carry it for the owner (`vibe_account`): `nil` there where Vibe is not installed, absent for a
 /// guest and from an older server. Percentages are 0-100 and a `nil` is unknown, never zero. The
-/// sign-in fields (`health` to `signInLost`) are `nil` from a server that does not send them.
+/// sign-in fields (`health` to `planModels`) are `nil` from a server that does not send them.
 public struct VibeAccount: Codable, Sendable, Equatable {
     /// `health == ok`: a Mistral route can open now.
     public let signedIn: Bool
@@ -1107,6 +1113,10 @@ public struct VibeAccount: Codable, Sendable, Equatable {
     public let signedInOnce: Bool?
     /// A sign-in that worked is gone. The agent computes it; nothing here derives it.
     public let signInLost: Bool?
+    /// The model ids (`vibe:<alias>`) of the Mistral plan routes Vibe has configured, whether or
+    /// not they are offered right now; empty when the routes probe failed, `nil` from an agent
+    /// that does not say.
+    public let planModels: [String]?
     /// The plan's name as Mistral shows it.
     public let plan: String?
     public let monthPct: Double?
@@ -1125,6 +1135,7 @@ public struct VibeAccount: Codable, Sendable, Equatable {
         case checkedAt = "checked_at"
         case signedInOnce = "signed_in_once"
         case signInLost = "sign_in_lost"
+        case planModels = "plan_models"
         case monthPct = "month_pct"
         case monthResetsAt = "month_resets_at"
         case weekPct = "week_pct"
@@ -1135,7 +1146,7 @@ public struct VibeAccount: Codable, Sendable, Equatable {
     public init(
         signedIn: Bool, health: CredentialHealth? = nil, login: VibeLogin? = nil, lastError: String? = nil,
         checkedAt: String? = nil, signedInOnce: Bool? = nil, signInLost: Bool? = nil,
-        plan: String? = nil, monthPct: Double? = nil, monthResetsAt: String? = nil,
+        planModels: [String]? = nil, plan: String? = nil, monthPct: Double? = nil, monthResetsAt: String? = nil,
         weekPct: Double? = nil, weekResetsAt: String? = nil, payg: Bool? = nil, reportedAt: String? = nil
     ) {
         self.signedIn = signedIn
@@ -1145,6 +1156,7 @@ public struct VibeAccount: Codable, Sendable, Equatable {
         self.checkedAt = checkedAt
         self.signedInOnce = signedInOnce
         self.signInLost = signInLost
+        self.planModels = planModels
         self.plan = plan
         self.monthPct = monthPct
         self.monthResetsAt = monthResetsAt
