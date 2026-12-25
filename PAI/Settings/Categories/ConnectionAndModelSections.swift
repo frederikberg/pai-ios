@@ -32,7 +32,7 @@ struct VibeAccountCard: View {
             ScopedSection(title: "Mistral · Vibe") {
                 if account.signedIn {
                     signedIn(account)
-                } else {
+                } else if !VibeSignInPredicates.isChecking(account) {
                     Text(VibeAccountPresenter.signedOutText(account))
                         .font(PaiTypography.caption.font)
                         .foregroundStyle(PaiPalette.Semantic.warningText)
