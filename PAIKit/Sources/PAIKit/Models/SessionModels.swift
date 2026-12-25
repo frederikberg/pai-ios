@@ -899,7 +899,9 @@ public struct SessionType: Codable, Sendable, Equatable, Identifiable {
 /// Hermes entry (`hermes:<alias>`) carries no levels.
 ///
 /// An older server sends neither `label` nor `engine`: the label then stays `nil` (callers fall
-/// back to their own name for the id) and the engine is read off the `hermes:` id prefix.
+/// back to their own name for the id) and the engine is read off the `hermes:` id prefix. The same
+/// holds for `model_id` and `version_label`, which a Claude entry carries once the server defines
+/// what each name means: without them a picker reads the name alone.
 public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
     public static let claudeEngine = "claude"
     public static let hermesEngine = "hermes"
@@ -911,17 +913,28 @@ public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
     public let label: String?
     /// Which engine answers a session on this entry; decides whether a Claude sign-in matters.
     public let engine: String
+    /// The wire model id this name means now (`claude-opus-5-6`); `nil` from an older server.
+    public let modelId: String?
+    /// The name with its version as the server words it (`Opus 5.6`); `nil` from an older server.
+    public let versionLabel: String?
 
     enum CodingKeys: String, CodingKey {
         case id, label, engine
         case effortLevels = "effort_levels"
+        case modelId = "model_id"
+        case versionLabel = "version_label"
     }
 
-    public init(id: String, effortLevels: [String], label: String? = nil, engine: String? = nil) {
+    public init(
+        id: String, effortLevels: [String], label: String? = nil, engine: String? = nil,
+        modelId: String? = nil, versionLabel: String? = nil
+    ) {
         self.id = id
         self.effortLevels = effortLevels
         self.label = label
         self.engine = engine ?? Self.engine(forId: id)
+        self.modelId = modelId
+        self.versionLabel = versionLabel
     }
 
     public init(from decoder: Decoder) throws {
@@ -930,10 +943,20 @@ public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
             id: container.decode(String.self, forKey: .id),
             effortLevels: container.decode([String].self, forKey: .effortLevels),
             label: container.decodeIfPresent(String.self, forKey: .label),
-            engine: container.decodeIfPresent(String.self, forKey: .engine))
+            engine: container.decodeIfPresent(String.self, forKey: .engine),
+            modelId: container.decodeIfPresent(String.self, forKey: .modelId),
+            versionLabel: container.decodeIfPresent(String.self, forKey: .versionLabel))
     }
 
     public var isHermes: Bool { engine == Self.hermesEngine }
+
+    /// The row a picker draws: the name and its version, `Opus · 5.6`. Without a version the
+    /// server's label, or `nil` for the caller's own name for the id.
+    public var pickerLabel: String? {
+        guard let versionLabel, !versionLabel.isEmpty else { return label }
+        guard let name = label, versionLabel.hasPrefix(name + " ") else { return versionLabel }
+        return name + " · " + versionLabel.dropFirst(name.count + 1)
+    }
 
     /// The engine a model id implies when the server did not say.
     public static func engine(forId id: String) -> String {
@@ -999,12 +1022,16 @@ public struct SessionModelsResponse: Codable, Sendable {
     public let fastDefaultThinking: String
     /// `nil` from a backend that predates per-session ultra-fast models.
     public var ultrafast: UltraFastCatalog? = nil
+    /// The name a new session starts on when none is picked (`opus`); `nil` from a backend that
+    /// does not say.
+    public var defaultModel: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case models
         case fastDefaultModel = "fast_default_model"
         case fastDefaultThinking = "fast_default_thinking"
         case ultrafast
+        case defaultModel = "default_model"
     }
 }
 

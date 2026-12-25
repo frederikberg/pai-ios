@@ -1012,6 +1012,32 @@ extension PaiFixtures {
         ]}
         """#
 
+    /// `GET /api/session-model-definitions`: one name moved to a new version with a way back, one
+    /// skipping a version, and a machine whose Claude Code refuses the new id.
+    public static let sessionModelDefinitions: String = #"""
+        { "default_model": "opus", "definitions": [
+          { "family": "opus", "model_id": "claude-opus-5-6", "label": "Opus 5.6",
+            "previous_model_id": "claude-opus-5-5", "previous_label": "Opus 5.5",
+            "skipped_model_id": null, "skipped_at": null, "skipped_note": null,
+            "moved_at": "2026-12-25T10:00:00.000000+00:00", "moved_by": "s-claude",
+            "machines": [
+              { "agent": "pai-vm", "online": true, "claude_version": "2.1.354",
+                "effective_model_id": "claude-opus-5-6", "support": {} },
+              { "agent": "laptop", "online": true, "claude_version": "2.1.352",
+                "effective_model_id": "claude-opus-5-5",
+                "support": { "claude-opus-5-6": { "ok": false, "answered_by": null, "error": "refused" } } }
+            ] },
+          { "family": "sonnet", "model_id": "claude-sonnet-5-5", "label": "Sonnet 5.5",
+            "previous_model_id": "claude-sonnet-5-4", "previous_label": "Sonnet 5.4",
+            "skipped_model_id": "claude-sonnet-5-6", "skipped_at": "2026-12-25T11:00:00.000000+00:00",
+            "skipped_note": null, "moved_at": "2026-12-25T11:00:00.000000+00:00", "moved_by": "owner",
+            "machines": [
+              { "agent": "pai-vm", "online": true, "claude_version": "2.1.354",
+                "effective_model_id": "claude-sonnet-5-5", "support": {} }
+            ] }
+        ] }
+        """#
+
     /// `GET /api/settings/models`: memory features with a default and a fallback, a display-only
     /// embeddings row, and a session feature with no fallback slot.
     public static let models: String = #"""

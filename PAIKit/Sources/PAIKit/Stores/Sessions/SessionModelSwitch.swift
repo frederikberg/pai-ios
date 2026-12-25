@@ -21,15 +21,24 @@ public enum SessionModelSwitch {
 
     /// The badge text: a pending switch, else the exact model the last reply came from, else the
     /// launch alias. `nil` when there is nothing to say and the badge is not a button; a button
-    /// reads "Default" so the picker stays reachable.
+    /// reads "Default" so the picker stays reachable. The server's version label (`catalog`) words
+    /// a name and the id it means now; an id it does not know reads from `ModelDisplay`.
     public static func badgeLabel(
-        _ session: Session, live: TranscriptStore.LiveSessionStatus?
+        _ session: Session, live: TranscriptStore.LiveSessionStatus?,
+        catalog: SessionModelCatalog = SessionModelCatalog()
     ) -> String? {
-        if let pending = pendingAlias(session, live: live) { return aliasLabel(pending) }
+        if let pending = pendingAlias(session, live: live) {
+            return catalog.versionLabel(forAlias: pending) ?? aliasLabel(pending)
+        }
         // A Hermes session names its route, not the provider's model id its replies report.
         if let alias = live?.model ?? session.model, isHermesAlias(alias) { return aliasLabel(alias) }
-        if let label = ModelDisplay.label(forWireId: live?.liveModel ?? session.liveModel) { return label }
-        if let alias = live?.model ?? session.model { return aliasLabel(alias) }
+        let wireId = live?.liveModel ?? session.liveModel
+        if let label = catalog.versionLabel(forWireId: wireId) ?? ModelDisplay.label(forWireId: wireId) {
+            return label
+        }
+        if let alias = live?.model ?? session.model {
+            return catalog.versionLabel(forAlias: alias) ?? aliasLabel(alias)
+        }
         return canSwitch(session) ? "Default" : nil
     }
 

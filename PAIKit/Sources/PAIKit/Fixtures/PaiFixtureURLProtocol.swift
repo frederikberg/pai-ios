@@ -316,6 +316,7 @@
             exact("GET", "/api/push/devices") { PaiFixtures.pushDevices },
             exact("GET", "/api/settings/connections") { PaiFixtures.connections },
             exact("GET", "/api/settings/models") { PaiFixtures.models },
+            exact("GET", "/api/session-model-definitions") { PaiFixtures.sessionModelDefinitions },
             exact("GET", "/api/me") {
                 PaiFixtureLaunch.requestedRole() == "guest" ? PaiFixtures.meGuest : PaiFixtures.me
             },

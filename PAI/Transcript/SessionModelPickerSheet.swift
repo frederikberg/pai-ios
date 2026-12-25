@@ -50,7 +50,8 @@ struct SessionModelPickerSheet: View {
             Task { await choose(id) }
         } label: {
             HStack {
-                Text(model.label ?? SessionModelSwitch.aliasLabel(id)).foregroundStyle(PaiPalette.Semantic.textPrimary)
+                Text(model.pickerLabel ?? SessionModelSwitch.aliasLabel(id)).foregroundStyle(
+                    PaiPalette.Semantic.textPrimary)
                 Spacer()
                 if isSelected {
                     Image(systemName: "checkmark").foregroundStyle(PaiPalette.primary500)

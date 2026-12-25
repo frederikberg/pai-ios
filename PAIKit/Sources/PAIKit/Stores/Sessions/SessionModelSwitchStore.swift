@@ -60,7 +60,8 @@ public final class SessionModelSwitchStore {
         do {
             let result = try await api.setSessionModel(sessionId: sessionId, model: alias, thinking: nil)
             if result.applied == .nextLaunch {
-                return .nextLaunch(message: "\(SessionModelSwitch.aliasLabel(alias)) from the session's next start")
+                let name = catalog.versionLabel(forAlias: alias) ?? SessionModelSwitch.aliasLabel(alias)
+                return .nextLaunch(message: "\(name) from the session's next start")
             }
             return .switched
         } catch {

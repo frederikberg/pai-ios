@@ -211,6 +211,7 @@ struct ModelsSections: View {
                 }
             }
         }
+        ClaudeSessionModelsSections(settings: settings)
         group("Memory", "memory")
         group("Sessions and voice", "sessions")
         RegistryPlaceholder(store: settings.registry)
@@ -376,6 +377,92 @@ private struct ModelRouteSheet: View {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// What each Claude Code session name means: the default name, then per name its version, since
+/// when and who moved it, one line per machine, and the one button that goes back a version (or
+/// takes the skipped one again). The same page the web has; moving a name to a new version is the
+/// weekly upkeep's job, not this screen's.
+struct ClaudeSessionModelsSections: View {
+    let settings: SettingsStore
+
+    private var store: SessionModelDefinitionsStore { settings.sessionModels }
+
+    var body: some View {
+        if settings.registry.field("session_default_model") != nil {
+            ScopedSection(
+                title: "Claude Code sessions", registry: settings.registry, keys: ["session_default_model"],
+                footer: "The name a new session starts on when none is picked."
+            ) {
+                RegistryRows(store: settings.registry, keys: ["session_default_model"])
+            }
+        }
+        if let definitions = store.definitions {
+            ForEach(definitions) { definition in
+                ClaudeModelDefinitionCard(definition: definition, store: store)
+            }
+            if let error = store.actionError {
+                Section {
+                    Text(error)
+                        .font(PaiTypography.caption.font)
+                        .foregroundStyle(PaiPalette.Semantic.errorText)
+                        .accessibilityIdentifier("session-models-error")
+                }
+            }
+        } else if let error = store.loadError {
+            Section {
+                Text(error)
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.errorText)
+            }
+        }
+    }
+}
+
+private struct ClaudeModelDefinitionCard: View {
+    let definition: SessionModelDefinition
+    let store: SessionModelDefinitionsStore
+
+    private var movedText: String? {
+        guard let movedAt = definition.movedAt, let date = IsoTimestamp.date(from: movedAt) else { return nil }
+        let day = date.formatted(.dateTime.day().month(.abbreviated))
+        return definition.movedBy.map { "since \(day) by \($0)" } ?? "since \(day)"
+    }
+
+    private var skippedText: String? {
+        guard let name = definition.skippedLabel else { return nil }
+        guard let at = definition.skippedAt, let date = IsoTimestamp.date(from: at) else {
+            return "Skipping \(name)"
+        }
+        let day: String = date.formatted(.dateTime.day().month(.abbreviated))
+        return "Skipping \(name) since \(day)"
+    }
+
+    var body: some View {
+        ScopedSection(title: definition.family.capitalized, scope: .everyone) {
+            LabeledContent(definition.label, value: movedText ?? "")
+                .accessibilityIdentifier("session-model-\(definition.family)")
+            if let skippedText {
+                Text(skippedText)
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+            }
+            ForEach(definition.machines) { machine in
+                Text(definition.machineLine(machine))
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+            }
+            if let title = definition.useAgainTitle {
+                Button(title) { Task { await store.useSkippedAgain(definition.family) } }
+                    .disabled(store.busy.contains(definition.family))
+                    .accessibilityIdentifier("session-model-follow-\(definition.family)")
+            } else if let title = definition.backTitle {
+                Button(title) { Task { await store.goBack(definition.family) } }
+                    .disabled(store.busy.contains(definition.family))
+                    .accessibilityIdentifier("session-model-back-\(definition.family)")
             }
         }
     }

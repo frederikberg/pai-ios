@@ -63,3 +63,27 @@ extension PaiApiClient {
         return answer.feature
     }
 }
+
+extension PaiApiClient {
+
+    // MARK: Claude session model definitions
+
+    /// `GET /api/session-model-definitions` — what each session model name means, owner only.
+    public func getSessionModelDefinitions() async throws -> SessionModelDefinitions {
+        try await send(path: "/api/session-model-definitions")
+    }
+
+    /// `POST /api/session-model-definitions/{family}/revert` — goes back one version, skipping the
+    /// one left; answers the row. 409 when there is nothing to go back to.
+    public func revertSessionModelDefinition(family: String) async throws -> SessionModelDefinition {
+        try await send(
+            path: "/api/session-model-definitions/\(family)/revert", method: "POST", body: Data("{}".utf8))
+    }
+
+    /// `POST /api/session-model-definitions/{family}/follow` — moves back to the skipped version and
+    /// clears the skip; answers the row.
+    public func followSessionModelDefinition(family: String) async throws -> SessionModelDefinition {
+        try await send(
+            path: "/api/session-model-definitions/\(family)/follow", method: "POST", body: Data("{}".utf8))
+    }
+}

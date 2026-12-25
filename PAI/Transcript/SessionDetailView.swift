@@ -28,6 +28,8 @@ struct SessionDetailView: View {
     @State private var arcSpecTarget: ArcSpecResolution?
     @State private var modelSwitch: SessionModelSwitchStore?
     @State private var isPresentingModelPicker = false
+    /// What the server calls each name and the id it means now, for the badge's version.
+    @State private var modelCatalog = SessionModelCatalog()
     /// Set only by the fixture screenshot workflow's own `.task` below — see its doc comment.
     /// Never touched by anything a real session does.
     @State private var fixtureImageTarget: FilePreviewTarget?
@@ -122,6 +124,7 @@ struct SessionDetailView: View {
         .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("session-detail")
+        .task { await loadModelCatalog() }
         .toolbar {
             // The Apps button first, then the one way into everything a session can do: search,
             // the terminal and the session's actions are one list in one sheet.
@@ -373,7 +376,9 @@ struct SessionDetailView: View {
 
             Spacer(minLength: 8)
 
-            if let modelLabel = SessionModelSwitch.badgeLabel(session, live: transcript.liveStatus[sessionID]) {
+            if let modelLabel = SessionModelSwitch.badgeLabel(
+                session, live: transcript.liveStatus[sessionID], catalog: modelCatalog)
+            {
                 if showModel {
                     modelBadge(modelLabel, session: session)
                 } else if SessionModelSwitch.canSwitch(session) {
@@ -435,6 +440,11 @@ struct SessionDetailView: View {
         } else {
             text.accessibilityIdentifier("session-model-badge")
         }
+    }
+
+    private func loadModelCatalog() async {
+        guard let api = environment.connection?.apiClient else { return }
+        if let response = try? await api.getSessionModels() { modelCatalog = SessionModelCatalog(response) }
     }
 
     /// A plain button that opens the model picker for this session.

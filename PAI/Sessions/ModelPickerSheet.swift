@@ -24,7 +24,7 @@ struct ModelPickerSheet: View {
         NavigationStack {
             List {
                 Section("Model") {
-                    modelRow(id: nil, label: "Default")
+                    modelRow(id: nil, label: createSession.defaultRowLabel)
                     ForEach(createSession.pickerModels) { model in
                         modelRow(
                             id: model.id, label: createSession.modelLabel(model.id),
@@ -94,8 +94,10 @@ struct ModelPickerSheet: View {
     /// dictionary lookups are more than the SwiftUI type-checker will accept inline,
     /// and it fails only on a real Xcode build of the app target.
     private var fastDefaultCaption: String {
+        let served: String? = createSession.sessionModels.first { $0.id == createSession.fastDefaultModel }?
+            .versionLabel
         let model: String =
-            CreateSessionStore.modelDisplayLabels[createSession.fastDefaultModel]
+            served ?? CreateSessionStore.modelDisplayLabels[createSession.fastDefaultModel]
             ?? createSession.fastDefaultModel
         let thinking: String =
             CreateSessionStore.effortLevelLabels[createSession.fastDefaultThinking]

@@ -71,10 +71,13 @@ extension PaiFixtures {
     public static let sessionModels: String = #"""
         {
           "models": [
-            { "id": "sonnet", "label": "Sonnet", "engine": "claude", "effort_levels": ["low", "medium", "high"] },
-            { "id": "opus", "label": "Opus", "engine": "claude", "effort_levels": ["low", "medium", "high", "xhigh", "max"] },
+            { "id": "sonnet", "label": "Sonnet", "engine": "claude", "effort_levels": ["low", "medium", "high"],
+              "model_id": "claude-sonnet-5-6", "version_label": "Sonnet 5.6" },
+            { "id": "opus", "label": "Opus", "engine": "claude", "effort_levels": ["low", "medium", "high", "xhigh", "max"],
+              "model_id": "claude-opus-5-6", "version_label": "Opus 5.6" },
             { "id": "hermes:kimi", "label": "Hermes · Kimi", "engine": "hermes", "effort_levels": [] }
           ],
+          "default_model": "opus",
           "fast_default_model": "sonnet",
           "fast_default_thinking": "low",
           "ultrafast": {
