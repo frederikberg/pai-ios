@@ -9,6 +9,7 @@ import SwiftUI
 /// since there is no synced list, no machine filter and no semantic mode here.
 struct ArcSpecListView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     @State private var store: ArcSpecListStore?
     @State private var filterText = ""
     @State private var hasLoadedInitial = false
@@ -63,7 +64,7 @@ struct ArcSpecListView: View {
             } else {
                 ForEach(Array(store.specs.enumerated()), id: \.element.uuid) { index, spec in
                     Button {
-                        environment.router.push(.arcSpec(specUuid: spec.uuid))
+                        environment.router.show(.arcSpec(specUuid: spec.uuid), from: listColumn)
                     } label: {
                         row(for: spec)
                             .contentShape(Rectangle())

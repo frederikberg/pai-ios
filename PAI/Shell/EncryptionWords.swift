@@ -6,7 +6,7 @@ enum EncryptionWords {
     /// Under a lock: why the words cannot be read here, and how to read them.
     static func lockedHint(hasKey: Bool) -> String {
         hasKey
-            ? "It does not open with the key on this iPhone."
+            ? "It does not open with the key on this \(ThisDevice.name)."
             : "Enter your encryption key in Settings › Encryption to read it."
     }
 }

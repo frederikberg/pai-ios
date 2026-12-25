@@ -9,6 +9,7 @@ import SwiftUI
 /// ``OpenItemCard``. There is no composer here: picks are sent from the report or the session.
 struct OpenItemsView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     @State private var transferring: TransferSubject?
     @State private var dismissingAll: OpenItemGroup?
 
@@ -159,10 +160,10 @@ struct OpenItemsView: View {
     private func groupLinks(_ group: OpenItemGroup) -> some View {
         HStack(spacing: 16) {
             if let reportId = group.reportId {
-                Button("Open report") { environment.router.push(.report(id: reportId)) }
+                Button("Open report") { environment.router.show(.report(id: reportId), from: listColumn) }
             }
             if let sessionId = group.owner.sessionId {
-                Button("Open session") { environment.router.push(.session(id: sessionId)) }
+                Button("Open session") { environment.router.show(.session(id: sessionId), from: listColumn) }
             } else if group.owner.kind == .new {
                 Button("New session") { environment.router.push(.createSession) }
             }

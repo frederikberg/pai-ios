@@ -54,6 +54,15 @@
 		<string>remote-notification</string>
 	</array>
 
+	<!-- One window: the app has one navigation path and one of each store, so a second window would
+	     only mirror the first. Written out because the generated manifest allows several, which an
+	     iPad then offers. Sharing the screen with another app needs none of this. -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+
 	<!-- The Home Screen quick actions, a long press on the app icon. The type is what
 	     `HomeScreenQuickActions` reads; array-valued, so it lives here like the keys above. -->
 	<key>UIApplicationShortcutItems</key>

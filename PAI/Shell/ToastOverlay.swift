@@ -17,6 +17,7 @@ struct ToastOverlay: View {
         VStack(spacing: 8) {
             ForEach(toasts.toasts) { toast in
                 ToastRow(toast: toast, onDismiss: { toasts.dismiss(toast.id) })
+                    .readableColumn(560)
             }
         }
         .padding(.horizontal, 16)

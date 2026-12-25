@@ -3,7 +3,7 @@
 # the build. Started and waited on across two steps, or one after the other on a Mac.
 #
 #   boot.sh start        pick a phone-shaped device (creating one when the image has none), boot it,
-#                        print its udid; the image's runtimes, device types and devices go to the log
+#                        print its udid (an iPad with SIM_FAMILY=ipad); the image's runtimes, device types and devices go to the log
 #   boot.sh wait <udid>  wait until usable; a hung boot is shut down and retried
 set -o pipefail
 # shellcheck source=lib.sh
@@ -20,7 +20,7 @@ case "${1:-}" in
     sim_describe
     udid=$(sim_pick_device)
     [ -n "$udid" ] || udid=$(sim_create_phone)
-    [ -n "$udid" ] || { echo '::error::no phone-shaped simulator exists and none could be created, see the device types above' >&2; exit 1; }
+    [ -n "$udid" ] || { echo "::error::no $SIM_FAMILY simulator exists and none could be created, see the device types above" >&2; exit 1; }
     xcrun simctl boot "$udid" >&2 || true
     echo "$udid"
     ;;

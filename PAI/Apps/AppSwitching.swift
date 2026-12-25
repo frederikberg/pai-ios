@@ -49,18 +49,22 @@ extension AppEnvironment {
 /// `RootView`), so a single tap costs no delay.
 struct AppsButton: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.isListBeside) private var isListBeside: Bool
 
     var body: some View {
-        Button {
-            environment.appsButtonTaps.buttonTapped(time: ProcessInfo.processInfo.systemUptime)
-            environment.appPlaces.isShowingApps = true
-        } label: {
-            Image(systemName: "square.grid.2x2")
+        // The list column beside this screen carries it.
+        if !isListBeside {
+            Button {
+                environment.appsButtonTaps.buttonTapped(time: ProcessInfo.processInfo.systemUptime)
+                environment.appPlaces.isShowingApps = true
+            } label: {
+                Image(systemName: "square.grid.2x2")
+            }
+            .accessibilityLabel("Apps")
+            // The double tap's way for VoiceOver, whose own double tap is the activation.
+            .accessibilityAction(named: "App before") { environment.openAppBefore() }
+            .accessibilityIdentifier("open-apps")
         }
-        .accessibilityLabel("Apps")
-        // The double tap's way for VoiceOver, whose own double tap is the activation.
-        .accessibilityAction(named: "App before") { environment.openAppBefore() }
-        .accessibilityIdentifier("open-apps")
     }
 }
 
@@ -126,6 +130,7 @@ struct AppTile: View {
             .contentShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
+        .hoverEffect(.lift)
         .accessibilityIdentifier(identifier)
     }
 
@@ -149,7 +154,11 @@ struct AppTileGrid: View {
     let identifierPrefix: String
     let open: (AppEntry) -> Void
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    /// Two columns on a phone; on an iPad as many as fit.
+    private var columns: [GridItem] {
+        if DeviceKind.isPad { return [GridItem(.adaptive(minimum: 150), spacing: 12)] }
+        return [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

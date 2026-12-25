@@ -110,7 +110,7 @@ public final class LocationReportStore {
         if on {
             if currentSignInId == nil { await resolveCurrentSignIn() }
             guard let id = currentSignInId else {
-                errorMessage = "Could not tell which sign-in this iPhone is"
+                errorMessage = "Could not tell which sign-in this \(ThisDevice.name) is"
                 return false
             }
             return await settings.updatePerson(["location_sign_in_id": .string(id)])

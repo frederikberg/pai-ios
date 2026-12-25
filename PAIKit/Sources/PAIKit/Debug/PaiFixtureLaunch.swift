@@ -13,6 +13,7 @@
     public enum PaiFixtureLaunch {
 
         static let modeFlag = "-PaiFixtureMode"
+        static let windowWidthFlag = "-PaiFixtureWindowWidth"
         static let routeFlag = "-PaiFixtureRoute"
         static let authStateFlag = "-PaiFixtureAuthState"
         static let searchKindFlag = "-PaiFixtureSearchKind"
@@ -89,6 +90,12 @@
         /// note index with its search field actually focused, a state a plain launch cannot reach.
         public static func focusesNotesFilter(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
             arguments.contains(notesFilterFocusFlag)
+        }
+
+        /// The width in points `-PaiFixtureWindowWidth <points>` draws the app in, as a window beside
+        /// another app would be.
+        public static func requestedWindowWidth(arguments: [String] = ProcessInfo.processInfo.arguments) -> Double? {
+            value(for: windowWidthFlag, in: arguments).flatMap(Double.init)
         }
 
         /// The text `-PaiFixtureDraftText <text>` puts in the fixture session's composer, so a

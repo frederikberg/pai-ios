@@ -19,6 +19,7 @@ struct SessionDetailView: View {
     @Environment(DraftStore.self) private var drafts
     @Environment(ToastCenter.self) private var toasts
     @Environment(VibeAccountStore.self) private var vibeAccount
+    @Environment(\.isListBeside) private var isListBeside: Bool
     @State private var searchState = TranscriptSearchState()
     @State private var isPresentingActionsSheet = false
     @State private var forkTarget: MessageForkTarget?
@@ -69,7 +70,7 @@ struct SessionDetailView: View {
                         sessionID: sessionID, sessionList: sessions, api: connection.apiClient,
                         onOpenTerminal: { environment.router.push(.terminal(sessionID: sessionID)) })
                     deliveryFailureBanner
-                    SessionItemsPin(owner: .session(sessionID))
+                    SessionItemsPin(owner: .session(sessionID)).readableColumn()
                     TranscriptCollectionView(
                         sessionID: sessionID, store: transcript, apiClient: connection.apiClient, settings: settings,
                         outbox: outbox, requestFactory: connection.requestFactory, searchState: searchState,
@@ -87,7 +88,7 @@ struct SessionDetailView: View {
                     .overlay { TranscriptLoadState(sessionID: sessionID) }
                     .overlay(alignment: .top) { TranscriptOlderPageState(sessionID: sessionID) }
                     .overlay(alignment: .bottom) { TranscriptStreamStallBanner(sessionID: sessionID) }
-                    OutboxBubbleStack(sessionID: sessionID)
+                    OutboxBubbleStack(sessionID: sessionID).readableColumn()
                     if showsVibeSignIn { VibeSessionSignInBanner() }
                     Divider()
                     if searchState.isActive {
@@ -133,7 +134,9 @@ struct SessionDetailView: View {
         .toolbar {
             // The Apps button first, then the one way into everything a session can do: search,
             // the terminal and the session's actions are one list in one sheet.
-            ToolbarItem(placement: .topBarTrailing) { AppsButton() }
+            if !isListBeside {
+                ToolbarItem(placement: .topBarTrailing) { AppsButton() }
+            }
             ToolbarItem(placement: .topBarTrailing) { FeedbackButton(sessionID: sessionID) }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {

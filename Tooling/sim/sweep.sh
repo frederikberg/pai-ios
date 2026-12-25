@@ -12,6 +12,8 @@
 #   SIM_UDID  the booted simulator
 #   ONLY      comma-separated sections and route names to run; empty runs everything, `none` only
 #             the root screen. `routes` selects every route screen. A name matching nothing fails.
+#             On an iPad, empty runs the iPad's own sections.
+#   SIM_FAMILY  `iphone` (default) or `ipad`: which device the udid is
 #   PROBE     a script sourced after the sections; `screenshot`, `want`, $udid and $bundle are in scope
 set -o pipefail
 # shellcheck source=lib.sh
@@ -24,6 +26,9 @@ watch-keys alarm-facts alarm-sheet weather-states location-settings location-lau
 camera-import-result me-screens session-filters new-session-usage usage-guest feedback quick-actions apps settings-owner settings-guest sleep-mode
 reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions app-switch arrival-banner
 encryption trainer"
+# The iPad's sections, and what a run on one does when it is asked for nothing else. A phone runs
+# none of them.
+IPAD_SECTIONS="ipad-landscape ipad-portrait ipad-narrow ipad-sheets"
 
 mkdir -p artifacts
 udid="${SIM_UDID:?SIM_UDID is required}"
@@ -31,6 +36,10 @@ udid="${SIM_UDID:?SIM_UDID is required}"
 xcrun simctl list devices available | grep "$udid" || true
 bundle=$BUNDLE
 ONLY=${ONLY:-}
+if [ "$SIM_FAMILY" = ipad ]; then
+  SECTIONS="$SECTIONS $IPAD_SECTIONS"
+  [ -n "$ONLY" ] || ONLY=$(echo $IPAD_SECTIONS | tr ' ' ',')
+fi
 fail=0
 
 # True when nothing was selected, or any of the given names was.
@@ -1201,6 +1210,102 @@ if abs(worst['delta']) > 1.0:
     print(f"::error::row {worst['messageId']} measures {worst['measured']:.2f} and draws {worst['rendered']:.2f}")
     sys.exit(1)
 PY
+fi
+
+if [ "$SIM_FAMILY" = ipad ]; then
+  # Every screen a guest has, at the widths an iPad gives it. `wideList` is the list column's screen
+  # and `wideDetail` how many screens stand beside it; `none` is a window with one column.
+  ipad_screen() {
+    local name=$1 list=$2
+    shift 2
+    screenshot "$name" -PaiFixtureRole guest "$@"
+    [ "$list" = any ] || fact_assert "$name" wideList "$list"
+    curl -sS --max-time 5 "$BRIDGE/window" -o "artifacts/window-$name.json" || true
+    xcrun simctl terminate "$udid" "$bundle" || true
+  }
+
+  # The orientation outlives the app, so one launch turns the device for every screen after it.
+  ipad_turn() {
+    xcrun simctl launch "$udid" "$bundle" -PaiFixtureMode > /dev/null
+    sleep 4
+    sim_turn "$udid" "$1" || fail=1
+    xcrun simctl terminate "$udid" "$bundle" || true
+  }
+
+  ipad_screens() {
+    local side=$1
+    ipad_screen "$side-start" none -PaiFixtureRoute apps
+    ipad_screen "$side-sessions" sessions
+    ipad_screen "$side-session" sessions -PaiFixtureRoute session
+    ipad_screen "$side-todos" todosBrowse -PaiFixtureRoute todos
+    ipad_screen "$side-reports" reports -PaiFixtureRoute reports
+    ipad_screen "$side-report" reports -PaiFixtureRoute report
+    ipad_screen "$side-notifications" notifications -PaiFixtureRoute notifications
+    ipad_screen "$side-settings" settings -PaiFixtureRoute settings -PaiFixtureSettingsCategory notifications
+    ipad_screen "$side-quick-actions" apps -PaiFixtureRoute quickActions
+    ipad_screen "$side-weather" apps -PaiFixtureRoute weather
+  }
+
+  if want ipad-landscape; then
+    ipad_turn landscape
+    ipad_screens landscape
+    ipad_screen landscape-todos-list todosBrowse -PaiFixtureRoute todosGroceries
+    ipad_screen landscape-todos-upcoming todosBrowse -PaiFixtureRoute todosUpcoming
+    ipad_screen landscape-todos-search todosBrowse -PaiFixtureRoute todosSearch
+    ipad_screen landscape-usage apps -PaiFixtureRoute usage
+    ipad_screen landscape-alarm apps -PaiFixtureRoute alarm
+    ipad_screen landscape-canteen apps -PaiFixtureRoute canteen
+    ipad_screen landscape-camera-import apps -PaiFixtureRoute cameraImport
+    ipad_screen landscape-subagents sessions -PaiFixtureRoute subagents
+    ipad_screen landscape-sign-in any -PaiFixtureAuthState rejected
+  fi
+
+  if want ipad-sheets; then
+    ipad_turn landscape
+    ipad_screen sheet-new-session sessions -PaiFixtureRoute createSession
+    ipad_screen sheet-todo todosBrowse -PaiFixtureRoute todosList -PaiFixtureTodosOpen
+    ipad_screen sheet-todo-add todosBrowse -PaiFixtureRoute todos -PaiFixtureTodosAdd "Buy oat milk tomorrow"
+    ipad_screen sheet-session-actions sessions -PaiFixtureRoute session -PaiFixtureSessionActions
+    ipad_screen sheet-alarm apps -PaiFixtureRoute alarm -PaiFixtureAlarmSheet time
+    ipad_screen sheet-image sessions -PaiFixtureRoute session -PaiFixtureOpenImage
+    ipad_screen sheet-feedback sessions -PaiFixtureRoute session -PaiFixtureFeedback "The answers were quick, but too long"
+    # The Apps list over a session, through the Apps button's own switch.
+    screenshot sheet-apps -PaiFixtureRole guest -PaiFixtureRoute session
+    curl -sS --max-time 5 -X POST "$BRIDGE/apps/step?do=apps" > /dev/null || true
+    sleep 2
+    sim_screenshot "$udid" artifacts/screen-sheet-apps.png
+    # A way through the columns: another app and back keeps the session that was open beside its list.
+    curl -sS --max-time 5 -X POST "$BRIDGE/apps/step?do=open:weather" > /dev/null || true
+    sleep 2
+    fact_assert sheet-apps wideList apps
+    curl -sS --max-time 5 -X POST "$BRIDGE/apps/step?do=open:sessions" > /dev/null || true
+    sleep 2
+    fact_assert sheet-apps wideList sessions
+    fact_assert sheet-apps wideDetail 1
+    xcrun simctl terminate "$udid" "$bundle" || true
+  fi
+
+  if want ipad-portrait; then
+    ipad_turn portrait
+    ipad_screens portrait
+  fi
+
+  if want ipad-narrow; then
+    # The layout a window beside another app gets, drawn in a column of that width: simctl cannot
+    # put two apps side by side, so the system's own split view is not what this shows.
+    ipad_turn landscape
+    ipad_screen narrow-session none -PaiFixtureRoute session -PaiFixtureWindowWidth 507
+    ipad_screen narrow-todos none -PaiFixtureRoute todos -PaiFixtureWindowWidth 507
+    ipad_screen narrow-sessions none -PaiFixtureWindowWidth 375
+  fi
+
+  # A turned device's picture comes back in the panel's own upright shape on some Xcode versions.
+  for shot in artifacts/screen-landscape-*.png artifacts/screen-sheet-*.png artifacts/screen-narrow-*.png; do
+    [ -f "$shot" ] || continue
+    width=$(sips -g pixelWidth "$shot" | awk '/pixelWidth/ {print $2}')
+    height=$(sips -g pixelHeight "$shot" | awk '/pixelHeight/ {print $2}')
+    [ "$width" -ge "$height" ] || sips -r 270 "$shot" > /dev/null
+  done
 fi
 
 # A probe is a branch-local script run with everything above in scope, so a question nobody

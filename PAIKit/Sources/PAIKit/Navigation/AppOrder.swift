@@ -185,7 +185,7 @@ extension Route {
         case .browserList, .browser: "browser"
         case .notifications: AppRegistry.notificationsID
         case .trainer: AppRegistry.trainerID
-        case .settings, .apps, .computerCall: nil
+        case .settings, .settingsCategory, .apps, .computerCall: nil
         }
     }
 }

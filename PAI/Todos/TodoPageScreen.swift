@@ -13,6 +13,7 @@ struct TodoPageScreen: View {
     let page: TodoPage?
 
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.isListBeside) private var isListBeside: Bool
     @Environment(ToastCenter.self) private var toasts
     @State private var expanded: Set<String> = []
     @State private var deskMode: TodoDeskMode = .bar
@@ -134,6 +135,11 @@ struct TodoPageScreen: View {
         .accessibilityLabel("Views and lists")
     }
 
+    /// Beside its views and lists a page needs no way to them.
+    @ViewBuilder private var browseControl: some View {
+        if !isListBeside { browseButton }
+    }
+
     var body: some View {
         TodoDeskPanel(
             todos: store, mode: $deskMode, listTitle: title, listCount: count, rowModel: rowModel,
@@ -160,12 +166,12 @@ struct TodoPageScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .appHeader(after: {
             searchButton
-            browseButton
+            browseControl
         })
         .sheet(isPresented: $switching) {
             TodoSwitcherSheet(onPick: go, initialQuery: switchQuery ?? fixtureSwitch ?? "")
         }
-        .navigationDestination(isPresented: $showsSettings) { TodoSettingsScreen() }
+        .navigationDestination(isPresented: $showsSettings) { TodoSettingsScreen().readablePage() }
         .fullScreenCover(isPresented: $adding, onDismiss: { addSection = nil }) {
             TodoAddSheet(
                 todos: store,
@@ -588,7 +594,7 @@ struct TodoPageScreen: View {
             case .refused(let refusal):
                 toasts.show("Not added: \(refusal.message)", kind: .error)
             case .waiting:
-                toasts.show("Saved on this iPhone. It is added once there is a connection.", kind: .info)
+                toasts.show("Saved on this \(ThisDevice.name). It is added once there is a connection.", kind: .info)
             }
         }
     }
@@ -676,6 +682,7 @@ struct TodoPageScreen: View {
 /// Todos' views, lists and tags: the web's sidebar, as a screen. Each entry opens its page.
 struct TodoBrowseScreen: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     @State private var showTags = false
     @State private var showsSettings = false
     @State private var switching = false
@@ -704,8 +711,9 @@ struct TodoBrowseScreen: View {
         .safeAreaInset(edge: .top, spacing: 0) { pinned(switcherRow) }
         .safeAreaInset(edge: .bottom, spacing: 0) { pinned(settingsRow) }
         .sheet(isPresented: $switching) { TodoSwitcherSheet(onPick: go, initialQuery: "") }
-        .navigationDestination(isPresented: $showsSettings) { TodoSettingsScreen() }
-        .navigationTitle("Views and lists")
+        .navigationDestination(isPresented: settingsPushed) { TodoSettingsScreen() }
+        .sheet(isPresented: settingsOverColumns) { settingsSheet }
+        .navigationTitle(listColumn == nil ? "Views and lists" : "Todos")
         .navigationBarTitleDisplayMode(.inline)
         // Again after every change, made here or elsewhere, so no count is left behind.
         .task(id: environment.todos.readTick) { await environment.todos.refreshViewCounts() }
@@ -748,9 +756,43 @@ struct TodoBrowseScreen: View {
             .background(.bar)
     }
 
+    /// Settings take the screen on a phone; the list column of a wide window is too narrow for them.
+    private var settingsPushed: Binding<Bool> {
+        Binding(get: { showsSettings && listColumn == nil }, set: { showsSettings = $0 })
+    }
+
+    private var settingsOverColumns: Binding<Bool> {
+        Binding(get: { showsSettings && listColumn != nil }, set: { showsSettings = $0 })
+    }
+
+    private var settingsSheet: some View {
+        NavigationStack {
+            TodoSettingsScreen()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Close") { showsSettings = false } }
+                }
+        }
+    }
+
     /// A pick in the switcher: its page, or Todos' settings.
     private func go(_ page: TodoPage?) {
-        if let page { environment.router.showTodosPage(page) } else { showsSettings = true }
+        if let page { open(page) } else { showsSettings = true }
+    }
+
+    private func open(_ page: TodoPage) {
+        if let listColumn {
+            environment.router.show(.todosPage(page), from: listColumn)
+        } else {
+            environment.router.showTodosPage(page)
+        }
+    }
+
+    /// The page beside the list column: the last one opened, or Todos' home.
+    private var openPage: TodoPage? {
+        for route in environment.router.path.reversed() {
+            if case .todosPage(let page) = route { return page }
+        }
+        return TodoBrowse.home(environment.todos.me).map { .view($0.id) }
     }
 
     /// The name, and under it why a saved view no longer reads.
@@ -770,7 +812,7 @@ struct TodoBrowseScreen: View {
         Section(title) {
             ForEach(entries) { entry in
                 Button {
-                    if let page = entry.page { environment.router.showTodosPage(page) }
+                    if let page = entry.page { open(page) }
                 } label: {
                     HStack(spacing: 10) {
                         TodoIdentityIcon(identity: entry.identity)
@@ -788,6 +830,7 @@ struct TodoBrowseScreen: View {
                         }
                     }
                 }
+                .marksOpenBeside(entry.page != nil && entry.page == openPage)
             }
         }
     }

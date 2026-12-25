@@ -574,7 +574,7 @@ public final class TodoBodySaver {
             let op: TodoOp
             if sealed {
                 guard let key = store.key else {
-                    state = .refused("The encryption key is no longer on this iPhone.")
+                    state = .refused("The encryption key is no longer on this \(ThisDevice.name).")
                     return
                 }
                 op = TodoSealedOps.body(todoId, sending, ifBodyHash: guardHash, key: key)

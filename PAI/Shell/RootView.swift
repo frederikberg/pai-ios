@@ -9,6 +9,12 @@ struct RootView: View {
     /// than continuously, since nothing after launch can change what already happened before it.
     @State private var pendingCrash: CrashRecord?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var widthClass: UserInterfaceSizeClass?
+    /// An iPad window's width, and the detail column's in a wide one: the widths a page is centred in.
+    @State private var windowWidth: CGFloat = 0
+    @State private var detailWidth: CGFloat = 0
+    /// Whether a wide window shows its list column.
+    @State private var columns: NavigationSplitViewVisibility = .all
     /// The account-wide notification stream — live only while the phone is actually
     /// in front of the reader. Rebuilt on every foreground rather than reused across a
     /// background/foreground cycle: `PaiNotificationStreamClient.disconnect()` is a one-shot stop
@@ -196,8 +202,12 @@ struct RootView: View {
         switch environment.router.gate {
         case .needsConfiguration:
             SignInView(environment: environment, reason: .firstLaunch)
+                .readableColumn(ReadableWidth.page)
+                .paiScreenBackground()
         case .tokenRejected:
             SignInView(environment: environment, reason: .rejected(environment.lastAuthFailure))
+                .readableColumn(ReadableWidth.page)
+                .paiScreenBackground()
         case .ready:
             if let connection = environment.connection {
                 ZStack(alignment: .bottom) {
@@ -228,12 +238,7 @@ struct RootView: View {
                         ) {
                             environment.router.surface(.computerCall)
                         }
-                        NavigationStack(path: navigationPath) {
-                            rootScreen
-                                .navigationDestination(for: Route.self) { route in
-                                    destination(for: route).benchAppearance(route)
-                                }
-                        }
+                        if DeviceKind.isPad { padNavigation } else { stackNavigation }
                     }
                     ToastOverlay(toasts: connection.toasts, clearsBottomBars: true)
                 }
@@ -408,6 +413,157 @@ struct RootView: View {
         }
     }
 
+    // MARK: - Navigation
+
+    /// Every screen on one stack: a phone, and an iPad window too narrow for two columns.
+    private var stackNavigation: some View {
+        NavigationStack(path: navigationPath) {
+            rootScreen
+                .readablePage(.apps)
+                .navigationDestination(for: Route.self) { route in
+                    page(for: route)
+                }
+        }
+    }
+
+    private func page(for route: Route) -> some View {
+        destination(for: route).benchAppearance(route).readablePage(route)
+    }
+
+    /// The least width that holds a list beside a page.
+    private static let splitWidth: CGFloat = 700
+
+    /// The two columns of a wide iPad window; `nil` in a narrow one and on the start screen.
+    private var split: WideSplit? {
+        guard DeviceKind.isPad, widthClass == .regular, windowWidth == 0 || windowWidth >= Self.splitWidth,
+            landedAtLaunch || !environment.router.path.isEmpty
+        else { return nil }
+        return WideSplit(path: environment.router.path, asleep: environment.router.isAsleep)
+    }
+
+    private var padNavigation: some View {
+        VStack(spacing: 0) {
+            if let split {
+                splitNavigation(split)
+            } else {
+                stackNavigation.environment(\.pageWidth, windowWidth)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { (width: CGFloat) in windowWidth = width }
+        .sheet(isPresented: newSessionBinding) {
+            CreateSessionView().environment(\.listColumn, split?.list == .sessions ? .sessions : nil)
+        }
+        .fixtureFact("wideList", split.map { String(describing: $0.list) } ?? "none")
+        .fixtureFact("wideDetail", split.map { String($0.detail.count) } ?? "none")
+    }
+
+    /// The new-session screen over both columns; the stack presents its own.
+    private var newSessionBinding: Binding<Bool> {
+        Binding(
+            get: { split != nil && environment.router.path.contains(.createSession) },
+            set: { (shown: Bool) in if !shown { environment.router.removeRoute(.createSession) } })
+    }
+
+    private func splitNavigation(_ split: WideSplit) -> some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            listColumn(split)
+                // One control hides and shows the list, at one place in the detail column.
+                .toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 420)
+        } detail: {
+            detailColumn(split)
+        }
+        .navigationSplitViewStyle(.balanced)
+        // With nothing picked the list is what the person came for.
+        .onChange(of: split.detail.isEmpty, initial: true) { (_: Bool, isEmpty: Bool) in
+            if isEmpty { columns = .all }
+        }
+    }
+
+    private func listColumn(_ split: WideSplit) -> some View {
+        NavigationStack {
+            listScreen(split.list)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { leaveListButton(split) }
+                }
+        }
+        .environment(\.listColumn, split.list)
+        .id(split.list)
+    }
+
+    @ViewBuilder
+    private func listScreen(_ list: Route) -> some View {
+        switch list {
+        case .apps: AppsColumn()
+        case .todosBrowse: TodoBrowseScreen().appHeader()
+        default: destination(for: list)
+        }
+    }
+
+    private func leaveListButton(_ split: WideSplit) -> some View {
+        Button {
+            environment.router.back(to: split.pathBeforeList(asleep: environment.router.isAsleep))
+        } label: {
+            Image(systemName: "chevron.left")
+        }
+        .accessibilityLabel("Back")
+        .accessibilityIdentifier("leave-list")
+    }
+
+    /// Keyed on its root: another pick in the list is another stack, so nothing the last one had
+    /// pushed or was showing carries over.
+    private func detailColumn(_ split: WideSplit) -> some View {
+        NavigationStack(path: detailPath(split)) {
+            detailRoot(split)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { listToggle }
+                }
+                .navigationDestination(for: Route.self) { route in
+                    page(for: route)
+                }
+        }
+        .environment(\.isListBeside, columns != .detailOnly)
+        .environment(\.pageWidth, detailWidth)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { (width: CGFloat) in detailWidth = width }
+        .id(split.detail.first)
+    }
+
+    @ViewBuilder
+    private func detailRoot(_ split: WideSplit) -> some View {
+        if let first = split.detail.first {
+            page(for: first)
+        } else {
+            NothingPickedView(list: split.list).paiScreenBackground()
+        }
+    }
+
+    private var listToggle: some View {
+        let isShown: Bool = columns != .detailOnly
+        return Button {
+            withAnimation { columns = isShown ? .detailOnly : .all }
+        } label: {
+            Image(systemName: "sidebar.left")
+        }
+        .accessibilityLabel(isShown ? "Hide the list" : "Show the list")
+        .accessibilityIdentifier("toggle-list")
+    }
+
+    /// What is pushed on the detail column's root. Written only by the stack's own Back, like
+    /// `navigationPath`, and not by a stack whose root has already been replaced.
+    private func detailPath(_ drawn: WideSplit) -> Binding<[Route]> {
+        Binding(
+            get: { Array((split ?? drawn).detail.dropFirst()) },
+            set: { (pushed: [Route]) in
+                guard let current = split, let root = current.detail.first, root == drawn.detail.first,
+                    pushed != Array(current.detail.dropFirst())
+                else { return }
+                let asleep: Bool = environment.router.isAsleep
+                let next: [Route] = current.path(showing: [root] + pushed, asleep: asleep)
+                environment.router.back(
+                    to: Route.pathAfterLeavingSubagents(from: environment.router.path, to: next))
+            })
+    }
+
     /// The sleep screen while the sessions are put away, the start screen otherwise.
     @ViewBuilder
     private var rootScreen: some View {
@@ -472,6 +628,8 @@ struct RootView: View {
             TerminalScreen(sessionID: sessionID)
         case .settings:
             SettingsScreen()
+        case .settingsCategory(let category):
+            SettingsCategoryScreen(category: category)
         case .createSession:
             CreateSessionRouteScreen()
         case .subagents(let parentID):
@@ -749,7 +907,7 @@ struct RootView: View {
             case .refused(let refusal):
                 toasts.show("Not added: \(refusal.message)", kind: .error)
             case .waiting:
-                toasts.show("Saved on this iPhone. It is added once there is a connection.", kind: .info)
+                toasts.show("Saved on this \(ThisDevice.name). It is added once there is a connection.", kind: .info)
             }
         }
     }

@@ -674,7 +674,9 @@ struct TodoScreen: View {
         }
         for file in staged {
             if store.attach(todoId: todoId, name: file.filename, contentType: file.mimeType, data: file.data) == nil {
-                toasts.show("Could not keep \u{201C}\(file.filename)\u{201D} on this iPhone to send it.", kind: .error)
+                toasts.show(
+                    "Could not keep \u{201C}\(file.filename)\u{201D} on this \(ThisDevice.name) to send it.",
+                    kind: .error)
             }
         }
     }

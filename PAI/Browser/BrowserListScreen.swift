@@ -5,6 +5,7 @@ import SwiftUI
 /// half of `BrowserApp.tsx`, re-read every few seconds while on screen.
 struct BrowserListScreen: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     @State private var store: BrowserSessionsStore?
 
     private var me: MeStore? { environment.connection?.me }
@@ -50,7 +51,7 @@ struct BrowserListScreen: View {
                 }
                 ForEach(sessions) { session in
                     Button {
-                        environment.router.push(.browser(name: session.name))
+                        environment.router.show(.browser(name: session.name), from: listColumn)
                     } label: {
                         row(session)
                     }

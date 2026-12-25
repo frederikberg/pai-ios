@@ -1796,10 +1796,8 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     }
 
     private func measurementWidth() -> Double {
-        Double(
-            max(
-                0, view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right - layout.horizontalInset * 2
-            ))
+        let width = view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right
+        return Double(max(0, width - layout.horizontalInset(in: width) * 2))
     }
 
     // MARK: - Anchoring

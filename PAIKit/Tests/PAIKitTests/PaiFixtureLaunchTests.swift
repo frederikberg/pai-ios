@@ -57,6 +57,12 @@ final class PaiFixtureLaunchTests: XCTestCase {
                 arguments: ["/path/to/app", "-PaiFixtureMode", "-PaiFixtureOpenImage"]))
     }
 
+    func testRequestedWindowWidthIsNilUnlessItIsANumber() {
+        XCTAssertEqual(PaiFixtureLaunch.requestedWindowWidth(arguments: ["app", "-PaiFixtureWindowWidth", "507"]), 507)
+        XCTAssertNil(PaiFixtureLaunch.requestedWindowWidth(arguments: ["app", "-PaiFixtureWindowWidth", "-other"]))
+        XCTAssertNil(PaiFixtureLaunch.requestedWindowWidth(arguments: ["app"]))
+    }
+
     func testFlagOrderDoesNotMatter() {
         let name = PaiFixtureLaunch.requestedRouteName(
             arguments: ["/path/to/app", "-PaiFixtureRoute", "terminal", "-PaiFixtureMode"]

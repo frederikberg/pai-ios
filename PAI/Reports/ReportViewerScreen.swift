@@ -9,6 +9,7 @@ struct ReportViewerScreen: View {
     let reportID: String
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isListBeside) private var isListBeside: Bool
     @State private var reader: ReportViewerModel?
     @State private var handle = ReportPagerHandle()
     @State private var pendingLink: URL?
@@ -45,6 +46,10 @@ struct ReportViewerScreen: View {
         .onChange(of: scenePhase) { _, phase in
             guard let current = reader?.reader.current else { return }
             if phase == .active { current.appeared() } else { Task { await current.leave() } }
+        }
+        // A list beside this page shows what happens to the report here, read first of all.
+        .onChange(of: reader?.reader.current.report) { (_: DynamicReport?, report: DynamicReport?) in
+            if isListBeside, let report { environment.connection?.reports.replace(report) }
         }
         // The stream's `reports` event: an item picked on another device, an owner that changed.
         .onChange(of: environment.connection?.reports.changes) { _, _ in

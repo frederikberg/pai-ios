@@ -10,6 +10,7 @@ import SwiftUI
 /// actions for free besides.
 struct NotificationCenterScreen: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     @Environment(NotificationCenterStore.self) private var store
     @Environment(SettingsStore.self) private var settings
 
@@ -44,7 +45,11 @@ struct NotificationCenterScreen: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button("Notification settings", systemImage: "gearshape") {
-                                showsNotificationSettings = true
+                                if let listColumn {
+                                    environment.router.show(.settingsCategory(.notifications), from: listColumn)
+                                } else {
+                                    showsNotificationSettings = true
+                                }
                             }
                         } label: {
                             Label("More", systemImage: "ellipsis.circle")
@@ -304,13 +309,17 @@ struct NotificationCenterScreen: View {
             // Pushed, not replaced: the centre is already on the stack, so this alone gives Back
             // the "return to the list at the position it was left" behaviour wanted here —
             // no extra bookkeeping needed the way a cold push (`RootView`) does need.
-            environment.router.push(.session(id: sessionId, messageID: messageID))
+            // Beside this list the session may be open already, and an open transcript has to be
+            // told where to go.
+            if environment.router.show(.session(id: sessionId, messageID: messageID), from: listColumn), let messageID {
+                environment.connection?.transcriptJumps.request(sessionID: sessionId, messageID: messageID)
+            }
         case .alert:
             expandedAlertID = (expandedAlertID == notification.id) ? nil : notification.id
         case .reminder:
             // A reminder deleted since leaves the row as the record; there is nowhere to go.
             guard let reminderId = notification.reminderId else { return }
-            environment.router.push(.reminder(id: reminderId))
+            environment.router.show(.reminder(id: reminderId), from: listColumn)
         case .todo, .report:
             // A todo or report that is gone leaves the row as the record: the body opens in place.
             guard let url = notification.url, let link = DeepLink.from(path: url) else {

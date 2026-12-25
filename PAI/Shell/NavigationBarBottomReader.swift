@@ -61,6 +61,12 @@ struct NavigationBarBottomReader: UIViewRepresentable {
             while !queue.isEmpty {
                 let controller = queue.removeFirst()
                 if let navigation = controller as? UINavigationController { return navigation }
+                // Of two columns, the detail: its bar is the one what is laid over the screen meets.
+                if let split = controller as? UISplitViewController, let detail = split.viewController(for: .secondary)
+                {
+                    queue.insert(detail, at: 0)
+                    continue
+                }
                 queue += controller.children
             }
             return nil

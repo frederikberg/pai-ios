@@ -6,6 +6,7 @@ import SwiftUI
 struct NotificationsButton: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(NotificationCenterStore.self) private var notifications
+    @Environment(\.isListBeside) private var isListBeside: Bool
 
     private var unread: Int { notifications.unread }
 
@@ -14,13 +15,16 @@ struct NotificationsButton: View {
     private var spokenLabel: String { unread > 0 ? "Notifications, \(unread) unread" : "Notifications" }
 
     var body: some View {
-        Button {
-            openNotifications()
-        } label: {
-            Image(systemName: iconName)
+        // The list column beside this screen carries it.
+        if !isListBeside {
+            Button {
+                openNotifications()
+            } label: {
+                Image(systemName: iconName)
+            }
+            .accessibilityLabel(spokenLabel)
+            .accessibilityIdentifier("open-notifications")
         }
-        .accessibilityLabel(spokenLabel)
-        .accessibilityIdentifier("open-notifications")
     }
 
     private func openNotifications() {

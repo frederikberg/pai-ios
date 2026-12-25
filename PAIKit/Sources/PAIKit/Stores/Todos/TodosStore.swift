@@ -346,7 +346,8 @@ public final class TodosStore {
             guard let data = storage.loadBlob(sha256: blob.sha256) else {
                 return TodosApiError(
                     statusCode: 422,
-                    body: .plain("blob", "The file \u{201C}\(blob.name)\u{201D} is no longer on this iPhone."))
+                    body: .plain(
+                        "blob", "The file \u{201C}\(blob.name)\u{201D} is no longer on this \(ThisDevice.name)."))
             }
             do {
                 try await backend.todosPutBlob(sha256: blob.sha256, data: data, contentType: blob.contentType)
@@ -1543,8 +1544,8 @@ public final class TodosStore {
 
     static func readFailure(_ error: Error) -> String {
         switch TodosFailure.of(error) {
-        case .retry: return "No connection: showing what this iPhone last read."
-        case .signedOut: return "Signed out: showing what this iPhone last read."
+        case .retry: return "No connection: showing what this \(ThisDevice.name) last read."
+        case .signedOut: return "Signed out: showing what this \(ThisDevice.name) last read."
         case .refused(let refusal), .serverError(let refusal): return refusal.message
         }
     }
@@ -1722,10 +1723,11 @@ public struct TodosCaptureOutcome: Equatable, Sendable {
         case .waiting:
             if !saved, keeper != .shareSheet { return "Could not save this todo on the iPhone. Add it again in PAI." }
             switch (keeper, signedOut) {
-            case (.app, false): return "Saved on this iPhone. It is added once there is a connection."
-            case (.app, true): return "Saved on this iPhone. It is added once you sign in to PAI again."
-            case (.intent, false): return "Saved on this iPhone. Open PAI when there is a connection to send it."
-            case (.intent, true): return "Saved on this iPhone. Open PAI and sign in again to send it."
+            case (.app, false): return "Saved on this \(ThisDevice.name). It is added once there is a connection."
+            case (.app, true): return "Saved on this \(ThisDevice.name). It is added once you sign in to PAI again."
+            case (.intent, false):
+                return "Saved on this \(ThisDevice.name). Open PAI when there is a connection to send it."
+            case (.intent, true): return "Saved on this \(ThisDevice.name). Open PAI and sign in again to send it."
             case (.shareSheet, false): return "Not added yet: there is no connection. Try again, or copy the text."
             case (.shareSheet, true): return "Not added: open PAI and sign in again, then share again."
             }

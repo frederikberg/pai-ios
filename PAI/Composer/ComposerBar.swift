@@ -451,6 +451,7 @@ struct ComposerBar: View {
             guard isRecordingHere(voiceController), voiceController.state == .stopping else { return }
             voiceController.stopWaiting()
         }
+        .readableColumn()
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         // A translucent system material rather than an opaque fill — the composer reads as the
@@ -515,6 +516,7 @@ struct ComposerBar: View {
             }
         }
         .disabled(!canSend || isSending)
+        .keyboardShortcut(.return, modifiers: .command)
         .accessibilityLabel("Send")
         .accessibilityIdentifier("composer-send-button")
     }

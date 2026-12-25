@@ -1,7 +1,7 @@
 # PAI iOS
 
 Native SwiftUI client for PAI Cloud — a personal system that runs Claude Code sessions on a cloud
-VM and drives them from a phone. This app is the iPhone front end for it.
+VM and drives them from a phone. This app is the iPhone and iPad front end for it.
 
 **This is not an app you can install and use.** It talks to one specific privately-hosted backend,
 and that backend is not public. It is here because the parts underneath it are worth reading and
@@ -103,6 +103,8 @@ The apps have one order, the person's `app_order` setting, shared with the web: 
 - **Sleep mode's screen**: the same tiles without the apps sleep mode puts away.
 
 ## Quick Actions
+
+On an iPad the app fills the window. A wide window shows two columns: the open app's list (sessions, Todos' views and lists, reports, notifications, notes, Settings' pages) on the left and what is picked in it on the right; an app without a list of its own stands beside the Apps list. The start screen is one grid of tiles. The button at the top left of the right column hides and shows the list. Text and rows keep a readable width and stand centred in what is left. A window too narrow for two columns, such as one beside another app, has the phone's single stack. Which of the two is drawn follows from the navigation path alone (`WideSplit` in the package), so resizing keeps the place. There is one window; a hardware keyboard sends with Command-Return, and the menu bar has New Session, New Todo and Settings.
 
 Quick Actions is an app in that order, reached also from the Control Center control and the Action button. It is a grid of three columns and five rows; every tile has the same size and anything past the fifteenth is reached by scrolling. What is on it is the user's own: a long press on any tile, or Edit, opens the Actions Library, which lists every built-in Action and every Shortcut under Grid, More or Hidden. Grid and More are reordered by dragging, each row's menu moves it between the three, and the More tile opens the More list while it holds anything. A Shortcut is a name and a link another app opens (an app's own link, any web address), added and deleted in the Library. The arrangement is kept on the phone and not synced; a fresh install starts from a standard layout. One action is about the phone itself: **Pause push** asks for how long (30 min, 1 h, 3 h, until 07:00) and pauses push to this iPhone; while paused its tile says until when, and a tap resumes.
 
@@ -219,7 +221,7 @@ the required gate.
 | `Mac` | the app target compiles and the built bundle declares what it needs; on dispatch it also boots the app, screenshots it and queries the debug bridge | macOS | pull requests that change the app, package, project or config (through `Free checks`), manual dispatch |
 | `Release` | signs and ships to TestFlight | macOS | a `v*.*.*` tag, manual dispatch |
 
-A dispatch can ask one question: `gh workflow run mac.yml -f only=note,notes-offline` runs those
+`-f device=ipad` runs on an iPad simulator, with its own sections of the sweep. A dispatch can ask one question: `gh workflow run mac.yml -f only=note,notes-offline` runs those
 screens or sections of `Tooling/sim/sweep.sh`, and `-f script=<path>` sources a probe from the branch
 after them. Either also skips the macOS-only tests.
 

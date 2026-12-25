@@ -159,6 +159,9 @@ public enum Route: Hashable, Sendable {
     case todosSearch
     /// Todos' Settings, opened on its Calendar section — reached from a calendar notice.
     case todosCalendarSettings
+    /// One page of Settings, beside the list of them in a wide window. A phone's Settings pushes
+    /// its pages itself.
+    case settingsCategory(SettingsCategory)
     /// The Trainer app: one session shown as an app of its own, reached from Apps' "Trainer" row,
     /// the Control Center control and `pai://trainer`. Carries no session id: which session the
     /// app shows is the server's answer (``Router/appSessionIDs``), and it can be replaced.
@@ -209,6 +212,7 @@ public enum Route: Hashable, Sendable {
         case (.todosPage(let a), .todosPage(let b)): return a == b
         case (.todosSearch, .todosSearch): return true
         case (.todosCalendarSettings, .todosCalendarSettings): return true
+        case (.settingsCategory(let a), .settingsCategory(let b)): return a == b
         case (.sessions, .sessions): return true
         case (.trainer, .trainer): return true
         default: return false
@@ -311,6 +315,9 @@ public enum Route: Hashable, Sendable {
             hasher.combine(38)
         case .todosCalendarSettings:
             hasher.combine(39)
+        case .settingsCategory(let category):
+            hasher.combine(40)
+            hasher.combine(category)
         }
     }
 }
@@ -327,7 +334,8 @@ extension Route {
             .arcReport, .arcOverview, .schedulerList, .schedulerTask, .reminder, .computerCall, .usage,
             .openItems, .browserList, .browser, .reports, .report, .sessions, .trainer:
             true
-        case .settings, .notes, .note, .noteContainers, .notePreview, .apps, .quickActions, .canteen, .alarm,
+        case .settings, .settingsCategory, .notes, .note, .noteContainers, .notePreview, .apps, .quickActions, .canteen,
+            .alarm,
             .weather, .cameraImport, .me, .todos, .todosBrowse, .todosPage, .todosSearch, .todosCalendarSettings:
             false
         }
@@ -707,7 +715,7 @@ public final class Router {
             case .terminal(let sessionID): return sessionID
             case .trainer:
                 if let id = appSessionIDs[AppRegistry.trainerID] { return id }
-            case .settings, .createSession, .subagents, .notes, .note, .noteContainers, .notePreview,
+            case .settings, .settingsCategory, .createSession, .subagents, .notes, .note, .noteContainers, .notePreview,
                 .notifications, .recordings, .arcSpec, .apps, .arcSpecList, .arcReport, .arcOverview,
                 .schedulerList, .schedulerTask, .reminder, .quickActions, .computerCall, .canteen, .usage,
                 .openItems, .browserList, .browser, .reports, .report, .alarm, .weather, .cameraImport, .me, .todos,

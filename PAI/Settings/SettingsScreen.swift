@@ -6,6 +6,7 @@ import SwiftUI
 /// a tag that says whose settings it holds.
 struct SettingsScreen: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.listColumn) private var listColumn: Route?
     @Environment(SettingsStore.self) private var settings
     /// The page a launch argument opens at once; always `nil` in a Release build.
     @State private var fixtureCategory: SettingsCategory?
@@ -38,24 +39,43 @@ struct SettingsScreen: View {
         if !categories.isEmpty {
             Section(title) {
                 ForEach(categories) { category in
-                    // A destination link, not a value link: the stack's path is a typed array of
-                    // routes, so a link carrying any other value highlights and pushes nothing.
-                    NavigationLink {
-                        SettingsCategoryScreen(category: category)
-                    } label: {
-                        HStack(spacing: 12) {
-                            CategoryIcon(category: category)
-                            Text(category.title)
-                            Spacer(minLength: 8)
-                            if let value = value(of: category) {
-                                Text(value)
-                                    .font(PaiTypography.caption.font)
-                                    .foregroundStyle(PaiPalette.Semantic.textMuted)
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("settings-open-\(category.rawValue)")
+                    link(to: category)
+                        .accessibilityIdentifier("settings-open-\(category.rawValue)")
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func link(to category: SettingsCategory) -> some View {
+        if let listColumn {
+            Button {
+                environment.router.show(.settingsCategory(category), from: listColumn)
+            } label: {
+                label(of: category).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .marksOpenBeside(environment.router.path.contains(.settingsCategory(category)))
+        } else {
+            // A destination link, not a value link: the stack's path is a typed array of
+            // routes, so a link carrying any other value highlights and pushes nothing.
+            NavigationLink {
+                SettingsCategoryScreen(category: category)
+            } label: {
+                label(of: category)
+            }
+        }
+    }
+
+    private func label(of category: SettingsCategory) -> some View {
+        HStack(spacing: 12) {
+            CategoryIcon(category: category)
+            Text(category.title)
+            Spacer(minLength: 8)
+            if let value = value(of: category) {
+                Text(value)
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
             }
         }
     }
@@ -71,7 +91,11 @@ struct SettingsScreen: View {
             guard PaiFixtureLaunch.isEnabled(), let name = PaiFixtureLaunch.requestedSettingsCategory(),
                 let category = SettingsCategory(rawValue: name)
             else { return }
-            fixtureCategory = category
+            if let listColumn {
+                environment.router.show(.settingsCategory(category), from: listColumn)
+            } else {
+                fixtureCategory = category
+            }
         #endif
     }
 }
