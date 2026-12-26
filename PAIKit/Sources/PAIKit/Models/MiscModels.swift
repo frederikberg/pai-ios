@@ -628,6 +628,8 @@ public struct MistralUsage: Codable, Sendable, Equatable {
     /// The Vibe allowance's week, which starts with the week's first request, and its month.
     public let week: MistralUsageWindow?
     public let month: MistralUsageWindow?
+    /// A five-hour window, only where Mistral reports one; not drawn.
+    public let fiveHour: MistralUsageWindow?
     /// The plan's separate monthly API allowance; `nil` while no reading carries it.
     public let apiMonth: MistralUsageWindow?
     /// Pay-as-you-go: usage past the allowance costs money; `nil` while unknown.
@@ -643,6 +645,7 @@ public struct MistralUsage: Codable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case plan, week, month, payg, stale, source, guests
+        case fiveHour = "five_hour"
         case apiMonth = "api_month"
         case reportedAt = "reported_at"
     }
@@ -650,13 +653,15 @@ public struct MistralUsage: Codable, Sendable, Equatable {
     private struct Guests: Decodable { let share: GuestShare? }
 
     public init(
-        plan: String?, week: MistralUsageWindow?, month: MistralUsageWindow?, apiMonth: MistralUsageWindow? = nil,
+        plan: String?, week: MistralUsageWindow?, month: MistralUsageWindow?, fiveHour: MistralUsageWindow? = nil,
+        apiMonth: MistralUsageWindow? = nil,
         payg: Bool? = nil, reportedAt: String? = nil, stale: Bool? = nil, source: String? = nil,
         guestShare: GuestShare? = nil
     ) {
         self.plan = plan
         self.week = week
         self.month = month
+        self.fiveHour = fiveHour
         self.apiMonth = apiMonth
         self.payg = payg
         self.reportedAt = reportedAt
@@ -670,6 +675,7 @@ public struct MistralUsage: Codable, Sendable, Equatable {
         plan = try? container.decodeIfPresent(String.self, forKey: .plan)
         week = try? container.decodeIfPresent(MistralUsageWindow.self, forKey: .week)
         month = try? container.decodeIfPresent(MistralUsageWindow.self, forKey: .month)
+        fiveHour = try? container.decodeIfPresent(MistralUsageWindow.self, forKey: .fiveHour)
         apiMonth = try? container.decodeIfPresent(MistralUsageWindow.self, forKey: .apiMonth)
         payg = try? container.decodeIfPresent(Bool.self, forKey: .payg)
         reportedAt = try? container.decodeIfPresent(String.self, forKey: .reportedAt)
@@ -683,6 +689,7 @@ public struct MistralUsage: Codable, Sendable, Equatable {
         try container.encodeIfPresent(plan, forKey: .plan)
         try container.encodeIfPresent(week, forKey: .week)
         try container.encodeIfPresent(month, forKey: .month)
+        try container.encodeIfPresent(fiveHour, forKey: .fiveHour)
         try container.encodeIfPresent(apiMonth, forKey: .apiMonth)
         try container.encodeIfPresent(payg, forKey: .payg)
         try container.encodeIfPresent(reportedAt, forKey: .reportedAt)

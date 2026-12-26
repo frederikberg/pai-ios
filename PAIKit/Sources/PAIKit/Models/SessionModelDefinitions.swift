@@ -94,6 +94,8 @@ public struct SessionModelDefinition: Codable, Sendable, Equatable, Identifiable
     public let skippedModelId: String?
     public let skippedAt: String?
     public let skippedNote: String?
+    /// Prices by model id as the server reports them, `nil` where one is unknown; not drawn.
+    public let prices: [String: Double?]?
     public let movedAt: String?
     public let movedBy: String?
     public let machines: [SessionModelMachine]
@@ -108,6 +110,7 @@ public struct SessionModelDefinition: Codable, Sendable, Equatable, Identifiable
         case skippedModelId = "skipped_model_id"
         case skippedAt = "skipped_at"
         case skippedNote = "skipped_note"
+        case prices
         case movedAt = "moved_at"
         case movedBy = "moved_by"
     }
@@ -115,8 +118,8 @@ public struct SessionModelDefinition: Codable, Sendable, Equatable, Identifiable
     public init(
         family: String, modelId: String, label: String, previousModelId: String? = nil,
         previousLabel: String? = nil, skippedModelId: String? = nil, skippedAt: String? = nil,
-        skippedNote: String? = nil, movedAt: String? = nil, movedBy: String? = nil,
-        machines: [SessionModelMachine] = []
+        skippedNote: String? = nil, prices: [String: Double?]? = nil, movedAt: String? = nil,
+        movedBy: String? = nil, machines: [SessionModelMachine] = []
     ) {
         self.family = family
         self.modelId = modelId
@@ -126,6 +129,7 @@ public struct SessionModelDefinition: Codable, Sendable, Equatable, Identifiable
         self.skippedModelId = skippedModelId
         self.skippedAt = skippedAt
         self.skippedNote = skippedNote
+        self.prices = prices
         self.movedAt = movedAt
         self.movedBy = movedBy
         self.machines = machines
@@ -141,6 +145,7 @@ public struct SessionModelDefinition: Codable, Sendable, Equatable, Identifiable
         skippedModelId = try c.decodeIfPresent(String.self, forKey: .skippedModelId)
         skippedAt = try c.decodeIfPresent(String.self, forKey: .skippedAt)
         skippedNote = try c.decodeIfPresent(String.self, forKey: .skippedNote)
+        prices = try? c.decodeIfPresent([String: Double?].self, forKey: .prices)
         movedAt = try c.decodeIfPresent(String.self, forKey: .movedAt)
         movedBy = try c.decodeIfPresent(String.self, forKey: .movedBy)
         machines = try c.decodeIfPresent([SessionModelMachine].self, forKey: .machines) ?? []
