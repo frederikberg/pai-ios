@@ -306,18 +306,59 @@ struct SessionDetailView: View {
     private var headerStrip: some View {
         Group {
             if let session = currentSession {
-                ViewThatFits(in: .horizontal) {
-                    stripContent(session, showLabel: true, showModel: true)
-                    stripContent(session, showLabel: false, showModel: true)
-                    stripContent(session, showLabel: false, showModel: false)
+                VStack(alignment: .leading, spacing: 4) {
+                    stripLine(session)
+                    if let credit = speakingCredit(session) {
+                        monthButton(credit)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .font(PaiTypography.caption.font)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
                 .background(PaiPalette.Semantic.panelBackground)
+                // The month is read again when a reply ends.
+                .task(id: isWorking(session)) {
+                    if spendsMonth(session) { await environment.refreshOffer() }
+                }
             }
         }
+    }
+
+    private func stripLine(_ session: Session) -> some View {
+        ViewThatFits(in: .horizontal) {
+            stripContent(session, showLabel: true, showModel: true)
+            stripContent(session, showLabel: false, showModel: true)
+            stripContent(session, showLabel: false, showModel: false)
+            // Larger text than the line holds with the kind mark in it: the mark goes beneath.
+            VStack(alignment: .leading, spacing: 4) {
+                stripContent(session, showLabel: false, showModel: false, showKind: false)
+                if let sign = session.kindMark, speakingCredit(session) == nil {
+                    KindPill(sign: sign)
+                }
+            }
+        }
+    }
+
+    private func spendsMonth(_ session: Session) -> Bool {
+        environment.capabilities.isGuest && session.kind == .ultrafast
+    }
+
+    private func speakingCredit(_ session: Session) -> GuestCreditDisplay? {
+        guard spendsMonth(session), let credit = environment.offer.creditDisplay, credit.allowance.isMuchUsed else {
+            return nil
+        }
+        return credit
+    }
+
+    private func monthButton(_ credit: GuestCreditDisplay) -> some View {
+        Button {
+            environment.router.push(.usage)
+        } label: {
+            CreditBadge(display: credit)
+        }
+        .buttonStyle(.plain)
     }
 
     /// Who started this session, that it is hidden, and the workers it started; nothing for an
@@ -402,7 +443,9 @@ struct SessionDetailView: View {
         }
     }
 
-    private func stripContent(_ session: Session, showLabel: Bool, showModel: Bool) -> some View {
+    private func stripContent(_ session: Session, showLabel: Bool, showModel: Bool, showKind: Bool = true)
+        -> some View
+    {
         HStack(spacing: 10) {
             SessionStateIndicator(
                 dotState: SessionListDomain.dotState(for: session), isWorking: isWorking(session)
@@ -411,6 +454,10 @@ struct SessionDetailView: View {
             .accessibilityLabel(SessionListDomain.sessionLabel(for: session))
             if showLabel, let label = SessionListDomain.statusStripLabel(for: session, isWorking: isWorking(session)) {
                 Text(label).fixedSize(horizontal: true, vertical: false)
+            }
+            // The month's sentence takes the mark's place once it speaks, on a line of its own.
+            if showKind, let sign = session.kindMark, speakingCredit(session) == nil {
+                KindPill(sign: sign)
             }
             if session.isNoMemory { NoMemoryPill() }
 
@@ -450,21 +497,8 @@ struct SessionDetailView: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
 
-            if environment.capabilities.isGuest, session.kind == .ultrafast {
-                // A guest's ultra-fast chat spends their month instead of the plan; read again when
-                // a reply ends.
-                Button {
-                    environment.router.push(.usage)
-                } label: {
-                    // Silent while there is plenty left: the Usage app has the number.
-                    if let credit = environment.offer.creditDisplay, credit.allowance.isRunningLow {
-                        CreditBadge(display: credit)
-                    }
-                }
-                .buttonStyle(.plain)
-                .fixedSize(horizontal: true, vertical: false)
-                .task(id: isWorking(session)) { await environment.refreshOffer() }
-            } else if let usage = usageStore.usage, planBadgeKind(session).shows(usage) {
+            // A guest's ultra-fast chat spends their month instead of the plan.
+            if !spendsMonth(session), let usage = usageStore.usage, planBadgeKind(session).shows(usage) {
                 // Tapping the figure opens the Usage app, as the web's badge does. Which plan it
                 // reads follows the session's model.
                 Button {

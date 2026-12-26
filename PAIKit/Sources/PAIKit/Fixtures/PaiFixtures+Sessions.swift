@@ -88,12 +88,17 @@ extension PaiFixtures {
         return "[ { \(fields.joined(separator: ", ")) } ]"
     }
 
-    /// `GET /api/usage/credit` for a guest: `-PaiFixtureCredit paused` answers the paused month.
-    public static func guestCredit(enabled: Bool, paused: Bool) -> String {
+    /// `GET /api/usage/credit` for a guest: a month past the warning, the paused one
+    /// (`-PaiFixtureCreditPaused`) or a hardly used one (`-PaiFixtureCreditFresh`).
+    public static func guestCredit(enabled: Bool, paused: Bool, fresh: Bool = false) -> String {
+        func month(_ state: String, _ percent: Int, _ level: String) -> String {
+            #"{ "state": "\#(state)", "percent": \#(percent), "level": "\#(level)", "#
+                + #""resets_at": "2026-09-01T00:00:00+00:00" }"#
+        }
         let share =
             paused
-            ? #"{ "state": "paused", "percent": 300, "level": "red", "resets_at": "2026-09-01T00:00:00+00:00" }"#
-            : #"{ "state": "warning", "percent": 83, "level": "orange", "resets_at": "2026-09-01T00:00:00+00:00" }"#
+            ? month("paused", 300, "far_over")
+            : fresh ? month("ok", 3, "on_pace") : month("warning", 83, "slightly_over")
         return "{ \"enabled\": \(enabled), \"share\": \(enabled ? share : "null") }"
     }
 
@@ -214,8 +219,8 @@ extension PaiFixtures {
         }
         """#
 
-    /// The session list with ``sessionReady`` as a guest's ultra-fast chat: no process, no folder,
-    /// the model its last reply came from.
+    /// The session list with ``sessionReady`` as an ultra-fast chat (no process, no folder, the
+    /// model its last reply came from) above an ordinary session.
     public static var ultrafastSessions: String {
         var chat = sessionReady
         for (old, new) in [
@@ -229,7 +234,7 @@ extension PaiFixtures {
         ] {
             chat = chat.replacingOccurrences(of: old, with: new)
         }
-        return "[\(chat)]"
+        return "[\(chat), \(sessionStarting)]"
     }
 
     /// `blocked` on `vm`, a numbered menu with three options — the blocker case the app has to

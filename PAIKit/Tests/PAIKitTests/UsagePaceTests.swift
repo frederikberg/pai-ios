@@ -182,12 +182,12 @@ final class UsageDisplayTests: XCTestCase {
         XCTAssertEqual(window.paceDescription, "15 points over a steady pace of 50%")
     }
 
-    /// A guest's answer decodes off the wire, the badge says what is left in its forecast colour,
+    /// A guest's answer decodes off the wire, the badge says what is used in its forecast colour,
     /// and the plan's warning stands without a share. An owner's answer has no guest block.
     func testAGuestAnswerDecodesAndReadsAsOneNumberAndAWarning() async throws {
         let guest = try JSONDecoder().decode(Usage.self, from: Data(PaiFixtures.usageGuest.utf8)).guest
         let display = GuestUsageDisplay(try XCTUnwrap(guest))
-        XCTAssertEqual(display.allowance?.sentence(), "Claude: 38% left this week")
+        XCTAssertEqual(display.allowance?.sentence(), "Claude: 62% used this week")
         XCTAssertEqual(display.tone, .yellow)
         XCTAssertTrue(display.showsPlanAlert)
         XCTAssertTrue(display.summary.hasSuffix("The plan itself is nearly full: its 5-hour window"))
@@ -202,7 +202,7 @@ final class UsageDisplayTests: XCTestCase {
         XCTAssertNil(owner.guest)
     }
 
-    func testTheBudgetWithTheLeastLeftIsNamedAndNothingLeftMeansNothing() throws {
+    func testTheMostUsedBudgetIsNamedAndTheEndsStayHonest() throws {
         func share(_ percent: Double) -> GuestShare? {
             try? JSONDecoder().decode(
                 GuestShare.self,
@@ -220,11 +220,26 @@ final class UsageDisplayTests: XCTestCase {
             GuestCreditShare(state: state, percent: percent, level: .onPace, resetsAt: "2027-01-01T00:00:00+00:00")
         }
 
-        XCTAssertEqual(say(84, month: month(20)), "Claude: 16% left this week")
-        XCTAssertEqual(say(84, month: month(84)), "Ultra-fast: 16% left this month", "the hard stop among equals")
-        XCTAssertEqual(say(99.4, month: nil), "Claude: 1% left this week")
-        XCTAssertEqual(say(312, month: nil), "Claude: 0% left this week")
+        XCTAssertEqual(say(84, month: month(20)), "Claude: 84% used this week")
+        XCTAssertEqual(say(84, month: month(84)), "Ultra-fast: 84% used this month", "the hard stop among equals")
+        XCTAssertEqual(say(0, month: nil), "Claude: 0% used this week")
+        XCTAssertEqual(say(0.2, month: nil), "Claude: 1% used this week")
+        XCTAssertEqual(say(99.6, month: nil), "Claude: 99% used this week")
+        XCTAssertEqual(say(312, month: nil), "Claude: 100% used this week")
         XCTAssertEqual(say(10, month: month(80, state: "paused")), "Ultra-fast: paused until 1 January")
+    }
+
+    /// The quiet places speak of the month on the server's word, of any other budget from 80% on.
+    func testWhenABudgetIsSpokenOf() {
+        func month(_ percent: Double, state: String) -> Allowance {
+            .ultrafast(
+                GuestCreditShare(state: state, percent: percent, level: .onPace, resetsAt: "2027-01-01T00:00:00+00:00"))
+        }
+        XCTAssertFalse(month(85, state: "ok").isMuchUsed)
+        XCTAssertTrue(month(70, state: "warning").isMuchUsed)
+        XCTAssertFalse(Allowance(budget: .week, percentUsed: 79, level: .onPace).isMuchUsed)
+        XCTAssertTrue(Allowance(budget: .week, percentUsed: 80, level: .onPace).isMuchUsed)
+        XCTAssertTrue(Allowance(budget: .week, percentUsed: 40, level: .over).isMuchUsed)
     }
 
     func testNothingReportedMeansNoRows() async {

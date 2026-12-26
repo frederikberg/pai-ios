@@ -25,7 +25,7 @@ note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clam
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
 camera-import-result me-screens session-filters new-session-usage usage-guest guest-ultrafast feedback quick-actions apps settings-owner settings-guest sleep-mode
 reminders-feed reminders-scheduler me-where todos-screens report-bar goes-along start-root session-actions app-switch arrival-banner
-encryption trainer"
+encryption trainer kinds"
 # The iPad's sections, and what a run on one does when it is asked for nothing else. A phone runs
 # none of them.
 IPAD_SECTIONS="ipad-landscape ipad-portrait ipad-narrow ipad-sheets"
@@ -693,11 +693,53 @@ if want usage-guest; then
   # A guest's Usage app (the guests' share with its explanation, the plan's windows underneath, the
   # warning for a nearly full plan) and the new-session screen's badge with the number and the sign.
   screenshot usage-guest -PaiFixtureRoute usage -PaiFixtureRole guest
-  fact_assert usage-guest usageGuest "Claude: 38% left this week"
+  fact_assert usage-guest usageGuest "Claude: 62% used this week"
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot usage-guest-badge -PaiFixtureRoute createSession -PaiFixtureRole guest
   fact_assert usage-guest-badge planUsageBadge shown
   xcrun simctl terminate "$udid" "$bundle" || true
+fi
+
+# What marks a session of a special kind and how budgets are said: the list with an ultra-fast row,
+# its chat's header before and after the month's warning, the new-session screen with ultra-fast
+# chosen and on the default, and the usage page. Each at the default and the largest text size, on
+# either device family.
+if want kinds; then
+  kinds_screen() {
+    local name=$1
+    shift
+    screenshot "$name" "$@"
+  }
+  kinds_done() { xcrun simctl terminate "$udid" "$bundle" || true; }
+
+  for size in "" -xl; do
+    [ -z "$size" ] || xcrun simctl ui "$udid" content_size accessibility-extra-extra-extra-large
+    kinds_screen "kinds-list$size" -PaiFixtureRole guest -PaiFixtureUltrafastSession
+    kinds_done
+    kinds_screen "kinds-chat-mark$size" -PaiFixtureRole guest -PaiFixtureRoute session -PaiFixtureUltrafastSession \
+      -PaiFixtureCreditFresh
+    kinds_done
+    kinds_screen "kinds-chat-warning$size" -PaiFixtureRole guest -PaiFixtureRoute session -PaiFixtureUltrafastSession
+    kinds_done
+    kinds_screen "kinds-chat-owner$size" -PaiFixtureRoute session -PaiFixtureUltrafastSession
+    kinds_done
+    kinds_screen "kinds-new-ultrafast$size" -PaiFixtureRole guest -PaiFixtureRoute createSession \
+      -PaiFixtureNewSessionType ultrafast -PaiFixtureNewSessionEmpty -PaiFixtureCreditFresh
+    fact_assert "kinds-new-ultrafast$size" newSessionType ultrafast
+    fact_assert "kinds-new-ultrafast$size" kindStrip shown
+    fact_assert "kinds-new-ultrafast$size" creditBadge "Ultra-fast: 3% used this month"
+    kinds_done
+    kinds_screen "kinds-new-default$size" -PaiFixtureRole guest -PaiFixtureRoute createSession -PaiFixtureNewSessionEmpty
+    fact_assert "kinds-new-default$size" newSessionType ns-anna
+    fact_assert "kinds-new-default$size" kindStrip ""
+    kinds_done
+    kinds_screen "kinds-usage-guest$size" -PaiFixtureRole guest -PaiFixtureRoute usage
+    fact_assert "kinds-usage-guest$size" usageGuest "Claude: 62% used this week"
+    kinds_done
+    kinds_screen "kinds-usage-owner$size" -PaiFixtureRoute usage
+    kinds_done
+  done
+  xcrun simctl ui "$udid" content_size large
 fi
 
 # A guest's ultra-fast and their quick actions: the new-session screen with its month and the space
@@ -712,7 +754,7 @@ if want guest-ultrafast; then
   guest_done() { xcrun simctl terminate "$udid" "$bundle" || true; }
 
   guest_screen guest-new-ultrafast -PaiFixtureRoute createSession -PaiFixtureNewSessionType ultrafast
-  fact_assert guest-new-ultrafast creditBadge "Ultra-fast: 17% left this month"
+  fact_assert guest-new-ultrafast creditBadge "Ultra-fast: 83% used this month"
   fact_assert guest-new-ultrafast newSessionType ultrafast
   guest_done
   guest_screen guest-new-chat -PaiFixtureRoute createSession -PaiFixtureNewSessionType ultrafast -PaiFixtureUltrafastOff

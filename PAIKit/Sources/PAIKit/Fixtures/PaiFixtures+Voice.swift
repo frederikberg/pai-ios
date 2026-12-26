@@ -34,8 +34,11 @@ extension PaiFixtures {
         """#
 
     /// ``drafts`` with the fixture session's own text replaced (`-PaiFixtureDraftText`) and the
-    /// new-session draft's type chosen (`-PaiFixtureNewSessionType`).
-    static func draftsReplacing(sessionText: String?, newSessionType: String?) -> String {
+    /// new-session draft's type chosen (`-PaiFixtureNewSessionType`) or the whole draft emptied
+    /// (`-PaiFixtureNewSessionEmpty`).
+    static func draftsReplacing(sessionText: String?, newSessionType: String?, newSessionEmpty: Bool = false)
+        -> String
+    {
         var body = drafts
         // A device keeps the draft it last reconciled with and adopts a server row only when its
         // version is higher, so a changed row needs a version above any an earlier launch served.
@@ -51,6 +54,11 @@ extension PaiFixtures {
             // says, so a draft that chooses a type carries none.
             body = body.replacingOccurrences(of: newDraftWorkingDirLiteral, with: #""working_dir": null"#)
         }
+        if newSessionEmpty {
+            body = body.replacingOccurrences(of: newDraftTextLiteral, with: #""text": """#)
+            body = body.replacingOccurrences(of: newDraftVersionLiteral, with: "\"version\": \(version)")
+            body = body.replacingOccurrences(of: newDraftWorkingDirLiteral, with: #""working_dir": null"#)
+        }
         return body
     }
 
@@ -58,6 +66,7 @@ extension PaiFixtures {
         (try? JSONEncoder().encode(text)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
+    private static let newDraftTextLiteral = #""text": "Check whether the ""#
     private static let sessionDraftVersionLiteral = #""version": 7"#
     private static let newDraftWorkingDirLiteral = #""working_dir": "/home/frederik/Programming/pai-cloud""#
     private static let newDraftVersionLiteral = #""version": 12"#

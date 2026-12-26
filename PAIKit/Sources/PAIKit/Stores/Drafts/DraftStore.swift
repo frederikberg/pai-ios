@@ -398,6 +398,14 @@ public final class DraftStore {
         var entry = draft(for: key)
         entry.text = ""
         entry.previousText = nil
+        // The choices belonged to the session this message starts, as on the row the send clears.
+        if key == DraftKey.newSession {
+            entry.sessionType = nil
+            entry.workingDir = nil
+            entry.model = nil
+            entry.thinking = nil
+            entry.noMemory = nil
+        }
         drafts[key] = entry
         localRevision[key, default: 0] += 1
         if currentOp[key] != nil {
@@ -582,6 +590,13 @@ public final class DraftStore {
                 adopted.thinking = row.thinking
                 adopted.noMemory = row.noMemory
                 adopted.knownVersion = row.version
+                // A new-session row with nothing in it is no session being started: its choices,
+                // or their absence, never change what this device shows.
+                if row.key == DraftKey.newSession, row.text.isEmpty, row.attachments.isEmpty {
+                    for field in DraftField.allCases where field != .text {
+                        field.copy(from: entry, into: &adopted)
+                    }
+                }
                 if isClean {
                     entry = adopted
                     changed = true

@@ -3,14 +3,15 @@ import Foundation
 import PAIKit
 
 /// Writes a launch choice into the shared `DraftKey.newSession` draft ahead of navigating there —
-/// the same draft `CreateSessionView` restores from on appear, so a shortcut arrives exactly as
-/// if the user had tapped the picker themselves, and text they were already composing survives it.
+/// and asks the new-session screen for that kind, so a shortcut arrives as if the person had
+/// tapped the picker themselves, and text they were already composing survives it.
 ///
 /// Reads through a standalone client rather than `AppEnvironment.Connection`, the same way
 /// ``NoteEntityQuery`` does: an intent can run while the app is not in the foreground yet, before
 /// anything holding a live `DraftStore` exists.
 enum NewSessionLaunchChoice {
     static func persist(sessionType: String?, workingDir: String?) async {
+        if let sessionType { await NewSessionAsk.shared.ask(sessionType) }
         guard let client = await AppEnvironment.standaloneClient() else { return }
         let existingText = (try? await client.getDrafts())?.first { $0.key == DraftKey.newSession }?.text ?? ""
         _ = try? await client.putDraft(

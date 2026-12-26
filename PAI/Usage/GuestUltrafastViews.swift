@@ -1,22 +1,37 @@
 import PAIKit
 import SwiftUI
 
-/// The few words of a guest's month of ultra-fast that fit a header: never an amount of money.
+/// The month's sentence in the place of an ultra-fast chat's kind mark, once the month has to be
+/// spoken of: the same capsule in the colour of its level.
 struct CreditBadge: View {
     let display: GuestCreditDisplay
 
     var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: Sign.ultrafast.filled)
-                .foregroundStyle(PaiPalette.surface500)
-            Text(display.label)
-                .foregroundStyle(display.tone.color)
+        Label(display.label, systemImage: Sign.ultrafast.symbol)
+            .labelStyle(.titleAndIcon)
+            .font(PaiTypography.captionEmphasized.font)
+            .monospacedDigit()
+            .foregroundStyle(display.tone.wordColor)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(display.tone.wordColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(display.label)
+            .accessibilityIdentifier("credit-badge")
+    }
+}
+
+extension UsagePaceTone {
+    /// The tone as words: the system's yellow and orange cannot be read as text on a light ground.
+    var wordColor: Color {
+        switch self {
+        case .green: return PaiPalette.Hue.green
+        case .yellow, .orange: return PaiPalette.Semantic.warningText
+        case .red: return PaiPalette.Semantic.errorText
+        case .neutral: return PaiPalette.Semantic.textMuted
         }
-        .monospacedDigit()
-        .lineLimit(1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(display.label)
-        .accessibilityIdentifier("credit-badge")
     }
 }
 

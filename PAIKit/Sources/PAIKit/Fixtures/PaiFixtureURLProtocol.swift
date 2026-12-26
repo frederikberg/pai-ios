@@ -126,12 +126,14 @@
             if method == "GET", path == "/api/drafts",
                 PaiFixtureLaunch.requestedDraftText(arguments: arguments) != nil
                     || PaiFixtureLaunch.requestedNewSessionType(arguments: arguments) != nil
+                    || PaiFixtureLaunch.newSessionEmpty(arguments: arguments)
             {
                 return Match(status: 200) {
                     PaiFixtures.data(
                         PaiFixtures.draftsReplacing(
                             sessionText: PaiFixtureLaunch.requestedDraftText(arguments: arguments),
-                            newSessionType: PaiFixtureLaunch.requestedNewSessionType(arguments: arguments)))
+                            newSessionType: PaiFixtureLaunch.requestedNewSessionType(arguments: arguments),
+                            newSessionEmpty: PaiFixtureLaunch.newSessionEmpty(arguments: arguments)))
                 }
             }
             // Playback: the manifest is a refusal under `-PaiFixturePlayback error`, the audio a silent file.
@@ -203,6 +205,9 @@
                     method: method, path: path, guest: PaiFixtureLaunch.requestedRole(arguments: arguments) == "guest")
             {
                 return Match(status: 200) { answer }
+            }
+            if method == "GET", path == "/api/sessions", PaiFixtureLaunch.ultrafastSession(arguments: arguments) {
+                return Match(status: 200) { PaiFixtures.data(PaiFixtures.ultrafastSessions) }
             }
             if PaiFixtureLaunch.requestedRole(arguments: arguments) == "guest",
                 let answer = guestRoute(method: method, path: path, arguments: arguments)
@@ -276,9 +281,8 @@
             case ("GET", "/api/agents"): body = PaiFixtures.guestAgents(ultrafast: ultrafast)
             case ("GET", "/api/usage/credit"):
                 body = PaiFixtures.guestCredit(
-                    enabled: ultrafast, paused: PaiFixtureLaunch.creditPaused(arguments: arguments))
-            case ("GET", "/api/sessions") where PaiFixtureLaunch.ultrafastSession(arguments: arguments):
-                body = PaiFixtures.ultrafastSessions
+                    enabled: ultrafast, paused: PaiFixtureLaunch.creditPaused(arguments: arguments),
+                    fresh: PaiFixtureLaunch.creditFresh(arguments: arguments))
             case ("POST", "/api/messages") where PaiFixtureLaunch.refusesSend(arguments: arguments):
                 return Match(status: 409) {
                     PaiFixtures.data(
