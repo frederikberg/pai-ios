@@ -22,6 +22,10 @@ public final class SessionOfferStore {
     /// The namespace last picked on this phone for a chat or a report, by slug.
     public private(set) var chosenSpace: String?
 
+    /// Why the server refused the last new chat, until the next send. The new-session screen shows
+    /// it: as a sheet, it covers the toasts.
+    public var newChatRefusal: String?
+
     @ObservationIgnored private let storage: SettingsKeyValueStore?
 
     public init(storage: SettingsKeyValueStore?) {
@@ -75,6 +79,7 @@ public final class SessionOfferStore {
         guestTypes = nil
         credit = nil
         chosenSpace = nil
+        newChatRefusal = nil
         storage?.setValue([SessionType]?.none, forKey: Self.storageKey)
         storage?.setValue(String?.none, forKey: GuestSpace.storageKey)
     }
