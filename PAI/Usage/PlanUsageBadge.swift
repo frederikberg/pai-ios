@@ -169,7 +169,7 @@ struct GuestMistralUsageBadge: View {
                     Text(percent).foregroundStyle(display.tone.color)
                 }
                 if display.showsPlanAlert {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(systemName: Sign.warning.symbol)
                         .foregroundStyle(PaiPalette.red500)
                 }
             }

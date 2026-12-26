@@ -83,7 +83,7 @@ struct SessionLinksStrip: View {
         return Button {
             isShowingWorkers = true
         } label: {
-            chipLabel(WorkersPresenter.label(count: rows.count), systemImage: "person.2", waiting: waiting)
+            chipLabel(WorkersPresenter.label(count: rows.count), systemImage: Sign.subagents.symbol, waiting: waiting)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(WorkersPresenter.chipDescription(count: rows.count, waiting: waiting))
