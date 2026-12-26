@@ -1,53 +1,32 @@
 import PAIKit
 import SwiftUI
 
-/// A session's open items, pinned above its transcript, or the slot's above the New Session
-/// composer (under the "Takes over" line, ``TakesOverLine``). Folded to one row by default: "12 open · 3 decisions · 9 suggestions · 2 picked · 1
+/// A session's open items, pinned above its transcript. Folded to one row by default: "12 open · 3 decisions · 9 suggestions · 2 picked · 1
 /// blocks", Add to message and Show. Open, it lists at most half the container, scrolling, with
 /// rows drawn lazily: free items first, then one sub-head per report (a tap opens the report); one
 /// line per item (label, title, state), and a tap unfolds its card in place, one at a time. Above
 /// ten items a filter row appears. Open or folded is kept per owner on this device. Draws nothing
 /// while nothing is open.
 struct SessionItemsPin: View {
-    enum Owner: Equatable {
-        case session(String)
-        case slot
-
-        var key: String {
-            switch self {
-            case .session(let id): id
-            case .slot: "slot"
-            }
-        }
-    }
-
     @Environment(AppEnvironment.self) private var environment
     @AppStorage("itemPinsOpen") private var openPins = ""
     @State private var filter: OpenItemPinFilter = .all
     @State private var expandedID: String?
     @State private var transferring: OpenItem?
 
-    let owner: Owner
+    let sessionID: String
 
     private var store: OpenItemsStore? { environment.connection?.openItems }
 
     private var scope: [OpenItem] {
-        guard let store else { return [] }
-        switch owner {
-        case .session(let id): return store.items(ofSession: id)
-        case .slot: return store.slotItems
-        }
+        store?.items(ofSession: sessionID) ?? []
     }
 
-    private var isOpen: Bool { openPins.split(separator: " ").contains(Substring(owner.key)) }
+    private var isOpen: Bool { openPins.split(separator: " ").contains(Substring(sessionID)) }
 
-    /// Who the lines go to: the owner the items carry, or the slot.
+    /// Who the lines go to: the owner the items carry, else this session.
     private func addTarget(_ items: [OpenItem]) -> OpenItemOwner {
-        if let first = items.first { return first.owner }
-        switch owner {
-        case .session(let id): return OpenItemOwner(kind: .session, sessionId: id)
-        case .slot: return OpenItemOwner(kind: .new)
-        }
+        items.first?.owner ?? OpenItemOwner(kind: .session, sessionId: sessionID)
     }
 
     var body: some View {
@@ -76,7 +55,7 @@ struct SessionItemsPin: View {
 
     private func toggle() {
         var ids = Set(openPins.split(separator: " ").map(String.init))
-        if ids.contains(owner.key) { ids.remove(owner.key) } else { ids.insert(owner.key) }
+        if ids.contains(sessionID) { ids.remove(sessionID) } else { ids.insert(sessionID) }
         openPins = ids.sorted().joined(separator: " ")
     }
 

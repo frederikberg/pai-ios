@@ -204,7 +204,15 @@ struct ReportViewerScreen: View {
         guard let model = reader, let connection = environment.connection else { return }
         let store = model.reader.current
         let id = store.reportID
-        guard await store.setArchived(archived) else { return }
+        // An archived report goes along with no message; Undo puts it back into the one it was in.
+        let inSlot = archived && store.report?.owner.kind == .new
+        var removal: GoesAlongStore.TakenOff?
+        if inSlot { removal = await connection.goesAlong.takeOff([.report(id)]) }
+        let taken = removal
+        guard await store.setArchived(archived) else {
+            await taken?.undo()
+            return
+        }
         let leavesView = model.reader.paging.view.map { $0 == .archive ? !archived : archived } ?? archived
         let list = connection.reports
         connection.toasts.show(
@@ -212,6 +220,8 @@ struct ReportViewerScreen: View {
             action: ToastMessage.Action(label: "Undo") {
                 Task {
                     guard await store.setArchived(!archived) else { return }
+                    await taken?.undo()
+                    await store.refresh()
                     model.reader.paging.restore(id)
                     await list.load()
                 }

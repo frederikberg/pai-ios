@@ -11,8 +11,8 @@ import SwiftUI
 /// Its sections and words are ``InlineItemLayout``'s. Inside a reply (``init(inline:measured:)``)
 /// each section is pinned to the height the transcript measured for its row and the context is
 /// always shown; in a list (``init(item:onTransfer:)``) the card sizes itself, the title folds the
-/// context, and `onTransfer` adds Transfer to a free item; inside a reply a free item always has
-/// Transfer, and the card presents the transfer sheet itself.
+/// context, and `onTransfer` adds Move to… to a free item; inside a reply a free item always has
+/// it, and the card presents the sheet itself.
 struct OpenItemCard: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var contextShown = false

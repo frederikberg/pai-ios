@@ -439,6 +439,22 @@ public final class CreateSessionStore {
         applyPreselectionIfNeeded()
     }
 
+    /// Follows the type and folder of the New Session draft when something other than this screen's
+    /// own pickers changed them: a report that joins the message brings its folder or space, and
+    /// taking it off takes that out again.
+    public func adopt(sessionType: String?, workingDir: String?) {
+        if isGuest {
+            if let sessionType { selectSessionType(sessionType) }
+            self.workingDir = workingDir
+        } else if let workingDir {
+            selectWorkingDir(workingDir)
+        } else if let sessionType {
+            selectSessionType(sessionType)
+        } else {
+            selectWorkingDir(nil)
+        }
+    }
+
     /// Hands the first message to `outbox` and returns at once.
     ///
     /// **Nothing here waits for the network**, and that is the contract rather than an

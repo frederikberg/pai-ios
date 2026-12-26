@@ -186,7 +186,7 @@ public enum InlineItemLayout {
         case .ownWords: "Other…"
         case .todo: "Todo"
         case .dismiss: "Dismiss"
-        case .transfer: "⇄ Transfer"
+        case .transfer: "⇄ \(Sign.moveTo.name)"
         }
     }
 

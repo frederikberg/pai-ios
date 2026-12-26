@@ -24,7 +24,7 @@ new-session-landing notes-filtering notifications-filter scheduler-task-push set
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
 camera-import-result me-screens session-filters new-session-usage usage-guest guest-ultrafast feedback quick-actions apps settings-owner settings-guest sleep-mode
-reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions app-switch arrival-banner
+reminders-feed reminders-scheduler me-where todos-screens report-bar goes-along start-root session-actions app-switch arrival-banner
 encryption trainer"
 # The iPad's sections, and what a run on one does when it is asked for nothing else. A phone runs
 # none of them.
@@ -799,6 +799,19 @@ if want report-bar; then
   screenshot report-bar -PaiFixtureRoute report
   fact_assert report-bar reportBar "bar,0"
   xcrun simctl terminate "$udid" "$bundle" || true
+  # The same report in no session, on the next new session's message, and in a closed session.
+  for owner in none slot closed; do
+    screenshot "report-bar-$owner" -PaiFixtureRoute report -PaiFixtureReportOwner "$owner"
+    xcrun simctl terminate "$udid" "$bundle" || true
+  done
+fi
+
+if want goes-along; then
+  # New Session with nothing, one report, and two reports beside a question going along.
+  for things in 0 1 3; do
+    screenshot "goes-along-$things" -PaiFixtureRoute createSession -PaiFixtureGoesAlong "$things"
+    xcrun simctl terminate "$udid" "$bundle" || true
+  done
 fi
 
 if want scheduler-task-push; then

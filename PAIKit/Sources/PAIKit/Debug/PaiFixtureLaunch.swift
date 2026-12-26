@@ -436,6 +436,16 @@
             value(for: "-PaiFixtureReportProblem", in: arguments)
         }
 
+        /// `-PaiFixtureGoesAlong 1|3`: this many things go along with the next new session.
+        public static func requestedGoesAlong(arguments: [String] = ProcessInfo.processInfo.arguments) -> Int? {
+            value(for: "-PaiFixtureGoesAlong", in: arguments).flatMap { Int($0) }
+        }
+
+        /// `-PaiFixtureReportOwner none|slot|closed`: where the report is, instead of its running session.
+        public static func requestedReportOwner(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
+            value(for: "-PaiFixtureReportOwner", in: arguments)
+        }
+
         /// `-PaiFixtureRole guest`: the corpus answers as a guest signed in, with the guest's settings
         /// schema. Absent is the owner.
         public static func requestedRole(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {

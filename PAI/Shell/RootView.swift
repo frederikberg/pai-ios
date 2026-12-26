@@ -1052,12 +1052,12 @@ struct RootView: View {
                 onReportsChanged: {
                     [
                         weak reports = connection.reports, weak openItems = connection.openItems,
-                        weak slotReports = connection.slotReports
+                        weak goesAlong = connection.goesAlong
                     ] in
                     Task {
                         await reports?.refreshFacets()
                         await openItems?.refresh()
-                        await slotReports?.refresh()
+                        await goesAlong?.refresh()
                     }
                 },
                 onAlarmChanged: { [weak ringing = connection.ringingAlarms] in
@@ -1068,7 +1068,7 @@ struct RootView: View {
                     [
                         weak sessions = connection.sessions, weak reports = connection.reports,
                         weak openItems = connection.openItems, weak sessionItems = connection.sessionItems,
-                        weak ringing = connection.ringingAlarms, weak slotReports = connection.slotReports
+                        weak ringing = connection.ringingAlarms, weak goesAlong = connection.goesAlong
                     ] in
                     sessions?.requestSync()
                     openItems?.retryPicks()
@@ -1077,7 +1077,7 @@ struct RootView: View {
                         await reports?.refreshFacets()
                         await openItems?.refresh()
                         await sessionItems?.refresh()
-                        await slotReports?.refresh()
+                        await goesAlong?.refresh()
                     }
                 },
                 onDisconnected: {}

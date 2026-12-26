@@ -209,6 +209,19 @@
             {
                 return answer
             }
+            if method == "GET", let things = PaiFixtureLaunch.requestedGoesAlong(arguments: arguments) {
+                if path == "/api/dynamic-reports", query.contains(where: { $0.name == "owner" }) {
+                    return Match(status: 200) { PaiFixtures.slotReports(things: things) }
+                }
+                if path == "/api/open-items", query.isEmpty {
+                    return Match(status: 200) { PaiFixtures.slotOpenItems(things: things) }
+                }
+            }
+            if method == "GET", let owner = PaiFixtureLaunch.requestedReportOwner(arguments: arguments),
+                path.hasPrefix("/api/dynamic-reports/"), path.split(separator: "/").count == 3
+            {
+                return Match(status: 200) { PaiFixtures.dynamicReportDetail(owner: owner) }
+            }
             // One session's items in every state, for the cards inside its replies.
             if method == "GET", path == "/api/open-items", query.contains(where: { $0.name == "owner" }) {
                 return Match(status: 200) { PaiFixtures.data(PaiFixtures.sessionOpenItems) }

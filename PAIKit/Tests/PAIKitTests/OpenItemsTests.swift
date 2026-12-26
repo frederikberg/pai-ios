@@ -46,12 +46,18 @@ final class OpenItemsTests: XCTestCase {
         XCTAssertEqual(AddToMessage.of([item("D1")], draft: "", canWrite: true).phase, .disabled)
     }
 
+    func testAReportInNoSessionCountsItsPicksBeforeTheyHaveNumbers() {
+        let parked = OpenItem(id: "i", title: "Q", pick: "yes", owner: OpenItemOwner(kind: .nobody))
+        XCTAssertEqual(AddToMessage.of([parked], draft: "", canWrite: true, joins: true).phase, .add(1))
+        XCTAssertEqual(AddToMessage.of([parked], draft: "", canWrite: true).phase, .disabled)
+    }
+
     func testSuggestionLinesUseTheSPrefix() {
         XCTAssertEqual(
             AnswerLines.itemAnswers(in: "S5: do it\nD7 (long title): no\nSx: nope"), ["S5": "do it", "D7": "no"])
     }
 
-    // MARK: Groups and the slot
+    // MARK: Groups
 
     func testTheTabGroupsAReportApartFromFreeItemsAndPutsTheNewestFirst() {
         let items = [
@@ -64,27 +70,6 @@ final class OpenItemsTests: XCTestCase {
         XCTAssertEqual(sections.needsYou.map(\.id), ["report:new", "report:old"])
         XCTAssertEqual(sections.needsYou.first?.items.map(\.label), ["D2", "D3"])
         XCTAssertEqual(sections.youCould.map(\.id), ["report:new"])
-    }
-
-    func testTheSlotLineCountsReportsOnceAndSaysNothingWhenEmpty() {
-        XCTAssertNil(SlotTakeover.line(items: [item("D1")], reports: []))
-        let items = [
-            item("D1", report: "r", session: nil), item("S2", report: "r", session: nil), item("D3", session: nil),
-        ]
-        XCTAssertEqual(SlotTakeover.line(items: items, reports: []), "Takes over: 1 report · 3 items")
-    }
-
-    func testTheSlotListsEachParkedReportOnceAndTheFreeItemsApart() {
-        let items = [
-            item("D1", report: "r", session: nil), item("S2", report: "r", session: nil), item("D3", session: nil),
-            item("D4", report: "elsewhere"),
-        ]
-        let contents = SlotContents(items: items, reports: [])
-        XCTAssertEqual(contents.reports.map(\.id), ["r"])
-        XCTAssertEqual(contents.reports.first?.openItems, 2)
-        XCTAssertEqual(contents.freeItems.map(\.label), ["D3"])
-        XCTAssertEqual(contents.itemCount, 3)
-        XCTAssertTrue(SlotContents(items: [item("D4")], reports: []).isEmpty)
     }
 
     func testTheBadgeLeavesAZeroPartOut() {
