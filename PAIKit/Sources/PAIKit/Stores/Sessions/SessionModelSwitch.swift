@@ -47,7 +47,8 @@ public enum SessionModelSwitch {
         // A session on another engine names its route, not the provider's model id its replies
         // report: the entry's own label, else the route read off the id.
         if let alias = live?.model ?? session.model, isOtherEngineAlias(alias) {
-            return catalog.models.first { $0.id == alias }?.label ?? aliasLabel(alias)
+            let entry = catalog.models.first { $0.id == alias }
+            return entry?.badgeLabel ?? entry?.label ?? aliasLabel(alias)
         }
         // An ultra-fast session names its model by the id the last reply came from.
         if session.kind == .ultrafast,
@@ -79,6 +80,15 @@ public enum SessionModelSwitch {
 
     private static func isOtherEngineAlias(_ alias: String) -> Bool {
         SessionModelInfo.engine(forId: alias) != SessionModelInfo.claudeEngine
+    }
+
+    /// Whose allowance the session draws on, from the entry of the model it answers from next (a
+    /// switch in flight first, then the live model, then the launch name). `claude_plan` for a name
+    /// the catalogue has no entry for (a Claude alias, Default, an older server).
+    public static func billing(
+        _ session: Session, live: TranscriptStore.LiveSessionStatus?, catalog: SessionModelCatalog
+    ) -> String {
+        catalog.entry(currentAlias(session, live: live))?.billing ?? "claude_plan"
     }
 
     /// The entries a running session's picker lists: every Claude alias, and a route of another

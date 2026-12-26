@@ -98,6 +98,19 @@ actor FakeSessionListApi: SessionListApiClient {
         }
     }
 
+    private(set) var setHiddenCalls: [(sessionId: String, hidden: Bool)] = []
+    var setHiddenResult: Result<Session, PaiError> = .success(SessionFixture.make())
+
+    func setSetHiddenResult(_ result: Result<Session, PaiError>) { setHiddenResult = result }
+
+    func setHidden(sessionId: String, hidden: Bool) async throws -> Session {
+        setHiddenCalls.append((sessionId, hidden))
+        switch setHiddenResult {
+        case let .success(session): return session
+        case let .failure(error): throw error
+        }
+    }
+
     func setPinned(sessionId: String, pinned: Bool) async throws -> Session {
         setPinnedCalls.append((sessionId, pinned))
         await gate.wait(for: "pin:\(sessionId)")
@@ -454,7 +467,9 @@ enum SessionFixture {
         closedUnexpectedly: Bool? = nil,
         closedAt: String? = nil,
         closeReason: String? = nil,
-        imagesAsText: Bool? = nil
+        imagesAsText: Bool? = nil,
+        hiddenAt: String? = nil,
+        startedBySessionId: String? = nil
     ) -> Session {
         Session(
             id: id,
@@ -499,7 +514,9 @@ enum SessionFixture {
             noMemory: noMemory,
             closedUnexpectedly: closedUnexpectedly,
             closedAt: closedAt,
-            closeReason: closeReason
+            closeReason: closeReason,
+            hiddenAt: hiddenAt,
+            startedBySessionId: startedBySessionId
         )
     }
 }

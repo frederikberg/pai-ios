@@ -371,7 +371,11 @@ struct SessionListView: View {
     }
 
     private var filtersAreSet: Bool {
-        sessions.hideClosed || sessions.machineFilter != nil
+        sessions.hideClosed || sessions.machineFilter != nil || sessions.showHidden
+    }
+
+    private var showHiddenBinding: Binding<Bool> {
+        Binding(get: { sessions.showHidden }, set: { sessions.setShowHidden($0) })
     }
 
     private var hideClosedBinding: Binding<Bool> {
@@ -387,6 +391,7 @@ struct SessionListView: View {
             chipScroller
             FiltersMenuButton(
                 hideClosed: hideClosedBinding,
+                showHidden: showHiddenBinding,
                 machine: machineBinding,
                 machines: showsMachineChoice ? machines.allMachines : [],
                 isSet: filtersAreSet
@@ -412,6 +417,11 @@ struct SessionListView: View {
                         sessions.setHideClosed(false)
                     }
                 }
+                if sessions.showHidden {
+                    ClearableChip(title: "Hidden shown", label: "Clear Hidden shown", id: "show-hidden-chip") {
+                        sessions.setShowHidden(false)
+                    }
+                }
                 TimeWindowChip(window: timeWindowBinding)
             }
             .padding(.horizontal, 12)
@@ -420,10 +430,11 @@ struct SessionListView: View {
     }
 }
 
-/// The sliders button beside the clock: "Hide closed sessions" and, with more than one machine,
-/// the machine choice. Drawn in the accent colour while either is set, like the clock.
+/// The sliders button beside the clock: "Hide closed sessions", "Show hidden" and, with more than one
+/// machine, the machine choice. Drawn in the accent colour while either is set, like the clock.
 private struct FiltersMenuButton: View {
     @Binding var hideClosed: Bool
+    @Binding var showHidden: Bool
     @Binding var machine: String?
     let machines: [Machine]
     let isSet: Bool
@@ -431,6 +442,7 @@ private struct FiltersMenuButton: View {
     var body: some View {
         Menu {
             Toggle("Hide closed sessions", isOn: $hideClosed)
+            Toggle("Show hidden", isOn: $showHidden)
             if !machines.isEmpty {
                 Picker("Machine", selection: $machine) {
                     Text("All machines").tag(String?.none)
@@ -519,7 +531,13 @@ private enum SessionSearchScope: Hashable {
 struct SessionRow: View {
     @Environment(SessionListStore.self) private var sessions
     @Environment(MachineStore.self) private var machines
+    @Environment(AppEnvironment.self) private var environment
     let row: SessionListRow
+
+    /// A dictation take is running into this session's composer.
+    private var isDictatedInto: Bool {
+        environment.connection?.voice.isRecording(draftKey: row.id) ?? false
+    }
 
     private var movedPill: String? {
         let target = row.session.transferredToSessionId.flatMap { sessions.session(withId: $0) }
@@ -536,8 +554,24 @@ struct SessionRow: View {
                 HStack(spacing: 6) {
                     Text(row.displayTitle)
                         .font(PaiTypography.body.font)
-                        .foregroundStyle(PaiPalette.Semantic.textPrimary)
+                        .foregroundStyle(row.isHidden ? PaiPalette.Semantic.textMuted : PaiPalette.Semantic.textPrimary)
                         .lineLimit(1)
+                    // A hidden row is in the list because Show hidden is on or a search found it.
+                    if row.isHidden {
+                        Image(systemName: "eye.slash")
+                            .font(PaiTypography.caption.font)
+                            .foregroundStyle(PaiPalette.Semantic.textFaint)
+                            .layoutPriority(1)
+                            .accessibilityLabel("Hidden from the list")
+                    }
+                    if isDictatedInto {
+                        Image(systemName: "mic.fill")
+                            .font(PaiTypography.caption.font)
+                            .foregroundStyle(PaiPalette.Semantic.errorText)
+                            .layoutPriority(1)
+                            .accessibilityLabel("Recording into this session")
+                            .accessibilityIdentifier("session-row-recording")
+                    }
                     if row.showsPin {
                         Image(systemName: Sign.pin.filled)
                             .font(PaiTypography.caption.font)

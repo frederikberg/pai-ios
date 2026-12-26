@@ -11,10 +11,35 @@ import SwiftUI
 /// the web keeps it even on its narrowest layout for that reason. The seven-day figure moves
 /// slowly but is the one that ends a week early when it runs out, and a percentage with no window
 /// named beside it is ambiguous about which of the two it is.
+///
+/// Which plan it shows follows the model the session answers from (`kind`): the Claude plan's two
+/// windows, the Mistral plan's week and month, or none for a model paid per use.
 struct PlanUsageBadge: View {
     let usage: Usage
+    var kind: PlanBadgeKind = .claude
 
     var body: some View {
+        switch kind {
+        case .none:
+            EmptyView()
+        case .mistral:
+            mistralBadge
+        case .claude:
+            claudeBadge
+        }
+    }
+
+    @ViewBuilder
+    private var mistralBadge: some View {
+        if let guest = usage.guestMistral {
+            GuestMistralUsageBadge(display: GuestMistralDisplay(guest))
+        } else if let mistral = usage.mistral {
+            MistralUsageBadge(display: MistralUsageDisplay(mistral))
+        }
+    }
+
+    @ViewBuilder
+    private var claudeBadge: some View {
         if let guest = usage.guest {
             GuestUsageBadge(display: GuestUsageDisplay(guest))
         } else if usage.fiveHour != nil || usage.sevenDay != nil {
@@ -89,6 +114,68 @@ struct GuestUsageBadge: View {
             .monospacedDigit()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(display.summary)
+            .accessibilityIdentifier("plan-usage-badge")
+        }
+    }
+}
+
+/// The mark that says a figure is the Mistral plan's, not Claude's.
+struct MistralMark: View {
+    var body: some View {
+        Text("M")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.orange)
+            .frame(width: 16, height: 16)
+            .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The Mistral plan for a session that runs on it: `M 1%/0.3% Fri 08:21` — the week, the month and
+/// when the week resets, each figure in the colour of its own pace. A figure not read yet is a dash.
+struct MistralUsageBadge: View {
+    let display: MistralUsageDisplay
+
+    var body: some View {
+        HStack(spacing: 4) {
+            MistralMark()
+            HStack(spacing: 0) {
+                Text(display.weekText).foregroundStyle(display.weekTone.color)
+                Text("/").foregroundStyle(display.monthTone.color)
+                Text(display.monthText).foregroundStyle(display.monthTone.color)
+            }
+            if let reset = display.resetText() {
+                Text(reset).foregroundStyle(PaiPalette.surface500)
+            }
+        }
+        .monospacedDigit()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(display.summary())
+        .accessibilityIdentifier("plan-usage-badge")
+    }
+}
+
+/// A guest's badge on a Mistral session: the guests' share of the Mistral week as one number, and a
+/// red triangle when the plan itself is nearly full. Mistral stops at the limit, so the spoken form
+/// says so once it is reached.
+struct GuestMistralUsageBadge: View {
+    let display: GuestMistralDisplay
+
+    var body: some View {
+        if !display.isEmpty {
+            HStack(spacing: 4) {
+                MistralMark()
+                if let percent = display.percentText {
+                    Text(percent).foregroundStyle(display.tone.color)
+                }
+                if display.showsPlanAlert {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(PaiPalette.red500)
+                }
+            }
+            .monospacedDigit()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(display.summary())
             .accessibilityIdentifier("plan-usage-badge")
         }
     }

@@ -481,6 +481,16 @@ public struct PaiApiClient: Sendable {
             window: nil)
     }
 
+    /// The workers one session started, hidden ones included: the list pages, so a worker older than
+    /// the pages loaded is found by the starter's id.
+    public func getWorkers(startedBy sessionId: String) async throws -> [Session] {
+        try await send(
+            path: "/api/sessions",
+            query: [
+                URLQueryItem(name: "started_by", value: sessionId), URLQueryItem(name: "limit", value: "100"),
+            ])
+    }
+
     /// The sessions whose id or conversation id matches `id`, across every namespace the caller
     /// may see: how a pasted session id is resolved.
     public func findSessions(id: String) async throws -> [Session] {
@@ -916,6 +926,17 @@ public struct PaiApiClient: Sendable {
             path: "/api/session/\(sessionId)",
             method: "PATCH",
             body: try Self.jsonBody(Body(pinned: pinned))
+        )
+    }
+
+    /// Hides the session from the list (`hidden_at` set) or shows it again; hiding also takes the pin
+    /// off. The answer is the whole session row.
+    public func setHidden(sessionId: String, hidden: Bool) async throws -> Session {
+        struct Body: Encodable { let hidden: Bool }
+        return try await send(
+            path: "/api/session/\(sessionId)",
+            method: "PATCH",
+            body: try Self.jsonBody(Body(hidden: hidden))
         )
     }
 

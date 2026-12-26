@@ -11,14 +11,45 @@ public struct SessionModelCatalog: Sendable, Equatable {
     /// What an ultra-fast session picks from; `nil` when the server does not say.
     public var ultrafast: UltraFastCatalog?
 
-    public init(models: [SessionModelInfo] = [], defaultModel: String? = nil, ultrafast: UltraFastCatalog? = nil) {
+    /// The picker's groups in the server's order; `nil` from a server that predates them.
+    public var groups: [SessionModelGroup]?
+    /// Whether the Mistral plan's models are on offer; `nil` from a server that predates it.
+    public var mistralOffer: MistralOffer?
+    /// What a new session starts on for this person; `nil` from a server that predates it.
+    public var start: SessionStartChoice?
+
+    public init(
+        models: [SessionModelInfo] = [], defaultModel: String? = nil, ultrafast: UltraFastCatalog? = nil,
+        groups: [SessionModelGroup]? = nil, mistralOffer: MistralOffer? = nil, start: SessionStartChoice? = nil
+    ) {
         self.models = models
         self.defaultModel = defaultModel
         self.ultrafast = ultrafast
+        self.groups = groups
+        self.mistralOffer = mistralOffer
+        self.start = start
     }
 
     public init(_ response: SessionModelsResponse) {
-        self.init(models: response.models, defaultModel: response.defaultModel, ultrafast: response.ultrafast)
+        self.init(
+            models: response.models, defaultModel: response.defaultModel, ultrafast: response.ultrafast,
+            groups: response.groups, mistralOffer: response.mistralOffer, start: response.start)
+    }
+
+    /// The groups with their entries, as a picker draws them.
+    public func sections(of entries: [SessionModelInfo]) -> [ModelPickerSection] {
+        ModelPickerSections.make(models: entries, groups: groups, offer: mistralOffer)
+    }
+
+    /// Whether `entry` can be picked right now (the Mistral plan's models follow the offer).
+    public func isOffered(_ entry: SessionModelInfo) -> Bool {
+        ModelPickerSections.isOffered(entry, offer: mistralOffer)
+    }
+
+    /// The entry of a model id, `nil` for one the catalogue does not list.
+    public func entry(_ id: String?) -> SessionModelInfo? {
+        guard let id else { return nil }
+        return models.first { $0.id == id }
     }
 
     /// What a new session's "Default" row reads: the default name with its version, as the

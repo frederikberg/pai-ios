@@ -18,6 +18,8 @@ public protocol SessionListApiClient: Sendable {
     func closeSession(sessionId: String) async throws -> CloseResponse
     /// Only reached through `SessionListStore.togglePinned(id:)` — see its doc comment.
     func setPinned(sessionId: String, pinned: Bool) async throws -> Session
+    /// Only reached through `SessionListStore.setHidden(id:hidden:)` — see its doc comment.
+    func setHidden(sessionId: String, hidden: Bool) async throws -> Session
 }
 
 extension PaiApiClient: SessionListApiClient {}
@@ -38,6 +40,9 @@ public struct SessionListRow: Sendable, Equatable, Identifiable {
     /// The session is pinned (`pinned_at` set) — the row draws a pin beside its title, as the
     /// web's row does.
     public let showsPin: Bool
+    /// The session is hidden (`hidden_at` set): it is in the list only because Show hidden is on or
+    /// a search is looking, and its row says so.
+    public let isHidden: Bool
     /// Already project-prefixed (`SessionListFormat.withProjectPrefix`) — the row never composes
     /// this itself.
     public let displayTitle: String
@@ -130,6 +135,9 @@ public final class SessionListStore {
     public private(set) var machineFilter: String?
     /// Whether sessions with a grey dot are left out, whichever scope is chosen.
     public private(set) var hideClosed = false
+    /// Whether sessions the reader hid (`hidden_at`) are drawn; off by default. A search shows them
+    /// whatever this says, since a search is a deliberate look.
+    public private(set) var showHidden = false
     /// Which view of the sessions the list shows — the ordinary list, everything including
     /// scheduled-task sessions, or only those. Independent of `machineFilter`; it re-filters
     /// whatever source is active rather than issuing a request, since every session already
@@ -194,6 +202,7 @@ public final class SessionListStore {
     private let storage: UserDefaults?
     static let scopeKey = "sessionListScope"
     static let hideClosedKey = "sessionListHideClosed"
+    static let showHiddenKey = "sessionListShowHidden"
     static let machineKey = "sessionListMachine"
     private var machineRestoreDone = false
 
@@ -209,6 +218,7 @@ public final class SessionListStore {
             scope = kept
         }
         hideClosed = storage?.bool(forKey: Self.hideClosedKey) ?? false
+        showHidden = storage?.bool(forKey: Self.showHiddenKey) ?? false
         self.debounceNanos = debounceNanos
         self.now = now
         self.orderSettler = SessionOrderSettler(timing: orderTiming)
@@ -247,8 +257,10 @@ public final class SessionListStore {
         // also active.
         // "Hide closed sessions" narrows whichever scope is chosen, and applies to search and
         // machine-filtered results alike because it sits after them.
+        let showsHidden = showHidden || isLooking
         let scoped = source.filter {
             scope.includes($0.session) && !(hideClosed && SessionListDomain.hasGreyDot($0.session))
+                && (showsHidden || !$0.session.isHidden)
         }
         // A subagent (opened from its parent's own subagents screen) or a supervisor (opened
         // from its worker's own menu) lands in this same synced store so a chat view can find it
@@ -272,6 +284,17 @@ public final class SessionListStore {
         }
     }
 
+    /// The reader is searching: a text or id query is typed. A hidden session is drawn then.
+    private var isLooking: Bool {
+        !filterQueryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Whether any loaded session is hidden and Show hidden is off: an empty list is then not "no
+    /// sessions yet".
+    private var holdsBackHidden: Bool {
+        !showHidden && syncedSessions.contains { $0.isHidden }
+    }
+
     /// `.loadingFirstResults` only, `.noMatchingSessions`/`.noSessionsYet` otherwise — driven by
     /// the raw typed text, not by whether a server request has actually gone out, matching the
     /// web exactly: the "No matching sessions" copy shows the instant there is anything typed,
@@ -280,7 +303,8 @@ public final class SessionListStore {
         guard rows.isEmpty else { return .none }
         if isLoadingFirstResults { return .loadingFirstResults }
         if semanticStatus == .searching { return .searchingByMeaning }
-        return filterQueryText.isEmpty && timeWindow == nil && !hideClosed ? .noSessionsYet : .noMatchingSessions
+        return filterQueryText.isEmpty && timeWindow == nil && !hideClosed && !holdsBackHidden
+            ? .noSessionsYet : .noMatchingSessions
     }
 
     /// Only meaningful while a server-backed fetch is the active source — the synced list has
@@ -521,6 +545,13 @@ public final class SessionListStore {
     public func setHideClosed(_ hide: Bool) {
         hideClosed = hide
         storage?.set(hide, forKey: Self.hideClosedKey)
+    }
+
+    /// "Show hidden": draws the sessions the reader hid. Like the scope it only re-filters rows
+    /// already in memory.
+    public func setShowHidden(_ show: Bool) {
+        showHidden = show
+        storage?.set(show, forKey: Self.showHiddenKey)
     }
 
     /// The semantic-mode toggle. A discrete choice, so it answers immediately too — including a
@@ -818,6 +849,68 @@ public final class SessionListStore {
         }
     }
 
+    // MARK: - Hide
+
+    /// What the toast says after a hide, so a session that left the list is never a mystery.
+    public static let hiddenToast = "Hidden. Turn on Show hidden in the filter to see it again."
+    public static let unhiddenToast = "Back in the list."
+
+    /// Hides or unhides a session, shown at once and put back when the server refuses. Hiding takes
+    /// the pin off, as the server does. Answers `nil` once it stuck, else the reason it did not.
+    public func setHidden(id: String, hidden: Bool) async -> String? {
+        guard let session = session(withId: id) else { return "That session is not in the list" }
+        replaceSession(
+            session.withHiddenAt(
+                hidden ? (session.hiddenAt ?? Self.isoNow()) : nil, pinnedAt: hidden ? nil : session.pinnedAt))
+        settleOrderNow()
+        defer { settleOrderNow() }
+        do {
+            replaceSession(try await api.setHidden(sessionId: id, hidden: hidden))
+            return nil
+        } catch {
+            replaceSession(session)
+            return (error as? PaiError)?.userMessage ?? "Could not \(hidden ? "hide" : "unhide") the session"
+        }
+    }
+
+    /// Hides `id` and says so with an Undo that brings it back, pin included. A refusal is an error
+    /// toast. Fire-and-forget: the row left the list already, the toast follows the answer.
+    public func hide(id: String, toasts: ToastCenter) {
+        let wasPinned = session(withId: id)?.pinnedAt != nil
+        Task { [weak self, weak toasts] in
+            guard let self, let toasts else { return }
+            if let failure = await self.setHidden(id: id, hidden: true) {
+                toasts.show(failure, kind: .error)
+                return
+            }
+            toasts.show(
+                Self.hiddenToast,
+                action: ToastMessage.Action(label: "Undo") { [weak self] in
+                    guard let self else { return }
+                    Task {
+                        if await self.setHidden(id: id, hidden: false) == nil, wasPinned { self.togglePinned(id: id) }
+                    }
+                })
+        }
+    }
+
+    /// Shows `id` in the list again, with an Undo that hides it once more.
+    public func unhide(id: String, toasts: ToastCenter) {
+        Task { [weak self, weak toasts] in
+            guard let self, let toasts else { return }
+            if let failure = await self.setHidden(id: id, hidden: false) {
+                toasts.show(failure, kind: .error)
+                return
+            }
+            toasts.show(
+                Self.unhiddenToast,
+                action: ToastMessage.Action(label: "Undo") { [weak self] in
+                    guard let self else { return }
+                    Task { _ = await self.setHidden(id: id, hidden: true) }
+                })
+        }
+    }
+
     // MARK: - Sources B/C: routing, debounce, generation + cancellation
 
     private var effectiveTextQuery: String? {
@@ -1111,6 +1204,7 @@ public final class SessionListStore {
             showsBlockedWarning: session.state == .blocked,
             showsAttentionWarning: session.state == .attention,
             showsPin: session.pinnedAt != nil,
+            isHidden: session.isHidden,
             displayTitle: SessionListFormat.withProjectPrefix(
                 session.projectName, SessionListFormat.displayTitle(for: session)
             ),

@@ -26,10 +26,11 @@ struct ProvidersSections: View {
 /// the server reports an account at all (the owner, with Vibe installed).
 struct VibeAccountCard: View {
     let store: VibeAccountStore
+    @Environment(UsageStore.self) private var usage
 
     var body: some View {
         if let account = store.account {
-            ScopedSection(title: "Mistral · Vibe") {
+            ScopedSection(title: "Mistral") {
                 if account.signedIn {
                     signedIn(account)
                 } else if !VibeSignInPredicates.isChecking(account) {
@@ -41,6 +42,7 @@ struct VibeAccountCard: View {
                 VibeSignInBlock(
                     store: store, accent: PaiPalette.primary500, textColor: PaiPalette.Semantic.textMuted)
             }
+            .task { await usage.refresh() }
         }
     }
 
@@ -54,8 +56,24 @@ struct VibeAccountCard: View {
         Text(VibeAccountPresenter.planReadNote(account))
             .font(PaiTypography.caption.font)
             .foregroundStyle(PaiPalette.Semantic.textMuted)
-        usageRow("This week", id: "vibe-week", pct: account.weekPct, resetsAt: account.weekResetsAt)
-        usageRow("This month", id: "vibe-month", pct: account.monthPct, resetsAt: account.monthResetsAt)
+        if let since = VibeAccountPresenter.signedInSinceText(account) {
+            LabeledContent("Signed in since") {
+                Text(since).foregroundStyle(PaiPalette.Semantic.textMuted)
+            }
+            .accessibilityIdentifier("vibe-signed-in-since")
+            Text(VibeAccountPresenter.signedInSinceNote)
+                .font(PaiTypography.caption.font)
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+        }
+        // The server's one reading of the plan where it has one, the agent's own report otherwise.
+        let week: MistralUsageWindow? = usage.usage?.mistral?.week
+        let month: MistralUsageWindow? = usage.usage?.mistral?.month
+        usageRow(
+            "This week", id: "vibe-week", pct: week?.utilization ?? account.weekPct,
+            resetsAt: week?.resetsAt ?? account.weekResetsAt)
+        usageRow(
+            "This month", id: "vibe-month", pct: month?.utilization ?? account.monthPct,
+            resetsAt: month?.resetsAt ?? account.monthResetsAt)
         LabeledContent("Pay-as-you-go") {
             Text(VibeAccountPresenter.paygText(account.payg))
                 .foregroundStyle(

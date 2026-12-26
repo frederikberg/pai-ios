@@ -78,6 +78,8 @@ public struct GuestUsageDisplay: Equatable, Sendable {
     }
 
     public static let shareTitle = "Guests’ share of the week"
+    /// The same card's title once the Mistral share stands beside it.
+    public static let claudeShareTitle = "Claude: guests’ share of the week"
     public static let unknownShare = "The guests’ share is unknown for now."
     public static let underneathTitle = "The plan underneath"
     public static let underneathNote = "Everyone who works on it shares these limits."
@@ -115,6 +117,12 @@ public final class UsageStore {
 
     /// Set only while the signed-in person is a guest.
     public var guestDisplay: GuestUsageDisplay? { usage?.guest.map(GuestUsageDisplay.init) }
+
+    /// The owner's Mistral plan; `nil` while Vibe is not installed and from a server that predates it.
+    public var mistralDisplay: MistralUsageDisplay? { usage?.mistral.map(MistralUsageDisplay.init) }
+
+    /// A guest's share of the Mistral week; `nil` for the owner and from a server that predates it.
+    public var guestMistralDisplay: GuestMistralDisplay? { usage?.guestMistral.map(GuestMistralDisplay.init) }
 
     private let api: UsageApiClient
 

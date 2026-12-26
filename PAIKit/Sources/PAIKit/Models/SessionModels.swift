@@ -490,6 +490,17 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
     /// nobody recorded and from a backend that predates them.
     public let closedAt: String?
     public let closeReason: String?
+    /// When the session was hidden from the list (`PATCH` with `hidden`); `nil` while it is shown,
+    /// and from a backend that predates the field. Search still finds a hidden session, a link or a
+    /// notification still opens it, and it still notifies.
+    public let hiddenAt: String?
+    /// The session whose agent started this one as a worker; `nil` for every other session, once
+    /// the starter is deleted and from a backend that predates the field. Only the polled row
+    /// carries it, not the live status event.
+    public let startedBySessionId: String?
+
+    /// ``hiddenAt`` as a flag.
+    public var isHidden: Bool { hiddenAt != nil }
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -546,6 +557,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         case closedUnexpectedly = "closed_unexpectedly"
         case closedAt = "closed_at"
         case closeReason = "close_reason"
+        case hiddenAt = "hidden_at"
+        case startedBySessionId = "started_by_session_id"
     }
 
     public init(
@@ -607,7 +620,9 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         noMemory: Bool? = nil,
         closedUnexpectedly: Bool? = nil,
         closedAt: String? = nil,
-        closeReason: String? = nil
+        closeReason: String? = nil,
+        hiddenAt: String? = nil,
+        startedBySessionId: String? = nil
     ) {
         self.id = id
         self.sessionType = sessionType
@@ -668,6 +683,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         self.closedUnexpectedly = closedUnexpectedly
         self.closedAt = closedAt
         self.closeReason = closeReason
+        self.hiddenAt = hiddenAt
+        self.startedBySessionId = startedBySessionId
     }
 
     /// A copy with the session-level fields of a live SSE `status` event applied — the same
@@ -718,7 +735,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             imagesAsText: imagesAsText ?? self.imagesAsText,
             transferredToSessionId: movedTo, transferredAt: movedAt, namespace: namespace, app: app,
             noMemory: noMemory ?? self.noMemory, closedUnexpectedly: closedUnexpectedly ?? self.closedUnexpectedly,
-            closedAt: closedAt ?? self.closedAt, closeReason: closeReason ?? self.closeReason
+            closedAt: closedAt ?? self.closedAt, closeReason: closeReason ?? self.closeReason,
+            hiddenAt: hiddenAt, startedBySessionId: startedBySessionId
         )
     }
 
@@ -750,7 +768,39 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             imagesAsText: imagesAsText,
             transferredToSessionId: transferredToSessionId, transferredAt: transferredAt,
             namespace: namespace, app: app, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
-            closedAt: closedAt, closeReason: closeReason
+            closedAt: closedAt, closeReason: closeReason,
+            hiddenAt: hiddenAt, startedBySessionId: startedBySessionId
+        )
+    }
+
+    /// A copy with the hidden mark replaced — what a hide or an unhide changes locally before the
+    /// server confirms it. Hiding takes the pin off, as the server does. Every other parameter MUST
+    /// be passed through explicitly for the same reason `withLiveStatus` does.
+    public func withHiddenAt(_ hiddenAt: String?, pinnedAt: String?) -> Session {
+        Session(
+            id: id, sessionType: sessionType, model: model, thinking: thinking, status: status, state: state,
+            blocker: blocker,
+            turnState: turnState, displayState: displayState,
+            title: title, titleLocked: titleLocked, pinnedAt: pinnedAt, initialMessage: initialMessage,
+            sessionTokens: sessionTokens, claudeSessionId: claudeSessionId, idleTimeoutMinutes: idleTimeoutMinutes,
+            effectiveIdleTimeoutMinutes: effectiveIdleTimeoutMinutes, cseId: cseId, transcriptPath: transcriptPath,
+            createdAt: createdAt,
+            updatedAt: updatedAt, lastActivityAt: lastActivityAt, workingDir: workingDir, agent: agent, kind: kind,
+            parentSessionId: parentSessionId, subagentName: subagentName, subagentType: subagentType,
+            subagentDescription: subagentDescription, subagentModel: subagentModel,
+            readPositionMessageId: readPositionMessageId, readPositionOffsetPx: readPositionOffsetPx,
+            readPositionAtBottom: readPositionAtBottom, readPositionSavedAt: readPositionSavedAt,
+            remoteControl: remoteControl, discovered: discovered,
+            sourceMissing: sourceMissing, gitBranch: gitBranch, claudeVersion: claudeVersion,
+            projectId: projectId, phaseId: phaseId, projectName: projectName, phaseName: phaseName,
+            liveModel: liveModel, pendingModel: pendingModel, ultrafastModel: ultrafastModel,
+            taskId: taskId,
+            activityCounts: activityCounts, secretGrantable: secretGrantable, secretPrompt: secretPrompt,
+            imagesAsText: imagesAsText,
+            transferredToSessionId: transferredToSessionId, transferredAt: transferredAt,
+            namespace: namespace, app: app, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
+            closedAt: closedAt, closeReason: closeReason,
+            hiddenAt: hiddenAt, startedBySessionId: startedBySessionId
         )
     }
 
@@ -781,7 +831,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             imagesAsText: imagesAsText,
             transferredToSessionId: transferredToSessionId, transferredAt: transferredAt,
             namespace: namespace, app: app, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
-            closedAt: closedAt, closeReason: closeReason
+            closedAt: closedAt, closeReason: closeReason,
+            hiddenAt: hiddenAt, startedBySessionId: startedBySessionId
         )
     }
 }
@@ -951,9 +1002,28 @@ public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
     public let sessionTypes: [String]?
     /// Whether the server sent the capability fields at all. They arrive together or not at all.
     public let statesCapabilities: Bool
+    /// What a session's header shows for this entry (`Kimi K2.6 · INF`), composed by the server;
+    /// `nil` from a server that predates it, which shows ``label``.
+    public let badgeLabel: String?
+    /// Who pays its calls, as an id (`claude_plan`, `mistral_plan`, `infomaniak`, `api:<name>`…) and
+    /// as a person reads it (`Infomaniak`). A plain string, so a payer added later still decodes.
+    public let payer: String?
+    public let payerLabel: String?
+    /// The chip a picker row shows after the name (`INF`); `nil` where the row's group already
+    /// names the payer, and never shown without ``payerLabel`` in its spoken form.
+    public let payerTag: String?
+    /// A Public Preview model, outside Mistral's training opt-out; ``label`` already ends in
+    /// "(Preview)". `nil` from a server that does not say.
+    public let preview: Bool?
+    /// What a long press on a preview row says, the server's words.
+    public let previewNote: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, label, engine, billing
+        case id, label, engine, billing, payer, preview
+        case badgeLabel = "badge_label"
+        case payerLabel = "payer_label"
+        case payerTag = "payer_tag"
+        case previewNote = "preview_note"
         case effortLevels = "effort_levels"
         case modelId = "model_id"
         case versionLabel = "version_label"
@@ -968,8 +1038,16 @@ public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
         id: String, effortLevels: [String], label: String? = nil, engine: String? = nil,
         modelId: String? = nil, versionLabel: String? = nil,
         needsClaude: Bool? = nil, canCompact: Bool? = nil, canFork: Bool? = nil, noMemoryOk: Bool? = nil,
-        billing: String? = nil, sessionTypes: [String]? = nil, statesCapabilities: Bool? = nil
+        billing: String? = nil, sessionTypes: [String]? = nil, statesCapabilities: Bool? = nil,
+        badgeLabel: String? = nil, payer: String? = nil, payerLabel: String? = nil, payerTag: String? = nil,
+        preview: Bool? = nil, previewNote: String? = nil
     ) {
+        self.badgeLabel = badgeLabel
+        self.payer = payer
+        self.payerLabel = payerLabel
+        self.payerTag = payerTag
+        self.preview = preview
+        self.previewNote = previewNote
         self.id = id
         self.effortLevels = effortLevels
         self.label = label
@@ -1002,7 +1080,13 @@ public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
             billing: container.decodeIfPresent(String.self, forKey: .billing),
             sessionTypes: container.decodeIfPresent([String].self, forKey: .sessionTypes),
             statesCapabilities: container.contains(.needsClaude) || container.contains(.canCompact)
-                || container.contains(.canFork) || container.contains(.noMemoryOk))
+                || container.contains(.canFork) || container.contains(.noMemoryOk),
+            badgeLabel: container.decodeIfPresent(String.self, forKey: .badgeLabel),
+            payer: container.decodeIfPresent(String.self, forKey: .payer),
+            payerLabel: container.decodeIfPresent(String.self, forKey: .payerLabel),
+            payerTag: container.decodeIfPresent(String.self, forKey: .payerTag),
+            preview: container.decodeIfPresent(Bool.self, forKey: .preview),
+            previewNote: container.decodeIfPresent(String.self, forKey: .previewNote))
     }
 
     public var isHermes: Bool { engine == Self.hermesEngine }
@@ -1048,6 +1132,28 @@ public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
         guard let versionLabel, !versionLabel.isEmpty else { return label }
         guard let name = label, versionLabel.hasPrefix(name + " ") else { return versionLabel }
         return name + " · " + versionLabel.dropFirst(name.count + 1)
+    }
+
+    /// ``preview`` as a flag.
+    public var isPreview: Bool { preview == true }
+
+    /// What one name stands for where a single line names the choice (the New Session button): a
+    /// Claude entry reads as its picker row, any other as the server's badge words, which name what
+    /// the plain label leaves out (`Kimi K2.6 · INF`).
+    public var chosenLabel: String? {
+        isOtherEngine ? (badgeLabel ?? label) : pickerLabel
+    }
+
+    /// Where the entry runs and who pays, in the server's parts: the group's own label, the payer's
+    /// label and the preview note. The spoken form and the line a touch screen shows under a picker,
+    /// where a long press is the only hover. `nil` for an entry the server named no payer for and
+    /// that carries no preview note.
+    public func explanation(groupLabel: String?) -> String? {
+        guard let payerLabel else { return previewNote }
+        let place: String = groupLabel.map { "runs in the " + $0 + " agent, " } ?? ""
+        let base: String = (label ?? id) + " " + place + "paid by " + payerLabel
+        guard let previewNote else { return base }
+        return base + ". " + previewNote
     }
 
     /// Whether a session on `model` can compact: its entry in `models` says, and a model that entry
@@ -1138,9 +1244,13 @@ public struct VibeAccount: Codable, Sendable, Equatable {
     public let payg: Bool?
     /// When a session last read the plan's usage; `nil` before any has.
     public let reportedAt: String?
+    /// When the sign-in first worked; `nil` while there is none and from an agent that does not
+    /// say. Mistral names no end for a sign-in, so the card shows its age instead.
+    public let signedInAt: String?
 
     enum CodingKeys: String, CodingKey {
         case plan, payg, health, login
+        case signedInAt = "signed_in_at"
         case signedIn = "signed_in"
         case lastError = "last_error"
         case checkedAt = "checked_at"
@@ -1158,8 +1268,10 @@ public struct VibeAccount: Codable, Sendable, Equatable {
         signedIn: Bool, health: CredentialHealth? = nil, login: VibeLogin? = nil, lastError: String? = nil,
         checkedAt: String? = nil, signedInOnce: Bool? = nil, signInLost: Bool? = nil,
         planModels: [String]? = nil, plan: String? = nil, monthPct: Double? = nil, monthResetsAt: String? = nil,
-        weekPct: Double? = nil, weekResetsAt: String? = nil, payg: Bool? = nil, reportedAt: String? = nil
+        weekPct: Double? = nil, weekResetsAt: String? = nil, payg: Bool? = nil, reportedAt: String? = nil,
+        signedInAt: String? = nil
     ) {
+        self.signedInAt = signedInAt
         self.signedIn = signedIn
         self.health = health
         self.login = login
@@ -1207,20 +1319,52 @@ public struct UltraFastModelInfo: Codable, Sendable, Equatable, Identifiable {
     /// from a server that sends neither.
     public let label: String?
     public let hint: String?
+    /// Who pays a reply on it and how a person reads that (`mistral_api`, `Mistral API`); the picker
+    /// groups by ``payer``. `nil` from a server that predates them.
+    public let payer: String?
+    public let payerLabel: String?
+    /// The chip that tells one model at two providers apart (`MIS`, `INF`).
+    public let payerTag: String?
+    /// It reads images itself.
+    public let vision: Bool?
+    /// A Public Preview model; ``label`` already ends in "(Preview)".
+    public let preview: Bool?
+    public let previewNote: String?
 
     enum CodingKeys: String, CodingKey {
         case id
         case provider
         case effortLevels = "effort_levels"
-        case label, hint
+        case label, hint, payer, vision, preview
+        case payerLabel = "payer_label"
+        case payerTag = "payer_tag"
+        case previewNote = "preview_note"
     }
 
-    public init(id: String, provider: String, effortLevels: [String], label: String? = nil, hint: String? = nil) {
+    public init(
+        id: String, provider: String, effortLevels: [String], label: String? = nil, hint: String? = nil,
+        payer: String? = nil, payerLabel: String? = nil, payerTag: String? = nil, vision: Bool? = nil,
+        preview: Bool? = nil, previewNote: String? = nil
+    ) {
         self.id = id
         self.provider = provider
         self.effortLevels = effortLevels
         self.label = label
         self.hint = hint
+        self.payer = payer
+        self.payerLabel = payerLabel
+        self.payerTag = payerTag
+        self.vision = vision
+        self.preview = preview
+        self.previewNote = previewNote
+    }
+
+    /// The payer in words for the spoken form and the line under a picker; `nil` without one.
+    public var explanation: String? {
+        guard let payerLabel else { return previewNote }
+        let base: String = displayName + " paid by " + payerLabel
+        guard let previewNote else { return base }
+        return base + ". " + previewNote
     }
 
     /// The server's name for the model, else one read off its id.
@@ -1236,23 +1380,40 @@ public struct UltraFastModelInfo: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// One ultra-fast picker group: the models one payer answers with (`mistral_api`, `Mistral API`).
+public struct UltraFastGroup: Codable, Sendable, Equatable {
+    public let payer: String
+    public let label: String
+
+    public init(payer: String, label: String) {
+        self.payer = payer
+        self.label = label
+    }
+}
+
 /// What an ultra-fast session may pick for itself, and what it runs on when it picks nothing (the
 /// setting).
 public struct UltraFastCatalog: Codable, Sendable, Equatable {
     public let defaultModel: String
     public let defaultThinking: String
     public let models: [UltraFastModelInfo]
+    /// The payers in display order, only those with a model on offer; `nil` from a server that
+    /// predates them, which draws one flat list.
+    public let groups: [UltraFastGroup]?
 
     enum CodingKeys: String, CodingKey {
         case defaultModel = "default_model"
         case defaultThinking = "default_thinking"
-        case models
+        case models, groups
     }
 
-    public init(defaultModel: String, defaultThinking: String, models: [UltraFastModelInfo]) {
+    public init(
+        defaultModel: String, defaultThinking: String, models: [UltraFastModelInfo], groups: [UltraFastGroup]? = nil
+    ) {
         self.defaultModel = defaultModel
         self.defaultThinking = defaultThinking
         self.models = models
+        self.groups = groups
     }
 
     public func levels(for model: String?) -> [String] {
@@ -1264,6 +1425,60 @@ public struct UltraFastCatalog: Codable, Sendable, Equatable {
     public func model(named name: String) -> UltraFastModelInfo? {
         models.first { $0.id == name }
             ?? models.first { String($0.id.split(separator: "/").last ?? "").prefix(20) == name.prefix(20) }
+    }
+}
+
+/// One picker group, in the order the server lists them (Claude, Mistral, Hermes). An entry belongs
+/// to the group whose `engine` it has; a client never orders or names groups itself.
+public struct SessionModelGroup: Codable, Sendable, Equatable {
+    public let engine: String
+    /// The header: `Claude`, `Mistral`, `Hermes`.
+    public let label: String
+    /// Small beside the header: `Claude plan`, `Mistral plan`, `Pay per use`.
+    public let caption: String
+
+    public init(engine: String, label: String, caption: String) {
+        self.engine = engine
+        self.label = label
+        self.caption = caption
+    }
+}
+
+/// Whether the Mistral plan's models are on offer to the caller right now, for the owner and a guest
+/// alike (`mistral_offer`).
+public struct MistralOffer: Codable, Sendable, Equatable {
+    public let available: Bool
+    /// `signed_out`, `not_installed` or `guest_share_used_up`; `nil` while available. A plain
+    /// string, so a reason added later still decodes.
+    public let reason: String?
+    /// When it comes back, where that is known (the guests' share: the week's reset).
+    public let until: String?
+
+    public init(available: Bool, reason: String? = nil, until: String? = nil) {
+        self.available = available
+        self.reason = reason
+        self.until = until
+    }
+
+    public static let guestShareUsedUp = "guest_share_used_up"
+}
+
+/// What the server decided a new session starts on (`start`): the person's start model and thinking
+/// level, and whether that can start right now. The one judgement of "available", so the clients do
+/// not each make it.
+public struct SessionStartChoice: Codable, Sendable, Equatable {
+    public let model: String?
+    public let thinking: String?
+    public let available: Bool
+    /// The words to say when the choice cannot start (`Mistral Large 4 is not available right now,
+    /// starting on Default.`); `nil` otherwise.
+    public let note: String?
+
+    public init(model: String?, thinking: String?, available: Bool, note: String?) {
+        self.model = model
+        self.thinking = thinking
+        self.available = available
+        self.note = note
     }
 }
 
@@ -1282,14 +1497,22 @@ public struct SessionModelsResponse: Codable, Sendable {
     /// The VM's Mistral account, for the owner; `nil` where Vibe is not installed, for a guest and
     /// from a backend that does not send it.
     public var vibeAccount: VibeAccount? = nil
+    /// The picker's groups in display order, for the owner and a guest; `nil` from a server that
+    /// predates them, which draws one flat list.
+    public var groups: [SessionModelGroup]? = nil
+    /// Whether the Mistral plan's models are on offer; `nil` from a server that predates it.
+    public var mistralOffer: MistralOffer? = nil
+    /// What a new session starts on for this person; `nil` from a server that predates it.
+    public var start: SessionStartChoice? = nil
 
     enum CodingKeys: String, CodingKey {
-        case models
+        case models, groups, start
         case fastDefaultModel = "fast_default_model"
         case fastDefaultThinking = "fast_default_thinking"
         case ultrafast
         case defaultModel = "default_model"
         case vibeAccount = "vibe_account"
+        case mistralOffer = "mistral_offer"
     }
 }
 

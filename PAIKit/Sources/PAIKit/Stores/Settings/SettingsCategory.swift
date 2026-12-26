@@ -31,7 +31,7 @@ public enum SettingsScope: Sendable, Equatable {
 /// screen in the app; the list, its sections and who sees which are drawn from this.
 public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
     // Yours
-    case microphone, notifications, voices, appearance, location, devices, history, thisPhone, help
+    case microphone, notifications, voices, newSessions, appearance, location, devices, history, thisPhone, help
     // Administration
     case system, alerts, mail, providers, models, integrations, voiceSound, agents, people, diagnostics
     // Yours, listed after the rest of its half
@@ -41,7 +41,8 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
 
     public var area: SettingsArea {
         switch self {
-        case .microphone, .notifications, .voices, .appearance, .location, .devices, .history, .thisPhone, .help:
+        case .microphone, .notifications, .voices, .newSessions, .appearance, .location, .devices, .history,
+            .thisPhone, .help:
             .yours
         case .system, .alerts, .mail, .providers, .models, .integrations, .voiceSound, .agents, .people,
             .diagnostics:
@@ -55,6 +56,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .microphone: "Microphone & dictation"
         case .notifications: "Notifications"
         case .voices: "Voices"
+        case .newSessions: "New sessions"
         case .appearance: "Appearance"
         case .location: "Location"
         case .devices: "Devices & sign-ins"
@@ -80,6 +82,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .microphone: "How this \(ThisDevice.name) listens, and how what you dictate is transcribed."
         case .notifications: "What reaches you, and where. Everything is always kept in Notifications."
         case .voices: "How replies, calls and Computer sound to you."
+        case .newSessions: "The model and thinking level a new session starts with."
         case .appearance: "How PAI looks on this \(ThisDevice.name)."
         case .location: "The iPhone that keeps your location current, for the weather and places."
         case .devices: "The phones and browsers signed in as you, and the keys your watch reaches your alarms with."
@@ -106,6 +109,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .microphone: "mic.fill"
         case .notifications: Sign.bell.filled
         case .voices: Sign.voices.symbol
+        case .newSessions: "plus.bubble.fill"
         case .appearance: "paintpalette.fill"
         case .location: Sign.location.filled
         case .devices: "iphone"
@@ -133,7 +137,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
         case .notifications: 0xDC2626
         case .voices: 0x7C3AED
         case .appearance, .history, .thisPhone: 0x475569
-        case .location: 0x0284C7
+        case .location, .newSessions: 0x0284C7
         case .encryption: 0x6D28D9
         case .devices: 0x059669
         case .help: 0x0D9488
@@ -153,7 +157,7 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
             switch self {
             case .notifications: return capabilities.canRegisterPush
             case .encryption: return capabilities.canOpenPersonSettings
-            case .voices, .devices: return capabilities.canOpenPersonSettings
+            case .voices, .devices, .newSessions: return capabilities.canOpenPersonSettings
             case .location: return capabilities.canOpenWeather
             case .microphone, .appearance, .history, .thisPhone, .help: return true
             default: return false
