@@ -102,9 +102,11 @@ The apps have one order, the person's `app_order` setting, shared with the web: 
 - **The start screen**, the app's first screen and where it lands when it is opened with nothing else asked for (no link, no notification, no shortcut): the same apps as tiles. Every app sits on it, the sessions included, so Back from an app's first screen, the session list among them, leads there. A session's own top bar holds the Apps button and one actions button, whose sheet lists Search this session and Terminal with renaming, pinning and the rest.
 - **Sleep mode's screen**: the same tiles without the apps sleep mode puts away.
 
-## Guests
+## New sessions and their kind
 
 An Ultra-fast or Fast session carries its sign and name on its row in the list and at the top of its chat, and New session says in a strip above the message box what an Ultra-fast chat is. Each opening of New session starts on the default kind; a chosen kind comes back only with a message that is still being written, or when a tile, control, shortcut or link names it.
+
+## Guests
 
 A guest starts only what the server offers them, so a type the owner switches off leaves every screen. Their Quick Actions start on a layout of their own (Session, Ultra-fast, Camera, Todos, New todo, Weather, Alarm), Edit Quick Actions lists only what they can use, and a long press on the app icon adds Ultra-fast and Quick Actions. Where ultra-fast is kept among several spaces they say which, with who reads it named. The month's allowance shows as a percentage, never money, above the message box of a new Ultra-fast chat, in Usage, and in the chat's header from the month's warning on. Every budget, the owner's too, is said as what is used of it. A refused message goes back into the box. Settings has Report a problem, which needs no session.
 
