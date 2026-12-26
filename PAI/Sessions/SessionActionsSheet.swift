@@ -239,7 +239,7 @@ private struct RootActionsList: View {
                         } label: {
                             Label(
                                 session.isHidden ? "Unhide" : "Hide from list",
-                                systemImage: session.isHidden ? "eye" : "eye.slash")
+                                systemImage: Sign.hideSession.symbol)
                         }
                         .accessibilityIdentifier("session-hide-toggle")
                     }

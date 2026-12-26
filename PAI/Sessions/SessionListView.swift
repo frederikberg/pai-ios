@@ -442,7 +442,9 @@ private struct FiltersMenuButton: View {
     var body: some View {
         Menu {
             Toggle("Hide closed sessions", isOn: $hideClosed)
-            Toggle("Show hidden", isOn: $showHidden)
+            Toggle(isOn: $showHidden) {
+                Label("Show hidden", systemImage: Sign.hideSession.symbol)
+            }
             if !machines.isEmpty {
                 Picker("Machine", selection: $machine) {
                     Text("All machines").tag(String?.none)
@@ -558,7 +560,7 @@ struct SessionRow: View {
                         .lineLimit(1)
                     // A hidden row is in the list because Show hidden is on or a search found it.
                     if row.isHidden {
-                        Image(systemName: "eye.slash")
+                        Image(systemName: Sign.hideSession.symbol)
                             .font(PaiTypography.caption.font)
                             .foregroundStyle(PaiPalette.Semantic.textFaint)
                             .layoutPriority(1)

@@ -17,6 +17,7 @@ public enum Sign: String, CaseIterable, Sendable {
     case trainer = "app:trainer"
     case supervisor = "kind:supervisor"
     case noMemory = "no-memory"
+    case hideSession = "hide-session"
     case subagents
     case terminal
     case scheduled = "app:scheduler"
@@ -122,6 +123,7 @@ public enum Sign: String, CaseIterable, Sendable {
         case .trainer: Entry("Trainer", nil, "graduationcap", .neutral)
         case .supervisor: Entry("Supervisor", nil, "checkmark.shield", .neutral)
         case .noMemory: Entry("No memory", nil, "eye.slash", .neutral)
+        case .hideSession: Entry("Hide", nil, "text.badge.xmark", .neutral)
         case .subagents: Entry("Subagents", nil, "person.2", .neutral)
         case .terminal: Entry("Terminal", nil, "terminal", .neutral)
         case .scheduled: Entry("Scheduled", nil, "calendar.badge.clock", .neutral)

@@ -71,7 +71,7 @@ struct SessionLinksStrip: View {
         Button {
             sessions.unhide(id: session.id, toasts: toasts)
         } label: {
-            chipLabel(WorkersPresenter.hiddenChipLabel, systemImage: "eye.slash", waiting: false)
+            chipLabel(WorkersPresenter.hiddenChipLabel, systemImage: Sign.hideSession.symbol, waiting: false)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(WorkersPresenter.hiddenChipHint)
