@@ -132,6 +132,15 @@
       "hue": "neutral"
     },
     {
+      "id": "hide-session",
+      "name": "Hide",
+      "short": null,
+      "web": "list-x",
+      "ios": "text.badge.xmark",
+      "android": "playlist_remove",
+      "hue": "neutral"
+    },
+    {
       "id": "subagents",
       "name": "Subagents",
       "short": null,

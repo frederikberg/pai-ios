@@ -86,8 +86,8 @@ final class SignsTests: XCTestCase {
     /// The signs whose symbols only the table may spell: kinds of session, apps, state marks, and
     /// the bolt, grid, triangle and question mark.
     private static let reserved: [Sign] = [
-        .session, .ultrafast, .fast, .home, .folder, .computer, .trainer, .supervisor, .noMemory, .subagents,
-        .terminal, .scheduled, .transfer, .apps, .quickActions, .todos, .newTodo, .bell, .notificationsApp,
+        .session, .ultrafast, .fast, .home, .folder, .computer, .trainer, .supervisor, .noMemory, .hideSession,
+        .subagents, .terminal, .scheduled, .transfer, .apps, .quickActions, .todos, .newTodo, .bell, .notificationsApp,
         .reports, .openItems, .alarm, .weather, .usage, .me, .selfReport, .notes, .arc, .canteen, .browser,
         .settings, .help, .waiting, .attention, .warning, .question,
     ]
@@ -98,11 +98,9 @@ final class SignsTests: XCTestCase {
     ]
 
     /// Where a reserved symbol stands for something that is not in the vocabulary: the
-    /// administration's pages, a shared list's people, and the mark of a hidden session (the same
-    /// crossed eye as the web's, which is not a kind of session).
+    /// administration's pages and a shared list's people.
     private static let allowed: Set<String> = [
         "SettingsCategory.swift person.2.fill", "TodoSettingsScreen.swift person.2",
-        "SessionActionsSheet.swift eye.slash", "SessionListView.swift eye.slash", "SessionLinksStrip.swift eye.slash",
     ]
 
     /// The glyphs a person picks for a list or a tag themselves are theirs, not the vocabulary's.
