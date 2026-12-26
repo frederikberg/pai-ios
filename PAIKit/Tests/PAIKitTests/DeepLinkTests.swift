@@ -317,7 +317,7 @@ final class ExternalLinkTests: XCTestCase {
         }
     }
 
-    func testMapsAndTheMapPagesOpenWithoutAskingAndLookalikesDoNot() {
+    func testMapsKomootToursAndTheMapPagesOpenWithoutAskingAndLookalikesDoNot() {
         let trusted = [
             "https://www.google.com/maps/dir/?api=1&destination=10.5,-30.25",
             "https://www.google.de/maps/search/?api=1&query=Glascontainer",
@@ -325,6 +325,9 @@ final class ExternalLinkTests: XCTestCase {
             "https://maps.google.com/?q=10.5,-30.25",
             "https://maps.app.goo.gl/abc123",
             "https://html.frederikberg.net/3f1c/",
+            "https://www.komoot.com/tour/123?share_token=a",
+            "https://komoot.com/tour/123",
+            "https://www.komoot.com/de-de/tour/123",
         ]
         let asked = [
             "http://www.google.com/maps/dir/",
@@ -335,6 +338,12 @@ final class ExternalLinkTests: XCTestCase {
             "https://maps.google.com.evil.example/",
             "https://html.frederikberg.net.evil.example/",
             "https://example.org/maps/",
+            "http://www.komoot.com/tour/123",
+            "https://www.komoot.com/user/123",
+            "https://www.komoot.com/tour/",
+            "https://www.komoot.com.evil.example/tour/123",
+            "https://evilkomoot.com/tour/123",
+            "https://www.komoot.com@evil.example/tour/123",
         ]
         for raw in trusted { XCTAssertTrue(TrustedLinks.opensWithoutAsking(URL(string: raw)!), raw) }
         for raw in asked { XCTAssertFalse(TrustedLinks.opensWithoutAsking(URL(string: raw)!), raw) }
