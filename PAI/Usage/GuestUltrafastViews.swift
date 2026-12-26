@@ -9,13 +9,13 @@ struct CreditBadge: View {
         HStack(spacing: 4) {
             Image(systemName: Sign.ultrafast.filled)
                 .foregroundStyle(PaiPalette.surface500)
-            Text(display.label())
+            Text(display.label)
                 .foregroundStyle(display.tone.color)
         }
         .monospacedDigit()
         .lineLimit(1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(display.sentence())
+        .accessibilityLabel(display.label)
         .accessibilityIdentifier("credit-badge")
     }
 }

@@ -103,6 +103,18 @@ public enum MessageRouting {
         }
     }
 
+    /// The message as a guest who wrote it reads it: their own answers without the labels, the
+    /// attachments as they were.
+    public static func withoutAnswerLabels(_ message: Message) -> Message {
+        guard message.type == .user, message.subtype == nil || message.subtype == "resent",
+            let content = message.content
+        else { return message }
+        let typed = extractAttachments(content).text
+        let read = AnswerLines.withoutLabels(typed)
+        guard read != typed, let range = content.range(of: typed) else { return message }
+        return message.replacingContent(content.replacingCharacters(in: range, with: read))
+    }
+
     // MARK: - Attachments
 
     /// Splits trailing VM attachment paths off a message's displayed text.

@@ -7,6 +7,9 @@ public protocol OpenItemsApiClient: Sendable {
     func dismissOpenItem(id: String) async throws -> OpenItem
     func todoOpenItem(id: String) async throws -> OpenItem
     func reopenOpenItem(id: String) async throws -> OpenItem
+    func answerDecision(
+        sessionId: String, number: Int, answer: String, updatedAt: String, clientMessageId: String
+    ) async throws
     func transferOpenItem(id: String, to target: TransferTarget) async throws -> OpenItem
     func transferDynamicReport(id: String, to target: TransferTarget) async throws -> DynamicReport
 }
@@ -38,6 +41,8 @@ public final class OpenItemsStore {
     private var loadSequence = 0
     private var appliedLoad = 0
     private var pickSequences: [String: Int] = [:]
+    /// One message id per item, so a tap repeated after a lost answer sends nothing twice.
+    private var answerMessageIds: [String: String] = [:]
     /// Items closed here and still shown with their Undo; a read keeps them.
     private var keptClosed: [String: OpenItem] = [:]
 
@@ -127,6 +132,30 @@ public final class OpenItemsStore {
     /// A tap on an offered answer: it becomes the pick, or the pick goes when it already says it.
     public func choose(_ option: String, for item: OpenItem) async {
         await pick(item, item.isPicked(option) ? nil : option)
+    }
+
+    /// Sends one item's answer to its session now, without the composer. Returns whether it went.
+    @discardableResult
+    public func send(_ answer: String, for item: OpenItem) async -> Bool {
+        guard let sessionId = item.owner.sessionId, let number = item.number, !busy.contains(item.id) else {
+            return false
+        }
+        busy.insert(item.id)
+        defer { busy.remove(item.id) }
+        let messageId = answerMessageIds[item.id] ?? UUID().uuidString.lowercased()
+        answerMessageIds[item.id] = messageId
+        do {
+            try await api.answerDecision(
+                sessionId: sessionId, number: number, answer: answer, updatedAt: item.updatedAt,
+                clientMessageId: messageId)
+            errorMessage = nil
+            await refresh()
+            return true
+        } catch {
+            errorMessage = Self.message(for: error, fallback: "That could not be sent.")
+            await refresh()
+            return false
+        }
     }
 
     /// The recommendation as the pick of every open decision that has none.

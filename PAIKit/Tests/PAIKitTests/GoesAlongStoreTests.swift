@@ -46,6 +46,9 @@ final class GoesAlongStoreTests: XCTestCase {
 
         func listSlotReports() async throws -> DynamicReportsResponse { DynamicReportsResponse(reports: parked) }
         func getOpenItems() async throws -> OpenItemsResponse { OpenItemsResponse(items: items) }
+        func answerDecision(
+            sessionId: String, number: Int, answer: String, updatedAt: String, clientMessageId: String
+        ) async throws {}
         func reopenOpenItem(id: String) async throws -> OpenItem { throw PaiError.transport("unused") }
         func pickOpenItem(id: String, pick: String?) async throws -> OpenItem { throw PaiError.transport("unused") }
         func dismissOpenItem(id: String) async throws -> OpenItem { throw PaiError.transport("unused") }

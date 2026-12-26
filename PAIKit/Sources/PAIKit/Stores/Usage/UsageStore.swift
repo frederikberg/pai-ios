@@ -22,6 +22,22 @@ public struct UsageRow: Equatable, Sendable, Identifiable {
     /// "At this rate it is full Thu 22:40, 20 hours before it resets."; `nil` without a forecast.
     public let forecast: String?
     public let resetsAt: String?
+    /// The server's colour for the window.
+    public var level: UsagePaceLevel? = nil
+    /// The model a scoped weekly cap is for.
+    public var model: String? = nil
+
+    /// The window's name as a guest reads it.
+    public var guestName: String {
+        switch id {
+        case "five_hour": "These 5 hours"
+        case "seven_day": "This week"
+        default: "This week, large model (\(model ?? ""))"
+        }
+    }
+
+    /// Where a steady pace would have left the window now.
+    public var steadyLeft: Double? { linePercent.map { min(max(100 - $0, 0), 100) } }
 }
 
 public enum UsageDisplay {
@@ -32,7 +48,9 @@ public enum UsageDisplay {
         if let window = usage.fiveHour { rows.append(row(id: "five_hour", label: "5-hour", window)) }
         if let window = usage.sevenDay { rows.append(row(id: "seven_day", label: "7-day", window)) }
         for scoped in usage.sevenDayModels ?? [] {
-            rows.append(row(id: "model:\(scoped.model)", label: "7-day \(scoped.model)", scoped))
+            var capped = row(id: "model:\(scoped.model)", label: "7-day \(scoped.model)", scoped)
+            capped.model = scoped.model
+            rows.append(capped)
         }
         return rows
     }
@@ -42,12 +60,13 @@ public enum UsageDisplay {
             id: id, label: label, utilization: window.utilization,
             linePercent: window.pace?.linePercent, tone: window.paceTone,
             paceDescription: window.paceDescription, forecast: window.paceForecast(),
-            resetsAt: window.resetsAt)
+            resetsAt: window.resetsAt, level: window.pace?.level)
     }
 }
 
-/// What a guest's usage screens say, in the words of the web's: one number in the colour of its
-/// forecast, a warning sign when the plan itself is nearly full, and the panel's sentences.
+/// What a guest's usage screens say, in the words of the web's: what is left of the guests' share in
+/// the colour of its forecast, a warning sign when the plan itself is nearly full, and the panel's
+/// sentences.
 public struct GuestUsageDisplay: Equatable, Sendable {
     public let guest: GuestUsage
 
@@ -58,7 +77,7 @@ public struct GuestUsageDisplay: Equatable, Sendable {
 
     public var showsPlanAlert: Bool { !guest.planAlert.isEmpty }
 
-    public var percentText: String? { guest.share.map { "\(Int($0.percent.rounded()))%" } }
+    public var allowance: Allowance? { guest.share.map(Allowance.claude) }
 
     public var tone: UsagePaceTone { guest.share?.level.tone ?? .neutral }
 
@@ -66,15 +85,13 @@ public struct GuestUsageDisplay: Equatable, Sendable {
 
     /// The badge's spoken form and tooltip.
     public var summary: String {
-        var used = ""
-        if let share = guest.share {
-            used = "Guests have used \(Int(share.percent.rounded()))% of their shared part of the week"
-            if let forecast = share.forecastPercent {
-                used += ", heading for \(Int(forecast.rounded()))% by the reset"
-            }
+        var parts: [String] = []
+        if let share = guest.share, let allowance {
+            parts.append("\(allowance.sentence()), of the part all guests share")
+            if let forecast = Allowance.forecastLine(of: share) { parts.append(String(forecast.dropLast())) }
         }
-        guard showsPlanAlert else { return used }
-        return (used.isEmpty ? "" : used + ". ") + "The plan itself is nearly full: \(warning)"
+        if showsPlanAlert { parts.append("The plan itself is nearly full: \(warning)") }
+        return parts.joined(separator: ". ")
     }
 
     public static let shareTitle = "Guests’ share of the week"
@@ -87,12 +104,7 @@ public struct GuestUsageDisplay: Equatable, Sendable {
         "A warning sign appears beside the number when the plan itself is nearly full, whatever the guests’ share says."
 
     public func explanation(of share: GuestShare) -> String {
-        "All guests together may use \(Int(share.limitPercent.rounded()))% of the plan’s week. This bar is how much of that is used, by every guest together, you included. Nothing stops when it is full; the bar turns red."
-    }
-
-    public func forecastLine(of share: GuestShare) -> String {
-        guard let forecast = share.forecastPercent else { return "Too early in the week to say where it is heading." }
-        return "At this pace the guests will have used about \(Int(forecast.rounded()))% of it by the reset."
+        "All guests together may use \(Int(share.limitPercent.rounded()))% of the plan’s week. This bar is how much of that is left for every guest together, you included. Nothing stops when it is used up; the bar turns red."
     }
 
     /// What the colour means; the reset time is put after it by the screen.

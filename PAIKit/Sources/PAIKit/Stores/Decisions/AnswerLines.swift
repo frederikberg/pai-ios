@@ -58,6 +58,15 @@ public enum AnswerLines {
         }.count
     }
 
+    /// A sent message as its writer reads it, without the labels, where it is answers and nothing
+    /// else.
+    public static func withoutLabels(_ message: String) -> String {
+        let answers = message.components(separatedBy: "\n")
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            .map { parseItem($0)?.answer ?? "" }
+        return answers.isEmpty || answers.contains("") ? message : answers.joined(separator: "\n")
+    }
+
     // MARK: Reading and writing lines
 
     private static let itemPattern = try! NSRegularExpression(

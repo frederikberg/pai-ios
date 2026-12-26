@@ -322,6 +322,15 @@ public struct OpenItem: Codable, Sendable, Hashable, Identifiable {
     public let updatedAt: String
     public let resolvedAt: String?
 
+    /// The one answer of an open item that has no other to choose and that a session takes, which
+    /// therefore can be sent as it is tapped.
+    public var singleAnswer: String? {
+        guard state == .open, options.count == 1, number != nil, owner.sessionId != nil,
+            owner.kind == .session, owner.sessionState != "closed", ownWords == nil
+        else { return nil }
+        return options.first
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, kind, label, number, title, context, recommendation, options, blocks, state, answer, pick, owner
         case report, namespace

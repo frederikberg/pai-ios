@@ -8,12 +8,12 @@ final class OpenItemsTests: XCTestCase {
 
     private func item(
         _ label: String, pick: String? = nil, report: String? = nil, session: String? = "s1",
-        state: OpenItemState = .open, created: String = "2026-12-01T10:00:00+00:00"
+        state: OpenItemState = .open, created: String = "2026-12-01T10:00:00+00:00", options: [String] = ["yes", "no"]
     ) -> OpenItem {
         let kind: OpenItemKind = label.hasPrefix("S") ? .act : .decision
         return OpenItem(
             id: "id-\(label)", kind: kind, label: label, number: Int(label.dropFirst()), title: "Title \(label)",
-            recommendation: "yes", options: ["yes", "no"], state: state, pick: pick,
+            recommendation: "yes", options: options, state: state, pick: pick,
             owner: session.map { OpenItemOwner(kind: .session, sessionId: $0) } ?? OpenItemOwner(kind: .new),
             report: report.map { OpenItemReport(id: $0, title: "Report \($0)", createdAt: created) },
             createdAt: created)
@@ -109,6 +109,12 @@ final class OpenItemsTests: XCTestCase {
         func dismissOpenItem(id: String) async throws -> OpenItem { served[0] }
         func todoOpenItem(id: String) async throws -> OpenItem { served[0] }
         func reopenOpenItem(id: String) async throws -> OpenItem { served[0] }
+        var answered: [String] = []
+        func answerDecision(
+            sessionId: String, number: Int, answer: String, updatedAt: String, clientMessageId: String
+        ) async throws {
+            answered.append("\(sessionId) \(number) \(answer)")
+        }
         func transferOpenItem(id: String, to target: TransferTarget) async throws -> OpenItem { served[0] }
         func transferDynamicReport(id: String, to target: TransferTarget) async throws -> DynamicReport {
             throw PaiError.transport("unused")
@@ -150,6 +156,21 @@ final class OpenItemsTests: XCTestCase {
         XCTAssertEqual(api.picks, ["my own words"])
         XCTAssertNil(store.errorMessage)
         XCTAssertEqual(store.items.first?.pick, "my own words")
+    }
+
+    func testOnlyAnItemWithOneAnswerForALiveSessionSendsItAsItIsTapped() async throws {
+        let lone = item("S1", options: ["Do it"])
+        XCTAssertEqual(lone.singleAnswer, "Do it")
+        XCTAssertNil(item("D1", options: ["yes", "no"]).singleAnswer)
+        XCTAssertNil(lone.picking("tomorrow").singleAnswer, "own words are waiting to be sent")
+
+        let api = FakeApi()
+        api.served = [lone]
+        let store = OpenItemsStore(api: api, capabilities: { Capabilities(role: .guest) })
+        await store.refresh()
+        let sent = await store.send("Do it", for: lone)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(api.answered, ["\(lone.owner.sessionId ?? "") \(lone.number ?? 0) Do it"])
     }
 
     func testAClosedItemStaysForItsUndoUntilTheViewLeaves() async {

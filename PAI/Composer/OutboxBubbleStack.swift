@@ -45,6 +45,11 @@ private struct OutboxEntryBubbleView: View {
     let entry: OutboxEntry
     let drafts: DraftStore
     let outbox: OutboxStore
+    @Environment(AppEnvironment.self) private var environment
+
+    private var shownText: String {
+        environment.capabilities.isGuest ? AnswerLines.withoutLabels(entry.text) : entry.text
+    }
 
     private var failed: Bool { entry.state == .failed }
 
@@ -67,7 +72,7 @@ private struct OutboxEntryBubbleView: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 3) {
-            Text(entry.text)
+            Text(shownText)
                 .font(PaiTypography.body.font)
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)

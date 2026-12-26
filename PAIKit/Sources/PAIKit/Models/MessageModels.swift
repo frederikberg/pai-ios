@@ -275,6 +275,15 @@ public struct Message: Codable, Sendable, Equatable, Identifiable {
         self.notificationMarker = notificationMarker
         self.createdAt = createdAt
     }
+
+    /// This message saying `text` instead.
+    func replacingContent(_ text: String) -> Message {
+        Message(
+            id: id, sessionId: sessionId, type: type, subtype: subtype, outboxId: outboxId, timestamp: timestamp,
+            content: text, thinking: thinking, toolCalls: toolCalls, toolResult: toolResult,
+            hookSummary: hookSummary, tokens: tokens, origin: origin, originMeta: originMeta,
+            notificationMarker: notificationMarker, createdAt: createdAt)
+    }
 }
 
 /// `GET /api/session/{id}/messages/find`'s answer — ids of every message matching a text or kind

@@ -93,8 +93,9 @@ struct PlanUsageBadge: View {
     }
 }
 
-/// A guest's badge: the guests' share of the week as one number in the colour of its forecast, and
-/// a red triangle beside it when the plan itself is nearly full. Draws nothing when it has neither.
+/// A guest's badge: what is left of the guests' share of the week, in the colour of its forecast,
+/// and a red triangle beside it when the plan itself is nearly full. Draws nothing when it has
+/// neither.
 struct GuestUsageBadge: View {
     let display: GuestUsageDisplay
 
@@ -103,8 +104,8 @@ struct GuestUsageBadge: View {
             HStack(spacing: 4) {
                 Image(systemName: "hourglass")
                     .foregroundStyle(PaiPalette.surface500)
-                if let percent = display.percentText {
-                    Text(percent).foregroundStyle(display.tone.color)
+                if let allowance = display.allowance {
+                    Text(allowance.sentence()).foregroundStyle(display.tone.color)
                 }
                 if display.showsPlanAlert {
                     Image(systemName: Sign.warning.symbol)
@@ -155,18 +156,19 @@ struct MistralUsageBadge: View {
     }
 }
 
-/// A guest's badge on a Mistral session: the guests' share of the Mistral week as one number, and a
-/// red triangle when the plan itself is nearly full. Mistral stops at the limit, so the spoken form
-/// says so once it is reached.
+/// A guest's badge on a Mistral session: what is left of the guests' share of the Mistral week, and a
+/// red triangle when the plan itself is nearly full. Mistral stops at the limit, and the sentence
+/// then says until when.
 struct GuestMistralUsageBadge: View {
     let display: GuestMistralDisplay
 
     var body: some View {
         if !display.isEmpty {
             HStack(spacing: 4) {
-                MistralMark()
-                if let percent = display.percentText {
-                    Text(percent).foregroundStyle(display.tone.color)
+                Image(systemName: "hourglass")
+                    .foregroundStyle(PaiPalette.surface500)
+                if let allowance = display.allowance {
+                    Text(allowance.sentence()).foregroundStyle(display.tone.color)
                 }
                 if display.showsPlanAlert {
                     Image(systemName: Sign.warning.symbol)

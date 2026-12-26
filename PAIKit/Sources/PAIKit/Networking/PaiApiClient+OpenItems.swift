@@ -46,6 +46,36 @@ extension PaiApiClient {
             id: id, action: "transfer", method: "POST", body: try Self.jsonBody(Body(to: target)))
     }
 
+    /// Answers one open item of a session: it closes and becomes a message to that session.
+    /// `clientMessageId` makes a second try send nothing twice.
+    public func answerDecision(
+        sessionId: String, number: Int, answer: String, updatedAt: String, clientMessageId: String
+    ) async throws {
+        struct Answer: Encodable {
+            let number: Int
+            let answer: String
+            let updatedAt: String
+            enum CodingKeys: String, CodingKey {
+                case number, answer
+                case updatedAt = "updated_at"
+            }
+        }
+        struct Body: Encodable {
+            let answers: [Answer]
+            let clientMessageId: String
+            enum CodingKeys: String, CodingKey {
+                case answers
+                case clientMessageId = "client_message_id"
+            }
+        }
+        struct Accepted: Decodable { let status: String }
+        let body = Body(
+            answers: [Answer(number: number, answer: answer, updatedAt: updatedAt)], clientMessageId: clientMessageId)
+        let _: Accepted = try await send(
+            path: "/api/session/\(sessionId)/decisions/answer", method: "POST", body: try Self.jsonBody(body),
+            contentType: "application/json")
+    }
+
     private func writeOpenItem(id: String, action: String, method: String = "POST", body: Data? = nil) async throws
         -> OpenItem
     {

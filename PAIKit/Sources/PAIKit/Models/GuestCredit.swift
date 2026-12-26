@@ -40,33 +40,23 @@ public struct GuestCreditDisplay: Equatable, Sendable {
 
     public init(_ share: GuestCreditShare) { self.share = share }
 
-    /// Rounded up, so "0% left" only ever means nothing is left.
-    public var percentLeft: Int { max(0, Int((100 - share.percent).rounded(.up))) }
+    public var allowance: Allowance { .ultrafast(share) }
+
+    public var percentLeft: Int { Allowance.percentLeft(of: share.percent) }
 
     public var tone: UsagePaceTone { share.state == "ok" ? .green : share.level.tone }
 
-    /// "1 January": the day it refills.
-    public func refillDay(timeZone: TimeZone = .current) -> String {
-        guard let date = IsoTimestamp.date(from: share.resetsAt) else { return "the next month" }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_GB")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "d MMMM"
-        return formatter.string(from: date)
-    }
+    /// The few words of the header and of the new-session screen.
+    public var label: String { allowance.sentence() }
 
-    /// The few words that fit a header.
-    public func label(timeZone: TimeZone = .current) -> String {
-        switch share.state {
-        case "paused": "Paused until \(refillDay(timeZone: timeZone))"
-        case "economy": "Simpler model"
-        default: "\(percentLeft)% left"
-        }
+    /// What the month's card says below its bar: when it refills, or what happens now.
+    public var cardNote: String {
+        allowance.isUsedUp ? sentence() : "It refills on \(Allowance.refillDay(share.resetsAt))."
     }
 
     /// The whole sentence, with what happens next.
-    public func sentence(timeZone: TimeZone = .current) -> String {
-        let day = refillDay(timeZone: timeZone)
+    public func sentence(timeZone: TimeZone = .gmt) -> String {
+        let day = Allowance.refillDay(share.resetsAt, timeZone: timeZone)
         return switch share.state {
         case "paused": "Ultra-fast is paused until \(day). Your other chats work as usual."
         case "economy": "This month's Ultra-fast is used up. A simpler model answers until \(day)."
