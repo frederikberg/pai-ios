@@ -102,13 +102,13 @@ enum TodoSettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     var symbol: String {
         switch self {
-        case .general: "gearshape"
+        case .general: Sign.settings.symbol
         case .nudges: "bell"
         case .lists: "list.bullet"
         case .tags: "number"
         case .views: "star"
         case .calendar: "calendar"
-        case .help: "questionmark.circle"
+        case .help: Sign.help.symbol
         }
     }
 
@@ -155,6 +155,22 @@ enum TodoSettingsApply {
             case .waiting:
                 toasts.show("Saved on this \(ThisDevice.name). It is sent once there is a connection.", kind: .info)
             case .applied: break
+            }
+        }
+    }
+
+    /// Archives a list and offers Undo, which is the only way back. `/me` is where the lists
+    /// live and the feed skips one's own changes, so it is read again after both.
+    static func archive(_ list: TodoList, store: TodosStore, toasts: ToastCenter) {
+        let changeId = store.submit([TodoSettingsOps.listArchive(list)])
+        TodoUndoToast.show(
+            "Archived \(list.name)", changeId: changeId, store: store, toasts: toasts,
+            undone: { await store.refreshMe() })
+        Task {
+            switch await store.settled(changeId, timeout: 30) {
+            case .refused(let refusal): toasts.show(refusal.message, kind: .error)
+            case .applied: await store.refreshMe()
+            case .waiting: break
             }
         }
     }
@@ -338,7 +354,7 @@ struct TodoNudgeSettings: View {
                                 send(Edit.changing(nudges, kind, at: index, to: next))
                             }
                         } label: {
-                            Label(Edit.words(entry), systemImage: "bell")
+                            Label(Edit.words(entry), systemImage: Sign.bell.symbol)
                         }
                         .swipeActions {
                             Button("Remove", role: .destructive) { send(Edit.removing(nudges, kind, at: index)) }
@@ -535,12 +551,12 @@ struct TodoListSettingsScreen: View {
         .confirmationDialog("Archive this list?", isPresented: $archiving, titleVisibility: .visible) {
             Button("Archive", role: .destructive) {
                 if let list {
-                    send([TodoSettingsOps.listArchive(list)])
+                    TodoSettingsApply.archive(list, store: store, toasts: toasts)
                     dismiss()
                 }
             }
         } message: {
-            Text("Its todos leave every view. The list can be brought back on the web.")
+            Text("Its todos leave every view. Undo is offered right after; later, nothing brings the list back.")
         }
         .fixtureFact("todosSettingsMembers", String(list?.members.count ?? 0))
     }
@@ -914,7 +930,7 @@ struct TodoViewsSettings: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(view.name).foregroundStyle(PaiPalette.Semantic.textStrong)
                     if let reason = store.viewErrors[view.id] {
-                        Label(reason, systemImage: "exclamationmark.triangle.fill")
+                        Label(reason, systemImage: Sign.warning.symbol)
                             .font(.caption)
                             .foregroundStyle(PaiPalette.amber500)
                             .lineLimit(2)
