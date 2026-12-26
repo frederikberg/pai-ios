@@ -30,7 +30,7 @@ struct AppsHomeSheet: View {
                             environment.router.openStart()
                             dismiss()
                         } label: {
-                            Label("Start screen", systemImage: "square.grid.2x2")
+                            Label("Start screen", systemImage: Sign.apps.symbol)
                         }
                         .accessibilityIdentifier("apps-open-start")
                     }
@@ -77,6 +77,7 @@ struct AppsHomeSheet: View {
             }
         } icon: {
             Image(systemName: entry.systemImage)
+                .foregroundStyle(entry.hue.color)
         }
         .contentShape(Rectangle())
     }

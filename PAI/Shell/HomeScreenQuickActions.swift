@@ -30,9 +30,9 @@ enum HomeScreenQuickActions {
         var items: [UIApplicationShortcutItem] = []
         if capabilities.isGuest {
             if capabilities.canStartSession(CreateSessionStore.ultrafastSessionTypeId) {
-                items.append(item(ultrafastType, "Ultra-fast", "hare.fill"))
+                items.append(item(ultrafastType, Sign.ultrafast.name, Sign.ultrafast.filled))
             }
-            items.append(item(quickActionsType, "Quick actions", "square.grid.2x2.fill"))
+            items.append(item(quickActionsType, Sign.quickActions.name, Sign.quickActions.filled))
         }
         UIApplication.shared.shortcutItems = items
     }

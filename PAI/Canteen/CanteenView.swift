@@ -114,7 +114,7 @@ private struct CanteenEntryRow: View {
                 Button {
                     onOpenPdf(attachment)
                 } label: {
-                    Label(CanteenDisplay.attachmentLabel(attachment), systemImage: "doc.text")
+                    Label(CanteenDisplay.attachmentLabel(attachment), systemImage: "doc.plaintext")
                 }
                 .buttonStyle(.bordered)
             }

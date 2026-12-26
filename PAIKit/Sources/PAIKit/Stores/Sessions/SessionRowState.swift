@@ -15,12 +15,16 @@ public enum SessionDotState: Sendable, Equatable {
 }
 
 extension SessionDotState {
-    /// Whether the dot should pulse — `starting`/`blocked`/`error` and the legacy `active` all
-    /// read as "something is happening"; everything else is settled.
-    public var pulses: Bool {
+    /// The vocabulary's entry for this state, whose hue the dot wears. The legacy badge states are
+    /// read as the state they are nearest to.
+    public var sign: Sign {
         switch self {
-        case .starting, .blocked, .error, .legacyActive: return true
-        default: return false
+        case .starting, .legacyActive, .legacyPending: .starting
+        case .working: .working
+        case .done, .legacyCompleted: .done
+        case .blocked, .legacyInterrupted: .waiting
+        case .error, .legacyError: .attention
+        case .closed: .closed
         }
     }
 }
@@ -53,7 +57,7 @@ public enum SessionListDomain {
     }
 
     /// True while this session is making progress: mid-turn, or parked on something that will
-    /// wake it back up by itself. The spinner is shown in place of the dot for exactly this.
+    /// wake it back up by itself. A still ring is shown in place of the dot for exactly this.
     ///
     /// Note what it deliberately no longer means. It is not "a subagent or a background shell is
     /// running" — a worker writing into the parent transcript is indistinguishable from the main
@@ -100,7 +104,7 @@ public enum SessionListDomain {
     public static func displayLabel(_ state: DisplayState) -> String {
         switch state {
         case .starting: return "Starting…"
-        case .working: return "Working…"
+        case .working: return "Working"
         case .done: return "Done"
         case .blocked: return "Waiting on you"
         case .error: return "Needs attention"
@@ -117,7 +121,7 @@ public enum SessionListDomain {
         dotState(for: session) == .closed
     }
 
-    /// The label next to a session's dot/spinner. Swift port of `sessionState.ts`'s
+    /// The label next to a session's dot or ring. Swift port of `sessionState.ts`'s
     /// `sessionLabel`: a subagent or supervisor names itself regardless of drivability, since
     /// neither has a `displayState` of its own worth reading; otherwise `displayState` supplies
     /// the label, with " · not driven by PAI" appended for a grey session that is not already
@@ -134,7 +138,7 @@ public enum SessionListDomain {
     }
 
     /// The words beside the state indicator in the chat header. A working session shows none: its
-    /// spinner already says so, and "Working…" was the widest thing in a strip that must fit one
+    /// ring already says so, and "Working · …" was the widest thing in a strip that must fit one
     /// phone-width line. Every other state keeps its label, since a dot's colour alone does not
     /// distinguish "Waiting on you" from "Needs attention".
     public static func statusStripLabel(for session: Session, isWorking: Bool) -> String? {

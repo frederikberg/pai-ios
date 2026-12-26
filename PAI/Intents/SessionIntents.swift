@@ -88,23 +88,27 @@ struct SessionTypeEntity: AppEntity, Identifiable, Hashable {
     let id: String
     let name: String
     let icon: String
+    /// The SF Symbol of a kind that has a sign, drawn instead of the server's emoji.
+    let symbol: String?
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation { "Session Type" }
 
     var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(icon) \(name)")
+        guard let symbol else { return DisplayRepresentation(title: "\(icon) \(name)") }
+        return DisplayRepresentation(title: "\(name)", image: .init(systemName: symbol))
     }
 
     static var defaultQuery: SessionTypeEntityQuery { SessionTypeEntityQuery() }
 
-    init(id: String, name: String, icon: String) {
+    init(id: String, name: String, icon: String, symbol: String? = nil) {
         self.id = id
         self.name = name
         self.icon = icon
+        self.symbol = symbol
     }
 
     init(_ type: SessionType) {
-        self.init(id: type.id, name: type.name, icon: type.icon)
+        self.init(id: type.id, name: type.name, icon: type.icon, symbol: type.kindSign?.symbol)
     }
 }
 

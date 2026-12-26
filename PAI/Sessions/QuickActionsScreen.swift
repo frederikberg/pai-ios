@@ -171,7 +171,7 @@ struct QuickActionsScreen: View {
         case .shortcut(let id):
             if let shortcut = store.shortcut(id) {
                 tile(
-                    title: shortcut.title, subtitle: shortcut.subtitle, systemImage: "arrow.up.forward.app",
+                    title: shortcut.title, subtitle: shortcut.subtitle, systemImage: Sign.link.symbol,
                     tint: PaiPalette.Semantic.textSecondary, height: height,
                     identifier: "quick-shortcut-\(shortcut.title)"
                 ) {
@@ -182,7 +182,7 @@ struct QuickActionsScreen: View {
             if let page = TodoPage(key: key) {
                 let entry = todosEntry(page)
                 tile(
-                    title: entry?.title ?? "Todos view", subtitle: todosKind(page), systemImage: "checklist",
+                    title: entry?.title ?? "Todos view", subtitle: todosKind(page), systemImage: Sign.todos.symbol,
                     tint: PaiPalette.Semantic.textSecondary, height: height, identifier: "quick-todos-page"
                 ) {
                     TodosEntry.open(page)
@@ -202,23 +202,15 @@ struct QuickActionsScreen: View {
     /// editing, and for a shortcut its own editor.
     @ViewBuilder
     private func tileMenu(for item: QuickActionItem) -> some View {
-        Button("Edit Quick Actions", systemImage: "square.grid.3x3") { showingLibrary = true }
+        Button("Edit Quick Actions", systemImage: Sign.quickActions.symbol) { showingLibrary = true }
         if case .shortcut(let id) = item, let shortcut = store.shortcut(id) {
-            Button("Edit shortcut", systemImage: "pencil") { editingShortcut = shortcut }
+            Button("Edit link", systemImage: "pencil") { editingShortcut = shortcut }
         }
     }
 
     private func tint(_ action: QuickAction) -> Color {
-        switch action {
-        case .selfReport, .fastSession, .fastCall: PaiPalette.amber500
-        case .me, .computer, .newChat, .home, .homeCall: PaiPalette.primary500
-        case .ultrafast, .ultrafastCall, .ultrafastCamera: PaiPalette.green500
-        case .pauseNotifications:
-            pushPausedUntil == nil ? PaiPalette.Semantic.textSecondary : PaiPalette.amber500
-        case .findNote, .newNote, .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage,
-            .cameraImport, .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk:
-            PaiPalette.Semantic.textSecondary
-        }
+        if action == .pauseNotifications && pushPausedUntil != nil { return PaiPalette.amber500 }
+        return action.colorSign?.color ?? PaiPalette.Semantic.textSecondary
     }
 
     private func identifier(_ action: QuickAction) -> String {
@@ -425,24 +417,24 @@ struct QuickActionsScreen: View {
                 afterClosingMore { perform(action) }
             }
             .contextMenu {
-                Button("Edit Quick Actions", systemImage: "square.grid.3x3") {
+                Button("Edit Quick Actions", systemImage: Sign.quickActions.symbol) {
                     afterClosingMore { showingLibrary = true }
                 }
             }
         case .shortcut(let id):
             if let shortcut = store.shortcut(id) {
                 moreRow(
-                    title: shortcut.title, subtitle: shortcut.subtitle, systemImage: "arrow.up.forward.app",
+                    title: shortcut.title, subtitle: shortcut.subtitle, systemImage: Sign.link.symbol,
                     tint: PaiPalette.Semantic.textSecondary, identifier: "quick-shortcut-\(shortcut.title)-row",
                     putAway: false
                 ) {
                     afterClosingMore { open(shortcut) }
                 }
                 .contextMenu {
-                    Button("Edit Quick Actions", systemImage: "square.grid.3x3") {
+                    Button("Edit Quick Actions", systemImage: Sign.quickActions.symbol) {
                         afterClosingMore { showingLibrary = true }
                     }
-                    Button("Edit shortcut", systemImage: "pencil") {
+                    Button("Edit link", systemImage: "pencil") {
                         afterClosingMore { editingShortcut = shortcut }
                     }
                 }
@@ -450,7 +442,8 @@ struct QuickActionsScreen: View {
         case .todosPage(let key):
             if let page = TodoPage(key: key) {
                 moreRow(
-                    title: todosEntry(page)?.title ?? "Todos view", subtitle: todosKind(page), systemImage: "checklist",
+                    title: todosEntry(page)?.title ?? "Todos view", subtitle: todosKind(page),
+                    systemImage: Sign.todos.symbol,
                     tint: PaiPalette.Semantic.textSecondary, identifier: "quick-todos-page-row", putAway: false
                 ) {
                     afterClosingMore { TodosEntry.open(page) }

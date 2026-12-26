@@ -74,7 +74,7 @@ struct NoteShareQueueScreen: View {
                         .font(PaiTypography.caption.font)
                         .foregroundStyle(PaiPalette.Semantic.textMuted)
                     if item.requestedByVisitor {
-                        Label("A visitor's edit linked this file", systemImage: "exclamationmark.triangle")
+                        Label("A visitor's edit linked this file", systemImage: Sign.warning.outline)
                             .font(PaiTypography.caption.font)
                             .foregroundStyle(PaiPalette.Semantic.warningText)
                     }

@@ -424,7 +424,7 @@ struct CreateSessionView: View {
                     // The web has no equivalent warning — sending to an offline VM
                     // silently creates a row that queues. Worth surfacing rather than
                     // porting the gap.
-                    Label("No machine is online right now.", systemImage: "exclamationmark.triangle.fill")
+                    Label("No machine is online right now.", systemImage: Sign.warning.symbol)
                         .font(PaiTypography.caption.font)
                         .foregroundStyle(PaiPalette.Semantic.warningText)
                 }
@@ -453,7 +453,7 @@ struct CreateSessionView: View {
     }
 
     private func errorLabel(_ message: String) -> some View {
-        Label(message, systemImage: "exclamationmark.circle.fill")
+        Label(message, systemImage: Sign.attention.symbol)
             .font(PaiTypography.caption.font)
             .foregroundStyle(PaiPalette.Semantic.errorText)
     }
@@ -615,13 +615,13 @@ struct CreateSessionView: View {
         .frame(maxWidth: DeviceKind.isPad ? CGFloat(createSession.primarySessionTypes.count + 1) * 100 : nil)
     }
 
-    /// "Custom" for the owner; a guest picks a folder inside their own space.
+    /// A folder to work in; a guest picks one inside their own space.
     private func folderCard(_ createSession: CreateSessionStore) -> some View {
         let isSelected: Bool =
             createSession.selectedSessionTypeId == "custom"
             || createSession.environmentSessionTypes.contains { $0.id == createSession.selectedSessionTypeId }
             || (createSession.isGuest && createSession.workingDir != nil)
-        let type = SessionType(id: "custom", name: createSession.isGuest ? "Folder" : "Custom", icon: "📁")
+        let type = SessionType(id: "custom", name: Sign.folder.name, icon: "")
         return SessionTypeCard(type: type, isSelected: isSelected) {
             isPresentingDirectoryBrowser = true
         }
@@ -690,9 +690,12 @@ struct CreateSessionView: View {
 
     private func sunkTypeRow(_ type: SessionType) -> some View {
         HStack {
-            Text("\(type.icon) \(type.name)")
-                .font(PaiTypography.monoLabel.font)
-                .foregroundStyle(PaiPalette.Semantic.textMuted)
+            HStack(spacing: 6) {
+                SessionTypeGlyph(type: type, size: 13)
+                Text(type.name)
+            }
+            .font(PaiTypography.monoLabel.font)
+            .foregroundStyle(PaiPalette.Semantic.textMuted)
             Spacer()
             Button("Change") { isPresentingDirectoryBrowser = true }
                 .buttonStyle(.borderless)
@@ -1197,8 +1200,8 @@ private struct SessionTypeCard: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Text(type.icon)
-                    .font(.system(size: 28))
+                SessionTypeGlyph(type: type, size: 28)
+                    .frame(height: 34)
                 Text(type.name)
                     .font(PaiTypography.captionEmphasized.font)
                     .foregroundStyle(PaiPalette.Semantic.textPrimary)

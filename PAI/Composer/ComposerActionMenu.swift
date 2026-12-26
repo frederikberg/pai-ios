@@ -104,131 +104,14 @@ struct ComposerActionMenu: View {
 
     fileprivate var menu: some View {
         Menu {
-            let leading = ComposerSessionAction.leading(canGrantSecretAccess: canGrantSecretAccess)
-            ForEach(leading, id: \.self) { action in
-                sessionActionButton(action)
-            }
-            if let pregrantArmed {
-                Button {
-                    onTogglePregrant()
-                } label: {
-                    if pregrantArmed {
-                        Label("Cancel Secret Grant", systemImage: "xmark.circle")
-                    } else {
-                        Label("Grant Secrets on Start", systemImage: "key")
-                    }
-                }
-                .accessibilityIdentifier("composer-menu-pregrant")
-            }
-            if !leading.isEmpty || pregrantArmed != nil {
-                Divider()
-            }
-            if offersStartCallAfterSend {
-                Button {
-                    onStartCallAfterSend()
-                } label: {
-                    Label("Dictate Hands-Free", systemImage: "mic.fill")
-                }
-                .accessibilityIdentifier("composer-menu-start-call-after-send")
-                Divider()
-            }
-            if offersComputer {
-                Button {
-                    onComputer()
-                } label: {
-                    Label(computerLabel, systemImage: isCallLive ? "waveform" : "waveform.circle")
-                }
-                .accessibilityIdentifier("composer-menu-computer")
-                if !isCallLive {
-                    Button {
-                        onCallThisSession()
-                    } label: {
-                        Label("Call this session", systemImage: "phone.arrow.up.right")
-                    }
-                    .accessibilityIdentifier("composer-menu-call-this-session")
-                }
-                Divider()
-            }
-            if let playbackOn {
-                Button {
-                    onTogglePlayback()
-                } label: {
-                    Label(playbackOn ? "Turn off playback" : "Turn on playback", systemImage: "headphones")
-                }
-                .accessibilityIdentifier("composer-menu-playback")
-            }
-            Button {
-                onPastRecordings()
-            } label: {
-                Label("Past Recordings", systemImage: "waveform")
-            }
-            if let alternateRecordingMode {
-                Button {
-                    onDictateAlternate()
-                } label: {
-                    Label("Dictate (\(alternateRecordingMode.wireValue))", systemImage: "mic.fill")
-                }
-                .accessibilityIdentifier("composer-menu-dictate-alternate")
-            }
-            if let onCancelRecording {
-                Button(role: .destructive) {
-                    onCancelRecording()
-                } label: {
-                    Label("Cancel recording", systemImage: "mic.slash")
-                }
-                .accessibilityIdentifier("composer-menu-cancel-recording")
-            }
-            Button {
-                onPastMessages()
-            } label: {
-                Label("Past Messages", systemImage: "text.bubble")
-            }
-            if CameraCapture.isAvailable {
-                Button {
-                    onTakePhoto()
-                } label: {
-                    Label("Take Photo", systemImage: "camera")
-                }
-                .accessibilityIdentifier("composer-menu-take-photo")
-            }
-            Button {
-                onAddPhoto()
-            } label: {
-                Label("Add Photo", systemImage: "photo.on.rectangle")
-            }
-            if offersFiles {
-                Button {
-                    onAddFile()
-                } label: {
-                    Label("Add File", systemImage: "paperclip")
-                }
-                Button {
-                    onTemporaryNote()
-                } label: {
-                    Label("Temporary Note", systemImage: "note.text")
-                }
-            }
-            ForEach(
-                ComposerSessionAction.entries(hasSession: hasSession, offersProcessActions: offersProcessActions),
-                id: \.self
-            ) { action in
-                sessionActionButton(action)
-            }
-            if canRestorePreviousText {
-                Button {
-                    onRestorePreviousText()
-                } label: {
-                    Label("Restore earlier version", systemImage: "arrow.uturn.backward")
-                }
-                .accessibilityIdentifier("composer-menu-restore-previous-text")
-            }
+            entries
         } label: {
             // Unfilled — a solid white disc here was the single brightest object on the whole
             // transcript, louder than any message in it. An attachment menu is a secondary
             // affordance beside the conversation; it does not need to outshine it, matching the
             // web's own plain, low-key icon button for the same control.
-            Image(systemName: "plus.circle")
-                .font(.system(size: 24, weight: .regular))
+            Image(systemName: Sign.attach.symbol)
+                .font(.system(size: 22, weight: .regular))
                 .foregroundStyle(PaiPalette.Semantic.textSecondary)
         }
         // A Menu opened from a bar at the bottom of the screen may list its items bottom-up;
@@ -236,6 +119,126 @@ struct ComposerActionMenu: View {
         .menuOrder(.fixed)
         .accessibilityIdentifier("composer-action-menu")
         .accessibilityLabel("More options")
+    }
+
+    /// The menu's entries, in order.
+    @ViewBuilder fileprivate var entries: some View {
+        let leading = ComposerSessionAction.leading(canGrantSecretAccess: canGrantSecretAccess)
+        ForEach(leading, id: \.self) { action in
+            sessionActionButton(action)
+        }
+        if let pregrantArmed {
+            Button {
+                onTogglePregrant()
+            } label: {
+                if pregrantArmed {
+                    Label("Cancel secret grant", systemImage: "xmark.circle")
+                } else {
+                    Label("Grant secrets on start", systemImage: Sign.grantSecrets.symbol)
+                }
+            }
+            .accessibilityIdentifier("composer-menu-pregrant")
+        }
+        if !leading.isEmpty || pregrantArmed != nil {
+            Divider()
+        }
+        if offersStartCallAfterSend {
+            Button {
+                onStartCallAfterSend()
+            } label: {
+                Label("Dictate hands-free", systemImage: Sign.dictate.symbol)
+            }
+            .accessibilityIdentifier("composer-menu-start-call-after-send")
+            Divider()
+        }
+        if offersComputer {
+            Button {
+                onComputer()
+            } label: {
+                Label(computerLabel, systemImage: Sign.computer.symbol)
+            }
+            .accessibilityIdentifier("composer-menu-computer")
+            if !isCallLive {
+                Button {
+                    onCallThisSession()
+                } label: {
+                    Label("Call this session", systemImage: Sign.call.symbol)
+                }
+                .accessibilityIdentifier("composer-menu-call-this-session")
+            }
+            Divider()
+        }
+        if let playbackOn {
+            Toggle(isOn: Binding(get: { playbackOn }, set: { _ in onTogglePlayback() })) {
+                Label(Sign.readRepliesAloud.name, systemImage: Sign.readRepliesAloud.symbol)
+            }
+            .accessibilityIdentifier("composer-menu-playback")
+        }
+        Button {
+            onPastRecordings()
+        } label: {
+            Label(Sign.pastRecordings.name, systemImage: Sign.pastRecordings.symbol)
+        }
+        if let alternateRecordingMode {
+            Button {
+                onDictateAlternate()
+            } label: {
+                Label("Dictate (\(alternateRecordingMode.wireValue))", systemImage: Sign.dictate.symbol)
+            }
+            .accessibilityIdentifier("composer-menu-dictate-alternate")
+        }
+        if let onCancelRecording {
+            Button(role: .destructive) {
+                onCancelRecording()
+            } label: {
+                Label("Cancel recording", systemImage: "xmark")
+            }
+            .accessibilityIdentifier("composer-menu-cancel-recording")
+        }
+        Button {
+            onPastMessages()
+        } label: {
+            Label(Sign.pastMessages.name, systemImage: Sign.pastMessages.symbol)
+        }
+        if CameraCapture.isAvailable {
+            Button {
+                onTakePhoto()
+            } label: {
+                Label(Sign.takePhoto.name, systemImage: Sign.takePhoto.symbol)
+            }
+            .accessibilityIdentifier("composer-menu-take-photo")
+        }
+        Button {
+            onAddPhoto()
+        } label: {
+            Label(Sign.addPhoto.name, systemImage: Sign.addPhoto.symbol)
+        }
+        if offersFiles {
+            Button {
+                onAddFile()
+            } label: {
+                Label(Sign.addFile.name, systemImage: Sign.addFile.symbol)
+            }
+            Button {
+                onTemporaryNote()
+            } label: {
+                Label(Sign.temporaryNote.name, systemImage: Sign.temporaryNote.symbol)
+            }
+        }
+        ForEach(
+            ComposerSessionAction.entries(hasSession: hasSession, offersProcessActions: offersProcessActions),
+            id: \.self
+        ) { action in
+            sessionActionButton(action)
+        }
+        if canRestorePreviousText {
+            Button {
+                onRestorePreviousText()
+            } label: {
+                Label(Sign.restore.name, systemImage: Sign.restore.symbol)
+            }
+            .accessibilityIdentifier("composer-menu-restore-previous-text")
+        }
     }
 
     private func sessionActionButton(_ action: ComposerSessionAction) -> some View {
@@ -297,5 +300,26 @@ private struct ComposerActionMenuBody: View, Equatable {
 
     var body: some View {
         menu.menu
+            #if DEBUG
+                .modifier(ComposerMenuFixtureSheet(menu: menu))
+            #endif
     }
 }
+
+#if DEBUG
+    /// ``ComposerActionMenu``'s entries as a list, for the screenshot run: see
+    /// `PaiFixtureLaunch.opensComposerMenu`.
+    private struct ComposerMenuFixtureSheet: ViewModifier {
+        let menu: ComposerActionMenu
+        @State private var isPresented = false
+
+        func body(content: Content) -> some View {
+            content
+                .task { isPresented = PaiFixtureLaunch.isEnabled() && PaiFixtureLaunch.opensComposerMenu() }
+                .sheet(isPresented: $isPresented) {
+                    List { menu.entries }
+                        .accessibilityIdentifier("composer-menu-fixture")
+                }
+        }
+    }
+#endif

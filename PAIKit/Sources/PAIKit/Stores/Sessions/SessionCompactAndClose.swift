@@ -1,9 +1,9 @@
 import Foundation
 
-/// The session menu's "Compact & close" and "Close & delete" entries: when each is offered, and
+/// The session menu's "Summarise and close" and "Close & delete" entries: when each is offered, and
 /// what the no-memory wording says. The rules mirror the web's `SessionActionsMenu`.
 public enum SessionCompactAndClose {
-    /// Whether the menu offers "Compact & close": a live conversation with a Claude process of its
+    /// Whether the menu offers "Summarise and close": a live conversation with a Claude process of its
     /// own. Pod-resident sessions have no `/compact`, a model that cannot compact would be handed the
     /// command as plain text, and compacting a no-memory session is pointless because it is deleted
     /// on close. `models` is the catalogue: the session's model entry says whether it can compact,
@@ -19,7 +19,7 @@ public enum SessionCompactAndClose {
     public static let closeAndDeleteTitle = "Close & delete?"
     public static let closeAndDeleteMessage =
         "This is a no-memory session: closing it deletes the whole conversation, and it cannot be resumed."
-    public static let compactingToast = "Compacting, then closing…"
+    public static let compactingToast = "Summarising, then closing…"
 }
 
 /// The no-memory switch's own wording, shown by the model picker's info sheet.

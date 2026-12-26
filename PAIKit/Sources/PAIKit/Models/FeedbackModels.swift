@@ -10,11 +10,9 @@ public struct FeedbackResponse: Codable, Sendable, Equatable {
 
 /// The words and the draft key of the feedback screen.
 public enum FeedbackWords {
-    public static let title = "Feedback"
+    public static let title = Sign.reportProblem.name
     public static let placeholder = "What did you like, or not like?"
-    public static let toast = "Feedback on its way — thank you"
-    /// The report from Settings, which belongs to no session.
-    public static let problemTitle = "Report a problem"
+    public static let toast = "Report on its way — thank you"
     public static let problemPlaceholder = "What went wrong?"
     public static let whereGuestProblem =
         "Say in your own words what went wrong or what you wish for. It goes to the person who looks after your PAI."

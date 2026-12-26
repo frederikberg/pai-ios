@@ -50,9 +50,9 @@ struct SettingsScreen: View {
                 reportingProblem = true
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.bubble.fill")
-                        .foregroundStyle(PaiPalette.primary400)
-                    Text(FeedbackWords.problemTitle).foregroundStyle(PaiPalette.Semantic.textPrimary)
+                    Image(systemName: Sign.reportProblem.filled)
+                        .foregroundStyle(Sign.reportProblem.color)
+                    Text(FeedbackWords.title).foregroundStyle(PaiPalette.Semantic.textPrimary)
                     Spacer(minLength: 8)
                     if failed {
                         Text("Not sent")

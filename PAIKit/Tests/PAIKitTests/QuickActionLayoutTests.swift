@@ -132,7 +132,7 @@ final class QuickActionLayoutTests: XCTestCase {
         XCTAssertEqual(QuickActionShortcut(name: "", urlString: "maps://today").subtitle, "maps")
         XCTAssertEqual(QuickActionShortcut(name: "", urlString: " https://example.com/a ").subtitle, "example.com")
         XCTAssertEqual(QuickActionShortcut(name: "", urlString: "").subtitle, "Set up")
-        XCTAssertEqual(QuickActionShortcut(name: " ", urlString: "").title, "Shortcut")
+        XCTAssertEqual(QuickActionShortcut(name: " ", urlString: "").title, "Link")
     }
 }
 

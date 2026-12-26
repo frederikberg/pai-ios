@@ -914,7 +914,7 @@ struct TodoAddSheet: View {
         switch kind {
         case .added: "checkmark"
         case .info: "tray.and.arrow.down"
-        case .refused: "exclamationmark.triangle"
+        case .refused: Sign.warning.outline
         }
     }
 

@@ -89,7 +89,7 @@ struct ShareNoteSection: View {
                     } else if case .failed = note.phase {
                         Label("Try again", systemImage: "arrow.clockwise")
                     } else {
-                        Label("Create note", systemImage: "note.text.badge.plus")
+                        Label("Create note", systemImage: "square.and.pencil")
                     }
                 }
                 .disabled(!note.canAdd)

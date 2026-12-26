@@ -49,7 +49,7 @@ struct SignInView: View {
                                 }
                             }
                         } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill")
+                            Image(systemName: Sign.warning.symbol)
                                 .foregroundStyle(PaiPalette.Semantic.warningText)
                         }
                     }

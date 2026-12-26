@@ -6,6 +6,10 @@ public struct AppEntry: Sendable, Identifiable {
     public let id: String
     public let title: String
     public let systemImage: String
+    /// The vocabulary's entry for the app; `nil` for one it does not name.
+    public let sign: Sign?
+    /// The hue the app wears on the Apps list and the start screen.
+    public var hue: SignHue { sign?.hue ?? .neutral }
     /// The app's first screen; `nil` for the sessions, whose first screen is the empty path.
     public let route: Route?
     /// Whether this person may open it.
@@ -15,15 +19,27 @@ public struct AppEntry: Sendable, Identifiable {
     public let isNightBlocked: Bool
 
     public init(
-        id: String, title: String, systemImage: String, route: Route?,
+        id: String, title: String, systemImage: String, sign: Sign? = nil, route: Route?,
         isAvailable: @escaping @Sendable (Capabilities) -> Bool = { _ in true }, isNightBlocked: Bool? = nil
     ) {
         self.id = id
         self.title = title
         self.systemImage = systemImage
+        self.sign = sign
         self.route = route
         self.isAvailable = isAvailable
         self.isNightBlocked = isNightBlocked ?? route?.isSessionSurface ?? true
+    }
+
+    /// An app drawn and named as the vocabulary has it; `title` where the app is called something
+    /// else than the thing.
+    public init(
+        id: String, title: String? = nil, sign: Sign, route: Route?,
+        isAvailable: @escaping @Sendable (Capabilities) -> Bool = { _ in true }
+    ) {
+        self.init(
+            id: id, title: title ?? sign.name, systemImage: sign.symbol, sign: sign, route: route,
+            isAvailable: isAvailable)
     }
 }
 
@@ -42,49 +58,35 @@ public enum AppRegistry {
     public static let trainerID = "trainer"
 
     public static let all: [AppEntry] = [
-        AppEntry(id: sessionsID, title: "Sessions", systemImage: "bubble.left.and.bubble.right", route: nil),
-        AppEntry(id: "quick-actions", title: "Quick Actions", systemImage: "square.grid.2x2", route: .quickActions),
-        AppEntry(id: "me", title: "Me", systemImage: "leaf.fill", route: .me, isAvailable: { $0.canOpenMe }),
-        AppEntry(
-            id: "todos", title: "Todos", systemImage: "checklist", route: .todos, isAvailable: { $0.canOpenTodos }),
-        AppEntry(
-            id: "arc", title: "Arc", systemImage: "shippingbox", route: .arcSpecList, isAvailable: { $0.canOpenArc }),
-        AppEntry(
-            id: "notes", title: "Notes", systemImage: "note.text", route: .notes, isAvailable: { $0.canOpenNotes }),
+        AppEntry(id: sessionsID, title: "Sessions", sign: .session, route: nil),
+        AppEntry(id: "quick-actions", sign: .quickActions, route: .quickActions),
+        AppEntry(id: "me", sign: .me, route: .me, isAvailable: { $0.canOpenMe }),
+        AppEntry(id: "todos", sign: .todos, route: .todos, isAvailable: { $0.canOpenTodos }),
+        AppEntry(id: "arc", sign: .arc, route: .arcSpecList, isAvailable: { $0.canOpenArc }),
+        AppEntry(id: "notes", sign: .notes, route: .notes, isAvailable: { $0.canOpenNotes }),
         // Open to everyone: a guest's inbox holds their namespaces' session and report rows and their
         // own todo nudges, and the screen draws only the kinds the server serves them.
         AppEntry(
-            id: notificationsID, title: "Notifications", systemImage: "bell", route: .notifications,
+            id: notificationsID, sign: .notificationsApp, route: .notifications,
             isAvailable: { $0.canOpenNotifications }),
         AppEntry(
-            id: "scheduler", title: "Scheduler", systemImage: "clock.badge.checkmark", route: .schedulerList,
+            id: "scheduler", title: "Scheduler", sign: .scheduled, route: .schedulerList,
             isAvailable: { $0.canOpenScheduler }),
-        AppEntry(id: "alarm", title: "Alarm", systemImage: "alarm", route: .alarm, isAvailable: { $0.canOpenAlarm }),
-        AppEntry(
-            id: "weather", title: "Weather", systemImage: "cloud.rain", route: .weather,
-            isAvailable: { $0.canOpenWeather }),
-        AppEntry(
-            id: "canteen", title: "Canteen", systemImage: "fork.knife", route: .canteen,
-            isAvailable: { $0.canOpenCanteen }),
+        AppEntry(id: "alarm", sign: .alarm, route: .alarm, isAvailable: { $0.canOpenAlarm }),
+        AppEntry(id: "weather", sign: .weather, route: .weather, isAvailable: { $0.canOpenWeather }),
+        AppEntry(id: "canteen", sign: .canteen, route: .canteen, isAvailable: { $0.canOpenCanteen }),
         // No capability: it reads the phone's own files and writes its own photo library, so the
         // server has nothing to admit or refuse.
         AppEntry(id: "camera-import", title: "Camera Import", systemImage: "camera.on.rectangle", route: .cameraImport),
-        AppEntry(id: "usage", title: "Usage", systemImage: "gauge.with.dots.needle.33percent", route: .usage),
-        AppEntry(
-            id: reportsID, title: "Reports", systemImage: "doc.richtext", route: .reports,
-            isAvailable: { $0.canOpenReports }),
-        AppEntry(
-            id: "browser", title: "Browser", systemImage: "globe", route: .browserList,
-            isAvailable: { $0.canOpenBrowser }),
-        AppEntry(
-            id: trainerID, title: "Trainer", systemImage: "graduationcap", route: .trainer,
-            isAvailable: { $0.canOpenTrainer }),
+        AppEntry(id: "usage", sign: .usage, route: .usage),
+        AppEntry(id: reportsID, sign: .reports, route: .reports, isAvailable: { $0.canOpenReports }),
+        AppEntry(id: "browser", sign: .browser, route: .browserList, isAvailable: { $0.canOpenBrowser }),
+        AppEntry(id: trainerID, sign: .trainer, route: .trainer, isAvailable: { $0.canOpenTrainer }),
     ]
 
     /// What the Open items quick action opens: a screen of the Reports app, with no tile of its own.
     public static let openItemsEntry = AppEntry(
-        id: openItemsID, title: "Open items", systemImage: "tray.full", route: .openItems,
-        isAvailable: { $0.canOpenDecisions })
+        id: openItemsID, sign: .openItems, route: .openItems, isAvailable: { $0.canOpenDecisions })
 
     /// What the Apps list shows this person.
     public static func listed(for capabilities: Capabilities, in entries: [AppEntry] = all) -> [AppEntry] {

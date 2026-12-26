@@ -56,7 +56,7 @@ struct AppsButton: View {
                 environment.appsButtonTaps.buttonTapped(time: ProcessInfo.processInfo.systemUptime)
                 environment.appPlaces.isShowingApps = true
             } label: {
-                Image(systemName: "square.grid.2x2")
+                Image(systemName: Sign.apps.symbol)
             }
             .accessibilityLabel("Apps")
             // The double tap's way for VoiceOver, whose own double tap is the activation.
@@ -114,9 +114,9 @@ struct AppTile: View {
     var body: some View {
         Button(action: open) {
             VStack(spacing: 8) {
-                Image(systemName: entry.systemImage)
+                Image(systemName: entry.sign?.filled ?? entry.systemImage)
                     .font(.system(size: isLarge ? 36 : 22, weight: .semibold))
-                    .foregroundStyle(PaiPalette.primary400)
+                    .foregroundStyle(entry.hue.color)
                 Text(entry.title)
                     .font(PaiTypography.bodyEmphasized.font)
                     .foregroundStyle(PaiPalette.Semantic.textPrimary)

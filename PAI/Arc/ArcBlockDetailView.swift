@@ -208,7 +208,7 @@ private struct ArcReportChip: View {
         Button {
             environment.router.push(.arcReport(specUuid: specUuid, reportUuid: reportUuid))
         } label: {
-            Label(name ?? "Report", systemImage: "doc.text")
+            Label(name ?? "Report", systemImage: Sign.reports.symbol)
                 .font(PaiTypography.caption.font)
                 .foregroundStyle(PaiPalette.Semantic.textSecondary)
                 .padding(.horizontal, 8)

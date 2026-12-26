@@ -171,6 +171,12 @@
         /// Whether `-PaiFixtureOpenPdf` was passed — the same route as ``opensImageAutomatically``,
         /// presenting a generated PDF in the viewer instead of the fixture image, so the PDF path
         /// (`PDFPreviewView`) is drawn by a screenshot run.
+        /// `-PaiFixtureComposerMenu`: the composer draws its plus menu's entries in a sheet, since a
+        /// system menu opens only on a tap.
+        public static func opensComposerMenu(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains("-PaiFixtureComposerMenu")
+        }
+
         /// `-PaiFixtureSessionActions`: the session screen opens its actions sheet, which a
         /// screenshot run cannot tap open.
         public static func opensSessionActions(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {

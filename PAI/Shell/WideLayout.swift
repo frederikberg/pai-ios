@@ -121,14 +121,14 @@ struct NothingPickedView: View {
 
     private var words: (title: String, symbol: String) {
         switch list {
-        case .notes: ("Pick a note", "note.text")
+        case .notes: ("Pick a note", Sign.notes.symbol)
         case .reports: ("Pick a report", "doc.richtext")
         case .notifications: ("Pick a notification", "bell")
-        case .settings: ("Pick a page", "gearshape")
+        case .settings: ("Pick a page", Sign.settings.symbol)
         case .schedulerList: ("Pick a task", "clock.badge.checkmark")
         case .arcSpecList: ("Pick a spec", "shippingbox")
         case .browserList: ("Pick a browser session", "globe")
-        default: ("Pick a session", "bubble.left.and.bubble.right")
+        default: ("Pick a session", Sign.session.symbol)
         }
     }
 
@@ -165,7 +165,7 @@ struct AppsColumn: View {
                 Button {
                     environment.router.surface(.settings)
                 } label: {
-                    Image(systemName: "gearshape")
+                    Image(systemName: Sign.settings.symbol)
                 }
                 .accessibilityLabel("Settings")
                 .accessibilityIdentifier("open-settings")

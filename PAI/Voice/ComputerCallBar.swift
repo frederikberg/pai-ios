@@ -22,7 +22,7 @@ struct ComputerCallBar: View {
         if controller.isLive, !isShowingCall {
             Button(action: onTap) {
                 HStack(spacing: 8) {
-                    Image(systemName: "waveform")
+                    Image(systemName: Sign.computer.symbol)
                         .font(.system(size: 13, weight: .semibold))
                     Text(label)
                         .font(PaiTypography.caption.font)

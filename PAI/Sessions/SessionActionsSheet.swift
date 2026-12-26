@@ -205,7 +205,7 @@ private struct RootActionsList: View {
                 }
                 if let onOpenTerminal {
                     Button(action: onOpenTerminal) {
-                        Label("Terminal", systemImage: "terminal")
+                        Label(Sign.terminal.name, systemImage: Sign.terminal.symbol)
                     }
                     .accessibilityIdentifier("open-terminal")
                 }
@@ -223,15 +223,15 @@ private struct RootActionsList: View {
                             actions.togglePinned()
                         } label: {
                             Label(
-                                session.pinnedAt == nil ? "Pin to top" : "Unpin",
-                                systemImage: session.pinnedAt == nil ? "pin" : "pin.slash")
+                                session.pinnedAt == nil ? "Pin" : "Unpin",
+                                systemImage: session.pinnedAt == nil ? Sign.pin.symbol : "pin.slash")
                         }
                     }
                 }
 
                 if capabilities.canOpenTrainer, session.app == AppRegistry.trainerID {
                     Button(action: startFreshTrainerSession) {
-                        Label("Start a fresh Trainer session", systemImage: "graduationcap")
+                        Label("Start a fresh Trainer session", systemImage: Sign.trainer.symbol)
                     }
                     .accessibilityIdentifier("fresh-trainer-session")
                 }
@@ -240,7 +240,7 @@ private struct RootActionsList: View {
                 // list — this view has nothing of its own to show for one.
                 if session.kind != .subagent {
                     Button(action: onOpenSubagents) {
-                        Label("Subagents", systemImage: "person.2.fill")
+                        Label(Sign.subagents.name, systemImage: Sign.subagents.symbol)
                     }
                 }
 
@@ -259,7 +259,7 @@ private struct RootActionsList: View {
                     Button {
                         path.append(.supervision)
                     } label: {
-                        Label("Supervisor", systemImage: "eye")
+                        Label(Sign.supervisor.name, systemImage: Sign.supervisor.symbol)
                     }
                 }
 
@@ -271,7 +271,7 @@ private struct RootActionsList: View {
                 // outlives it.
                 if capabilities.canOpenArc, !session.isNoMemory {
                     Button(action: onOpenSpec) {
-                        Label("Spec", systemImage: "shippingbox")
+                        Label("Spec", systemImage: Sign.arc.symbol)
                     }
                 }
 
@@ -303,7 +303,7 @@ private struct RootActionsList: View {
                 Button {
                     path.append(.export)
                 } label: {
-                    Label("Export transcript…", systemImage: "square.and.arrow.down")
+                    Label("Export transcript…", systemImage: Sign.exportTranscript.symbol)
                 }
 
                 if SessionTransfer.isAvailable(
@@ -312,7 +312,7 @@ private struct RootActionsList: View {
                     Button {
                         path.append(.transfer)
                     } label: {
-                        Label("Transfer to another machine…", systemImage: "paperplane")
+                        Label("Transfer to another machine…", systemImage: Sign.transfer.symbol)
                     }
                 }
 
@@ -327,7 +327,7 @@ private struct RootActionsList: View {
                         }
                     } label: {
                         HStack {
-                            Label("Send pictures as text", systemImage: "text.viewfinder")
+                            Label(Sign.picturesAsText.name, systemImage: Sign.picturesAsText.symbol)
                             Spacer()
                             Text(session.sendsPicturesAsText ? "on" : "off")
                                 .font(PaiTypography.caption.font)
@@ -355,7 +355,7 @@ private struct RootActionsList: View {
                             actions.compactAndCloseInBackground(toasts: toasts)
                             onClose()
                         } label: {
-                            Label("Compact & close", systemImage: "arrow.down.right.and.arrow.up.left")
+                            Label(Sign.summariseAndClose.name, systemImage: Sign.summariseAndClose.symbol)
                         }
                         .accessibilityIdentifier("session-actions-compact-and-close")
                     }
@@ -364,7 +364,7 @@ private struct RootActionsList: View {
                         Button(role: .destructive) {
                             confirmingCloseAndDelete = true
                         } label: {
-                            Label("Close & delete", systemImage: "power")
+                            Label("Close & delete", systemImage: Sign.closeSession.symbol)
                         }
                         .accessibilityIdentifier("session-actions-close-and-delete")
                     } else if session.state != nil, session.state != .closed {
@@ -377,7 +377,7 @@ private struct RootActionsList: View {
                             actions.closeInBackground(toasts: toasts)
                             onClose()
                         } label: {
-                            Label("Close session", systemImage: "power")
+                            Label("Close session", systemImage: Sign.closeSession.symbol)
                         }
                     }
 

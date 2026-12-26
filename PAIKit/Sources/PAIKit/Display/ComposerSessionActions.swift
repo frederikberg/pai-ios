@@ -32,25 +32,19 @@ public enum ComposerSessionAction: String, CaseIterable, Sendable, Equatable {
         return offersProcessActions ? [.stop, .undoSend, .sendNow, .moveToBackground] : [.stop, .undoSend]
     }
 
-    public var title: String {
+    public var sign: Sign {
         switch self {
-        case .stop: return "Stop"
-        case .undoSend: return "Undo send"
-        case .sendNow: return "Send now"
-        case .moveToBackground: return "Move to background"
-        case .grantSecretAccess: return "Grant Secret Access"
+        case .stop: .stop
+        case .undoSend: .undoSend
+        case .sendNow: .sendNow
+        case .moveToBackground: .moveToBackground
+        case .grantSecretAccess: .grantSecrets
         }
     }
 
-    public var systemImage: String {
-        switch self {
-        case .stop: return "stop.fill"
-        case .undoSend: return "arrow.uturn.backward.circle"
-        case .sendNow: return "bolt.fill"
-        case .moveToBackground: return "arrow.down.to.line"
-        case .grantSecretAccess: return "key"
-        }
-    }
+    public var title: String { sign.name }
+
+    public var systemImage: String { sign.symbol }
 }
 
 extension SendNowResponse {

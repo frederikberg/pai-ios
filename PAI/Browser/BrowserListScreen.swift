@@ -67,7 +67,7 @@ struct BrowserListScreen: View {
 
     private func row(_ session: BrowserSession) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: session.handoff != nil ? "hand.raised.fill" : "globe")
+            Image(systemName: session.handoff != nil ? "hand.raised.fill" : Sign.browser.symbol)
                 .foregroundStyle(session.handoff != nil ? PaiPalette.amber500 : PaiPalette.Semantic.textMuted)
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {

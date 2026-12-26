@@ -23,7 +23,8 @@ struct FeedbackButton: View {
         Button {
             isPresenting = true
         } label: {
-            Image(systemName: "heart.text.square")
+            Image(systemName: Sign.reportProblem.symbol)
+                .foregroundStyle(Sign.reportProblem.color)
                 .overlay(alignment: .topTrailing) {
                     if hasFailed || hasDraft {
                         Circle()
@@ -35,7 +36,8 @@ struct FeedbackButton: View {
         }
         .accessibilityLabel(
             hasFailed
-                ? "Feedback, one report could not be sent" : hasDraft ? "Feedback, a draft is waiting" : "Feedback"
+                ? "\(FeedbackWords.title), one report could not be sent"
+                : hasDraft ? "\(FeedbackWords.title), a draft is waiting" : FeedbackWords.title
         )
         .accessibilityIdentifier("feedback-button")
         .sheet(isPresented: $isPresenting) { FeedbackSheet(sessionID: sessionID) }
@@ -64,7 +66,6 @@ struct FeedbackSheet: View {
 
     private var isProblem: Bool { sessionID.isEmpty }
     private var isGuest: Bool { environment.connection?.me.isGuest == true }
-    private var title: String { isProblem ? FeedbackWords.problemTitle : FeedbackWords.title }
     private var explanation: String {
         isProblem ? FeedbackWords.whereGuestProblem : FeedbackWords.explanation(isGuest: isGuest)
     }
@@ -103,7 +104,7 @@ struct FeedbackSheet: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 6) {
-                Label(title, systemImage: isProblem ? "exclamationmark.bubble" : "heart.text.square")
+                Label(FeedbackWords.title, systemImage: Sign.reportProblem.symbol)
                     .font(PaiTypography.bodyEmphasized.font)
                 Text(explanation)
                     .font(PaiTypography.caption.font)
@@ -118,7 +119,7 @@ struct FeedbackSheet: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Close feedback, the draft is kept")
+            .accessibilityLabel("Close the report, the draft is kept")
         }
         .padding(16)
     }

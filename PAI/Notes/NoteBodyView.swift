@@ -609,7 +609,7 @@ struct NoteAttachmentEmbedView: View {
                     .font(PaiTypography.caption.font)
                     .foregroundStyle(PaiPalette.Notes.muted)
             case .error:
-                Label("Could not load \(filename)", systemImage: "exclamationmark.triangle")
+                Label("Could not load \(filename)", systemImage: Sign.warning.outline)
                     .font(PaiTypography.caption.font)
                     .foregroundStyle(PaiPalette.Semantic.errorText)
             }

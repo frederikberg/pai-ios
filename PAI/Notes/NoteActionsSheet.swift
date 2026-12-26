@@ -116,7 +116,7 @@ private struct RootNoteActionsList: View {
                     Button {
                         onOpenNote()
                     } label: {
-                        Label("Open note", systemImage: "note.text")
+                        Label("Open note", systemImage: Sign.notes.symbol)
                     }
                 }
 
@@ -242,7 +242,7 @@ private struct NoteDeleteConfirmView: View {
                         "\"\(notes.summary(for: noteId)?.name.isEmpty == false ? notes.summary(for: noteId)!.name : "Untitled")\" will be removed from disk. You get a moment to undo it afterwards."
                     )
                 } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(systemName: Sign.warning.symbol)
                         .foregroundStyle(PaiPalette.Semantic.errorText)
                 }
             }

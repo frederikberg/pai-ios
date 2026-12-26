@@ -105,7 +105,7 @@ private struct ShareFlowView: View {
             }
         case .failed(let destination, let message):
             ContentUnavailableView {
-                Label("Not everything arrived", systemImage: "exclamationmark.triangle")
+                Label("Not everything arrived", systemImage: Sign.warning.outline)
             } description: {
                 Text(message)
             } actions: {
@@ -164,7 +164,7 @@ private struct ShareFlowView: View {
             Section {
                 Label(
                     "The last share stopped before it finished, so its files may be missing.",
-                    systemImage: "exclamationmark.triangle"
+                    systemImage: Sign.warning.outline
                 )
                 .font(.footnote)
             }
@@ -178,7 +178,7 @@ private struct ShareFlowView: View {
                 Button {
                     Task { await store.send(to: .newSession) }
                 } label: {
-                    Label("New session", systemImage: "plus.bubble")
+                    Label("New session", systemImage: Sign.session.symbol)
                 }
             }
             Section("Sessions") {

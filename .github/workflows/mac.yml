@@ -280,7 +280,7 @@ jobs:
       # meet CryptoKit, which is what seals and opens on the phone.
       - name: Test what Linux cannot
         if: ${{ !inputs.only && !inputs.script }}
-        run: swift test --package-path PAIKit --filter 'Sse|Terminal|NotesCacheStorage|E2EVectors'
+        run: swift test --package-path PAIKit --filter 'Sse|Terminal|NotesCacheStorage|E2EVectors|Signs'
 
       - name: Wait for the simulator
         if: inputs.run_app != false

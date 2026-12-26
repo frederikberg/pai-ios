@@ -28,12 +28,12 @@ struct ArrivalBannerView: View {
     var body: some View {
         VStack {
             if let title = alarmTitle {
-                banner(id: "alarm", title: title, symbol: "alarm.fill", label: "Alarm ringing") {
+                banner(id: "alarm", title: title, symbol: Sign.alarm.filled, label: "Alarm ringing") {
                     alarms.clear()
                     onOpenAlarm()
                 }
             } else if let banner = store.current {
-                self.banner(id: banner.id, title: banner.title, symbol: "bell.fill", label: "New notification") {
+                self.banner(id: banner.id, title: banner.title, symbol: Sign.bell.filled, label: "New notification") {
                     store.dismiss()
                     onOpen()
                 }

@@ -50,7 +50,7 @@ private struct OutboxEntryBubbleView: View {
 
     private var icon: String {
         switch entry.state {
-        case .failed: "exclamationmark.circle.fill"
+        case .failed: Sign.attention.symbol
         case .sending: "paperplane.fill"
         case .queued, .sent: "clock.fill"
         }

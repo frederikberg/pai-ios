@@ -148,7 +148,7 @@ struct PlaybackSheet: View {
             controller.setSessionPlayback(session, on: false)
             dismiss()
         } label: {
-            Label("Turn off playback", systemImage: "speaker.slash")
+            Label("Stop reading replies aloud", systemImage: Sign.readRepliesAloud.symbol)
                 .font(PaiTypography.body.font)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())

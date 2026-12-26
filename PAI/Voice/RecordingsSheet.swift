@@ -156,7 +156,7 @@ struct RecordingsSheet: View {
         } label: {
             Label(
                 onAttachVoiceLog == nil ? "Share Voice Log" : "Attach Voice Log",
-                systemImage: "doc.text")
+                systemImage: "doc.plaintext")
         }
         .disabled(AppVoiceDiagnosticsLog.shared.totalSizeBytes() == 0)
         .accessibilityIdentifier("voice-log-from-recordings")

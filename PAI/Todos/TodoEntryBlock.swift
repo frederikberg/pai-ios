@@ -31,7 +31,7 @@ enum TodoPicker: String, Identifiable, CaseIterable {
     var systemImage: String {
         switch self {
         case .when: "calendar"
-        case .horizon: "circle.dashed"
+        case .horizon: Sign.horizon.symbol
         case .tags: "number"
         case .deadline: "target"
         case .more: "ellipsis"
@@ -113,7 +113,7 @@ struct TodoFieldChip: View {
         case "deadline": "target"
         case "repeat": "repeat"
         case "nudge": "bell"
-        case "list": "tray.full"
+        case "list": "list.bullet"
         case "desk": "pin"
         case "clear": "calendar.badge.minus"
         default: nil

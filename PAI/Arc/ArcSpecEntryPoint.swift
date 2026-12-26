@@ -96,7 +96,7 @@ struct ArcSpecPickerSheet: View {
 
     private func notice(_ text: String) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: "shippingbox")
+            Image(systemName: Sign.arc.symbol)
                 .font(.title2)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
             Text(text)

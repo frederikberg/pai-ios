@@ -392,9 +392,11 @@ struct SessionDetailView: View {
                     modelBadge(modelLabel, session: session)
                 } else if SessionModelSwitch.canSwitch(session) {
                     // The narrowest layout drops the name but keeps the way into the picker.
-                    modelPickerButton { Image(systemName: "cpu").foregroundStyle(PaiPalette.Semantic.textFaint) }
-                        .accessibilityLabel("Model: \(modelLabel)")
-                        .accessibilityIdentifier("session-model-icon")
+                    modelPickerButton {
+                        Image(systemName: Sign.model.symbol).foregroundStyle(PaiPalette.Semantic.textFaint)
+                    }
+                    .accessibilityLabel("Model: \(modelLabel)")
+                    .accessibilityIdentifier("session-model-icon")
                 }
             }
 
@@ -566,7 +568,7 @@ private struct TranscriptLoadState: View {
             EmptyView()
         } else if let error = window.bootstrapError {
             ContentUnavailableView {
-                Label("Couldn't load this conversation", systemImage: "exclamationmark.triangle")
+                Label("Couldn't load this conversation", systemImage: Sign.warning.outline)
             } description: {
                 Text(error)
             }
@@ -575,7 +577,7 @@ private struct TranscriptLoadState: View {
             ProgressView().accessibilityIdentifier("transcript-loading")
         } else if window.bootstrapped {
             ContentUnavailableView(
-                "No messages yet", systemImage: "bubble.left.and.bubble.right",
+                "No messages yet", systemImage: Sign.session.symbol,
                 description: Text("Anything you send will appear here."))
         }
     }
@@ -613,7 +615,7 @@ private struct TranscriptOlderPageState: View {
             .accessibilityIdentifier("transcript-older-loading")
         } else if let error = window.olderError {
             HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle")
+                Image(systemName: Sign.warning.outline)
                 Text("Couldn't load earlier messages: \(error). Scroll up to try again.")
             }
             .font(PaiTypography.caption.font)

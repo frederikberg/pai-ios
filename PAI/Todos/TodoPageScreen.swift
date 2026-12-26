@@ -741,7 +741,7 @@ struct TodoBrowseScreen: View {
             showsSettings = true
         } label: {
             HStack {
-                Label("Settings", systemImage: "gearshape")
+                Label("Settings", systemImage: Sign.settings.symbol)
                 Spacer(minLength: 8)
                 if environment.todos.me?.calendarAttention == true {
                     TodoCalendarAttentionDot()
@@ -827,7 +827,7 @@ struct TodoBrowseScreen: View {
                         }
                         Spacer()
                         if entry.broken != nil {
-                            Image(systemName: "exclamationmark.triangle.fill")
+                            Image(systemName: Sign.warning.symbol)
                                 .foregroundStyle(PaiPalette.amber500)
                                 .accessibilityLabel("This view no longer reads")
                         } else if let count = entry.count {

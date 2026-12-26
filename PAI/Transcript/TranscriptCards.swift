@@ -254,7 +254,7 @@ struct TranscriptCardKindView: View {
             activity(icon: "info.circle", label: nil) { EmptyView() }
 
         case .notifyReply:
-            activity(icon: "bell", label: "Notification sent") {
+            activity(icon: Sign.bell.symbol, label: "Notification sent") {
                 MarkdownContentView(blocks: card.plan.blocks, highlights: highlightsByBlockIndex)
             }
 
@@ -290,7 +290,7 @@ struct TranscriptCardKindView: View {
             }
 
         case .agentMessage(let sender, _):
-            activity(icon: "bubble.left.and.bubble.right", label: sender) {
+            activity(icon: Sign.session.symbol, label: sender) {
                 MarkdownContentView(blocks: card.plan.blocks, highlights: highlightsByBlockIndex)
             }
 
@@ -310,7 +310,7 @@ struct TranscriptCardKindView: View {
             }
 
         case .legacyCommandOutput:
-            activity(icon: "terminal", label: "Output") {
+            activity(icon: Sign.terminal.symbol, label: "Output") {
                 ToolBodyText(blocks: card.plan.blocks, highlightsByBlockIndex: highlightsByBlockIndex)
             }
         }
@@ -331,31 +331,31 @@ struct TranscriptCardKindView: View {
     /// any other tool.
     fileprivate static func toolIcon(_ name: String) -> String {
         switch MessageRouting.toolFamily(name) {
-        case "read": "doc.text"
+        case "read": "doc.plaintext"
         case "edit": "pencil"
         case "grep": "magnifyingglass"
         case "glob": "folder"
-        case "agent": "cpu"
+        case "agent": Sign.subagents.symbol
         case "websearch": "globe"
-        case "skill": "bolt"
+        case "skill": Sign.skill.symbol
         case "mcp": "puzzlepiece"
-        default: "terminal"
+        default: Sign.terminal.symbol
         }
     }
 
     fileprivate static func systemIcon(_ subtype: String?) -> String {
         switch subtype {
-        case "skill": return "bolt"
+        case "skill": return Sign.skill.symbol
         case "context": return "info.circle"
-        case "command", "command_output": return "terminal"
+        case "command", "command_output": return Sign.terminal.symbol
         case "image": return "photo"
         case "compact", "compact_summary": return "quote.opening"
         case "compact_context": return "folder"
-        case "hook": return "bolt"
+        case "hook": return Sign.terminal.symbol
         case "duration": return "info.circle"
-        case "interrupt": return "stop.circle"
+        case "interrupt": return Sign.stop.symbol
         case "notification": return "bell"
-        case "scheduled": return "clock"
+        case "scheduled": return Sign.scheduled.symbol
         case "pai_message": return "info.circle"
         default: return "info.circle"
         }
