@@ -11,7 +11,7 @@ enum NewSessionLaunch {
     /// write is what the screen about to appear actually reads, and holding the navigation for a
     /// round trip would make a button pressed without looking feel like it did nothing.
     static func start(
-        type: String, call: Bool = false, camera: Bool = false, environment: AppEnvironment, drafts: DraftStore
+        type: String?, call: Bool = false, camera: Bool = false, environment: AppEnvironment, drafts: DraftStore
     ) {
         // While the sessions are put away nothing is armed and nothing is drafted: the router
         // would refuse the screen, and a call armed for a screen that never opens would start at
@@ -24,7 +24,7 @@ enum NewSessionLaunch {
         // session custom, and it outranks the type, so leaving one in place would launch the
         // wrong thing while the screen showed the right pill.
         drafts.selectWorkingDir(nil)
-        drafts.selectSessionType(type)
+        if let type { drafts.selectSessionType(type) }
         if call {
             CallModeLaunchRequest.shared.arm()
         } else {

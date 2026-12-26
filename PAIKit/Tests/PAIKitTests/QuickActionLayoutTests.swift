@@ -115,7 +115,7 @@ final class QuickActionLayoutTests: XCTestCase {
         XCTAssertFalse(QuickAction.findNote.isAvailable(to: guest))
         XCTAssertFalse(QuickAction.canteen.isAvailable(to: guest))
         XCTAssertTrue(QuickAction.alarm.isAvailable(to: guest))
-        XCTAssertTrue(QuickAction.home.isAvailable(to: guest))
+        XCTAssertFalse(QuickAction.home.isAvailable(to: guest))
     }
 
     func testSessionActionsKnowTheirTypeAndMode() {
@@ -181,7 +181,7 @@ final class QuickActionsStoreTests: XCTestCase {
                 "canteen", "scheduler", "decisions", "usage", "cameraImport", "newTodo", "searchTodos",
                 "todosSwitcher", "todosDesk", "pauseNotifications", "findNote",
             ])
-        XCTAssertEqual(ids(reloaded.hidden), ["fastSession"])
+        XCTAssertEqual(ids(reloaded.hidden), ["newChat", "fastSession"])
         XCTAssertEqual(reloaded.items(in: .more), reloaded.more)
     }
 

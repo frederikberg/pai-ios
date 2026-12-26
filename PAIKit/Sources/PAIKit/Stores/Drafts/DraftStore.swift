@@ -205,11 +205,12 @@ public final class DraftStore {
 
     /// A chosen directory is what makes a session custom, so the two always move together: a
     /// real path stamps `sessionType = "custom"`, and clearing the path clears the type with it.
-    public func selectWorkingDir(_ path: String?) {
+    /// `keepingType` is a guest's pick: the folder sits beside their namespace type.
+    public func selectWorkingDir(_ path: String?, keepingType: Bool = false) {
         let before = draft(for: DraftKey.newSession)
         var entry = before
         entry.workingDir = path
-        entry.sessionType = path != nil ? "custom" : nil
+        if !keepingType { entry.sessionType = path != nil ? "custom" : nil }
         drafts[DraftKey.newSession] = entry
         scheduleFlush(DraftKey.newSession, since: before)
     }

@@ -67,6 +67,36 @@ extension PaiFixtures {
         ]
         """#
 
+    /// `GET /api/session-types` for a guest: a namespace of their own, one others read, and
+    /// ultra-fast while it is switched on.
+    public static func guestSessionTypes(ultrafast: Bool) -> String {
+        let own = #"{ "id": "ns-anna", "name": "Anna", "icon": "🌷" }"#
+        let shared = #"{ "id": "ns-familie", "name": "Familie", "icon": "🏡", "shared": true }"#
+        let fast = #"{ "id": "ultrafast", "name": "Ultra-fast", "icon": "🐇" }"#
+        return "[\(([own, shared] + (ultrafast ? [fast] : [])).joined(separator: ", "))]"
+    }
+
+    /// `GET /api/agents` for a guest: the VM alone, with the same types.
+    public static func guestAgents(ultrafast: Bool) -> String {
+        let capabilities = #"{ "fast_sessions": false, "reboot": false, "shell": false, "rc_local": true }"#
+        let fields = [
+            #""slug": "vm", "display_name": "PAI", "online": true, "ingest_enabled": true"#,
+            #""last_seen_at": "2026-08-29T09:42:01Z""#,
+            #""capabilities": "# + capabilities,
+            #""session_types": "# + guestSessionTypes(ultrafast: ultrafast),
+        ]
+        return "[ { \(fields.joined(separator: ", ")) } ]"
+    }
+
+    /// `GET /api/usage/credit` for a guest: `-PaiFixtureCredit paused` answers the paused month.
+    public static func guestCredit(enabled: Bool, paused: Bool) -> String {
+        let share =
+            paused
+            ? #"{ "state": "paused", "percent": 300, "level": "red", "resets_at": "2026-09-01T00:00:00+00:00" }"#
+            : #"{ "state": "warning", "percent": 83, "level": "orange", "resets_at": "2026-09-01T00:00:00+00:00" }"#
+        return "{ \"enabled\": \(enabled), \"share\": \(enabled ? share : "null") }"
+    }
+
     /// `GET /api/session-models` — the launch aliases and the ultra-fast model catalogue.
     public static let sessionModels: String = #"""
         {
@@ -83,8 +113,10 @@ extension PaiFixtures {
           "ultrafast": {
             "default_model": "claude-haiku-5-5", "default_thinking": "none",
             "models": [
-              { "id": "claude-haiku-5-5", "provider": "anthropic", "effort_levels": ["none", "low"] },
-              { "id": "google/gemma-4-31B-it", "provider": "infomaniak", "effort_levels": [] }
+              { "id": "claude-haiku-5-5", "provider": "anthropic", "effort_levels": ["none", "low"],
+                "label": "Haiku 5.5", "hint": "fast" },
+              { "id": "google/gemma-4-31B-it", "provider": "infomaniak", "effort_levels": [],
+                "label": "Gemma 4", "hint": "simple" }
             ]
           }
         }
@@ -181,6 +213,24 @@ extension PaiFixtures {
           "project_name": "PAIiOS"
         }
         """#
+
+    /// The session list with ``sessionReady`` as a guest's ultra-fast chat: no process, no folder,
+    /// the model its last reply came from.
+    public static var ultrafastSessions: String {
+        var chat = sessionReady
+        for (old, new) in [
+            (#""session_type": "default""#, #""session_type": "ultrafast""#),
+            (#""kind": "conversation""#, #""kind": "ultrafast", "model": "claude-haiku-5-5""#),
+            (#""turn_state": "working""#, #""turn_state": "idle""#),
+            (#""display_state": "working""#, #""display_state": "ready""#),
+            (#""working_dir": "/home/frederik/wt/pai-ios-fixtures""#, #""working_dir": null"#),
+            (#""activity_counts": { "agents": 2, "tasks": 1 },"#, ""),
+            (#""title": "PAI iOS fixtures""#, #""title": "Recipes for Sunday""#),
+        ] {
+            chat = chat.replacingOccurrences(of: old, with: new)
+        }
+        return "[\(chat)]"
+    }
 
     /// `blocked` on `vm`, a numbered menu with three options — the blocker case the app has to
     /// let the user answer without opening the terminal.

@@ -370,6 +370,8 @@ struct RootView: View {
                         // open transcript replace a connection the OS suspended while away.
                         connection.sessions.requestSync()
                         LocationReporter.shared.foregroundFix()
+                        // A guest's switches may have been turned meanwhile.
+                        Task { await environment.refreshOffer() }
                         // A file shared into a session from another app is on its draft by now.
                         Task { await connection.drafts.syncFromServer() }
                         StreamWake.post(force: false)
@@ -475,9 +477,6 @@ struct RootView: View {
         .onChange(of: split.detail.isEmpty, initial: true) { (_: Bool, isEmpty: Bool) in
             if isEmpty { columns = .all }
         }
-        #if DEBUG
-            .onAppear { if PaiFixtureLaunch.isEnabled(), PaiFixtureLaunch.hidesList() { columns = .detailOnly } }
-        #endif
     }
 
     private func listColumn(_ split: WideSplit) -> some View {
@@ -813,6 +812,22 @@ struct RootView: View {
         // A link the reader followed from outside the app (a tapped banner, a widget, a shortcut)
         // is a deliberate open with no touch inside the app to show for it.
         attention.noteActivity()
+        // A link into an app this person does not have opens their own new chat instead of a
+        // screen the server would refuse.
+        if let app = link.missingApp(for: environment.capabilities) {
+            connection.toasts.show("\(app) is not part of your account")
+            OverlayDismissal.dismissAll {
+                NewSessionLaunch.start(
+                    type: environment.capabilities.ownChatType, environment: environment, drafts: connection.drafts)
+            }
+            return
+        }
+        if link == .ultrafast {
+            // The new-session screen drops the type where this person is not offered it.
+            NewSessionLaunch.start(
+                type: CreateSessionStore.ultrafastSessionTypeId, environment: environment, drafts: connection.drafts)
+            return
+        }
         // The add sheet opens over whatever is on screen; the navigation stays where it was.
         if link == .newTodo || link == .describeTodo {
             addingMode = link == .describeTodo ? .describe : .line

@@ -49,6 +49,13 @@ public enum SessionModelSwitch {
         if let alias = live?.model ?? session.model, isOtherEngineAlias(alias) {
             return catalog.models.first { $0.id == alias }?.label ?? aliasLabel(alias)
         }
+        // An ultra-fast session names its model by the id the last reply came from.
+        if session.kind == .ultrafast,
+            let name = live?.model ?? session.model ?? session.ultrafastModel ?? catalog.ultrafast?.defaultModel,
+            let entry = catalog.ultrafast?.model(named: name)
+        {
+            return entry.displayName
+        }
         let wireId = live?.liveModel ?? session.liveModel
         if let label = catalog.versionLabel(forWireId: wireId) ?? ModelDisplay.label(forWireId: wireId) {
             return label

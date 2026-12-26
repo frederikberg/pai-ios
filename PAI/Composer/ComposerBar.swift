@@ -180,13 +180,37 @@ struct ComposerBar: View {
 
     private var isFeedback: Bool { feedbackSessionID != nil }
 
+    /// The report from Settings, which belongs to no session.
+    private var isProblemReport: Bool { feedbackSessionID?.isEmpty == true }
+
+    /// Where a guest's report without a session is kept.
+    private var reportSpace: String? {
+        isProblemReport && environment.capabilities.isGuest ? environment.offer.space?.slug : nil
+    }
+
+    /// Among several spaces none of which is theirs alone, a guest says which before sending.
+    private var awaitsSpace: Bool {
+        isProblemReport && environment.capabilities.isGuest && !environment.offer.spaces.isEmpty
+            && environment.offer.space == nil
+    }
+
+    /// A guest's ultra-fast refusal is about the whole feature, so the words go back in the box.
+    private var returnsTextOnRefusal: Bool {
+        !isFeedback && environment.capabilities.isGuest && currentSession?.kind == .ultrafast
+    }
+
+    private var placeholder: String {
+        if isProblemReport { return FeedbackWords.problemPlaceholder }
+        return isFeedback ? FeedbackWords.placeholder : "Message PAI..."
+    }
+
     private var sendTarget: OutboxTarget {
         if let feedbackSessionID { return .feedback(sessionId: feedbackSessionID) }
         return .session(sessionId: sessionID)
     }
 
     private func refreshGrantWaiting() async {
-        guard !isFeedback else { return }
+        guard !isFeedback, environment.capabilities.canGrantSecrets else { return }
         guard let client = environment.connection?.apiClient, let status = try? await client.getSecretPregrant()
         else { return }
         grantWaiting = status.sessionIds.contains(sessionID)
@@ -327,7 +351,7 @@ struct ComposerBar: View {
             HStack(alignment: .bottom, spacing: 8) {
                 ComposerTextEditor(
                     text: textBinding(draftStore: draftStore, voiceController: voiceController), height: $textHeight,
-                    placeholder: isFeedback ? FeedbackWords.placeholder : "Message PAI...",
+                    placeholder: placeholder,
                     scrollToTailOnNextUpdate: $scrollToTailOnNextUpdate,
                     onPasteImages: { images in stagePastedImages(images, voiceController: voiceController) },
                     skillNames: skillNames,
@@ -341,7 +365,7 @@ struct ComposerBar: View {
 
                 ComposerActionMenu(
                     hasSession: !isFeedback,
-                    canGrantSecretAccess: currentSecretGrantable ?? false,
+                    canGrantSecretAccess: environment.capabilities.canGrantSecrets && (currentSecretGrantable ?? false),
                     canRestorePreviousText: canRestorePreviousText(draftStore: draftStore),
                     offersComputer: !isFeedback && (environment.connection?.me.capabilities.canCall ?? false),
                     isOnTheCall: callIsInThisSession,
@@ -642,6 +666,10 @@ struct ComposerBar: View {
     /// Enabled with nothing typed while a take of this composer is still on its way: the send
     /// then waits on the server for the take's words.
     private var canSend: Bool {
+        !awaitsSpace && hasSomethingToSend
+    }
+
+    private var hasSomethingToSend: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !stagedAttachments.isEmpty
             || !drafts.draft(for: sessionID).attachments.isEmpty
             || (environment.connection?.voice.sendWaitsOnTake(draftKey: sessionID) ?? false)
@@ -699,7 +727,8 @@ struct ComposerBar: View {
                 target: sendTarget,
                 text: messageText,
                 draftAttachmentIds: uploadedAttachmentIds, inlineFiles: inlineFiles,
-                supersededUploadIds: supersededUploadIds, clientMode: playbackClientMode, heldTake: held?.heldTake)
+                supersededUploadIds: supersededUploadIds, clientMode: playbackClientMode, heldTake: held?.heldTake,
+                namespace: reportSpace, returnsTextOnRefusal: returnsTextOnRefusal ? true : nil)
 
             // Cleared before the request even leaves — the whole point of the outbox is that the
             // bubble it drives (`OutboxBubbleStack`) exists, and survives a kill, before any

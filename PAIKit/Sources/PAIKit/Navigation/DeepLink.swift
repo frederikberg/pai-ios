@@ -15,6 +15,9 @@ public enum DeepLink: Equatable, Sendable, Hashable {
     case note(id: String)
     case notesList
     case createSession
+    /// The new-session screen with ultra-fast chosen: its control, its shortcut and its Home Screen
+    /// item. Where the person is not offered it, the screen opens on their own choice.
+    case ultrafast
     /// The Action Button's landing screen — see ``Route/quickActions``.
     case quickActions
     /// The Sessions app, on the screens it was left on, as picking it in the Apps list opens it:
@@ -74,7 +77,7 @@ public enum DeepLink: Equatable, Sendable, Hashable {
         case .session(let id, let messageID): return [.session(id: id, messageID: messageID)]
         case .note(let id): return [.notes, .note(id: id)]
         case .notesList: return [.notes]
-        case .createSession: return [.createSession]
+        case .createSession, .ultrafast: return [.createSession]
         case .quickActions: return [.quickActions]
         case .sessions: return []
         case .notification: return [.notifications]
@@ -106,7 +109,8 @@ public enum DeepLink: Equatable, Sendable, Hashable {
         case .quickActions, .sessions, .alarm, .newTodo, .describeTodo, .trainer: return true
         // The todo opens as a sheet of its own, which another one presented would hide.
         case .todos(_, .some): return true
-        case .session, .note, .notesList, .createSession, .notification, .browser, .reports, .weather, .todos,
+        case .session, .note, .notesList, .createSession, .ultrafast, .notification, .browser, .reports, .weather,
+            .todos,
             .todosCalendarSettings, .external:
             return false
         }
@@ -114,6 +118,17 @@ public enum DeepLink: Equatable, Sendable, Hashable {
 }
 
 extension DeepLink {
+
+    /// The app a link leads into that this person does not have, by name; `nil` where they have it.
+    public func missingApp(for capabilities: Capabilities) -> String? {
+        guard capabilities.isGuest else { return nil }
+        return switch self {
+        case .note, .notesList: "Notes"
+        case .trainer: "The Trainer"
+        case .browser: "The browser"
+        default: nil
+        }
+    }
 
     /// A link to Todos that names no page (`pai://todos`, a todo's number, a nudge's push) opens
     /// on the page Todos was on last, as the Shortcuts actions do; one that names a page keeps it.
@@ -220,6 +235,8 @@ extension DeepLink {
             guard segments.count == 1 else { return nil }
             return .notesList
         case "createsession":
+            // The second segment is a closed set.
+            if segments.count == 2, segments[1] == "ultrafast" { return .ultrafast }
             guard segments.count == 1 else { return nil }
             return .createSession
         case "quickactions":
@@ -379,6 +396,7 @@ extension DeepLink {
         case .note(let id): return URL(string: "pai://note/\(Self.escape(id))")
         case .notesList: return URL(string: "pai://notes")
         case .createSession: return URL(string: "pai://createsession")
+        case .ultrafast: return URL(string: "pai://createsession/ultrafast")
         case .quickActions: return URL(string: "pai://quickactions")
         case .sessions: return URL(string: "pai://sessions")
         case .notification(let id): return URL(string: "pai://notification/\(Self.escape(id))")

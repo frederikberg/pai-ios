@@ -23,7 +23,7 @@ SECTIONS="none routes measure note-bench auth-rejected fullscreen-image fullscre
 new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
-camera-import-result me-screens session-filters new-session-usage usage-guest feedback quick-actions apps settings-owner settings-guest sleep-mode
+camera-import-result me-screens session-filters new-session-usage usage-guest guest-ultrafast feedback quick-actions apps settings-owner settings-guest sleep-mode
 reminders-feed reminders-scheduler me-where todos-screens report-bar start-root session-actions app-switch arrival-banner
 encryption trainer"
 # The iPad's sections, and what a run on one does when it is asked for nothing else. A phone runs
@@ -700,6 +700,50 @@ if want usage-guest; then
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
+# A guest's ultra-fast and their quick actions: the new-session screen with its month and the space
+# chooser, their own chat beside it, the ultra-fast chat's header, a refused send, the grid, More
+# and the Library (and the grid with ultra-fast switched off), and the problem report in Settings.
+if want guest-ultrafast; then
+  guest_screen() {
+    local name=$1
+    shift
+    screenshot "$name" -PaiFixtureRole guest "$@"
+  }
+  guest_done() { xcrun simctl terminate "$udid" "$bundle" || true; }
+
+  guest_screen guest-new-ultrafast -PaiFixtureRoute createSession -PaiFixtureNewSessionType ultrafast
+  fact_assert guest-new-ultrafast creditBadge "17% left"
+  fact_assert guest-new-ultrafast newSessionType ultrafast
+  guest_done
+  guest_screen guest-new-chat -PaiFixtureRoute createSession -PaiFixtureNewSessionType ultrafast -PaiFixtureUltrafastOff
+  fact_assert guest-new-chat newSessionType ns-anna
+  guest_done
+  guest_screen guest-ultrafast-chat -PaiFixtureRoute session -PaiFixtureUltrafastSession
+  guest_done
+  guest_screen guest-refused -PaiFixtureRoute createSession -PaiFixtureNewSessionType ultrafast \
+    -PaiFixtureAutoCreateSession -PaiFixtureRefuseSend
+  guest_done
+  guest_screen guest-usage-credit -PaiFixtureRoute usage -PaiFixtureCreditPaused
+  guest_done
+  guest_screen guest-quick-grid -PaiFixtureRoute quickActions
+  fact_assert guest-quick-grid quickActionsGrid "newChat,ultrafast,ultrafastCamera,todos,newTodo,weather,alarm,more"
+  guest_done
+  guest_screen guest-quick-more -PaiFixtureRoute quickActions -PaiFixtureQuickMore
+  fact_assert guest-quick-more quickMoreList "decisions,usage,searchTodos,todosSwitcher,todosDesk,cameraImport,pauseNotifications"
+  guest_done
+  guest_screen guest-quick-library -PaiFixtureRoute quickActions -PaiFixtureQuickEdit library
+  fact_assert guest-quick-library quickActionsLibrary "grid:newChat,ultrafast,ultrafastCamera,todos,newTodo,weather,alarm,more|more:decisions,usage,searchTodos,todosSwitcher,todosDesk,cameraImport,pauseNotifications|hidden:"
+  guest_done
+  guest_screen guest-quick-off -PaiFixtureRoute quickActions -PaiFixtureUltrafastOff
+  fact_assert guest-quick-off quickActionsGrid "newChat,todos,newTodo,weather,alarm,more"
+  guest_done
+  guest_screen guest-settings -PaiFixtureRoute settings
+  guest_done
+  guest_screen guest-problem -PaiFixtureRoute settings -PaiFixtureReportProblem "The photo button did nothing"
+  fact_assert guest-problem feedbackSheet guest
+  guest_done
+fi
+
 if want reminders-feed; then
   # The feed with its reminder row (name chip, "open reminder") and its todo and report rows.
   screenshot reminders-feed -PaiFixtureRoute notifications
@@ -1258,7 +1302,9 @@ if [ "$SIM_FAMILY" = ipad ]; then
     ipad_screen landscape-camera-import apps -PaiFixtureRoute cameraImport
     ipad_screen landscape-subagents sessions -PaiFixtureRoute subagents
     ipad_screen landscape-todos-select todosBrowse -PaiFixtureRoute todosList -PaiFixtureTodosSelect 2
-    ipad_screen landscape-list-hidden sessions -PaiFixtureRoute session -PaiFixtureHideList
+    # The list column's button, really pressed: away, and back.
+    sim_uitest "$udid" ListButtonTests/testHideAndShowList || fail=1
+    xcrun simctl terminate "$udid" "$bundle" || true
     ipad_screen landscape-arrival sessions -PaiFixtureRoute session -PaiFixtureArrivalBanner
     ipad_screen landscape-notification sessions -PaiFixtureRoute session -PaiFixtureJumpMessage 9020
     # Without fixture mode nobody is signed in: the first screen a person sees.

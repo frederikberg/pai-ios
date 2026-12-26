@@ -119,6 +119,12 @@ struct UltraFastSessionModelPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     let store: SessionModelSwitchStore
     let session: Session
+    @Environment(AppEnvironment.self) private var environment
+    /// A guest past their month is answered by a simpler model whatever is picked, said here.
+    private var economyNote: String? {
+        guard let credit = environment.offer.creditDisplay, credit.share.state == "economy" else { return nil }
+        return credit.sentence()
+    }
     /// The picks of this sheet, shown before the session list catches up.
     @State private var pickedModel: String?
     @State private var pickedThinking: String?
@@ -133,10 +139,15 @@ struct UltraFastSessionModelPickerSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                if let economyNote {
+                    Section {
+                        Text(economyNote).font(PaiTypography.caption.font)
+                    }
+                }
                 Section {
                     ForEach(catalog?.models ?? []) { option in
                         row(
-                            label: UltraFastModelInfo.label(for: option.id), isSelected: option.id == model,
+                            label: option.pickerLabel, isSelected: option.id == model,
                             identifier: "ultrafast-picker-model-\(option.id)"
                         ) {
                             guard option.id != model else { return }
