@@ -1448,10 +1448,11 @@ public struct SessionModelGroup: Codable, Sendable, Equatable {
 /// alike (`mistral_offer`).
 public struct MistralOffer: Codable, Sendable, Equatable {
     public let available: Bool
-    /// `signed_out`, `not_installed` or `guest_share_used_up`; `nil` while available. A plain
-    /// string, so a reason added later still decodes.
+    /// `signed_out`, `not_installed`, `plan_used_up` or `guest_share_used_up`; `nil` while available.
+    /// A plain string, so a reason added later still decodes.
     public let reason: String?
-    /// When it comes back, where that is known (the guests' share: the week's reset).
+    /// When it comes back, where that is known: the reset of the plan's full window (`plan_used_up`),
+    /// the week's reset (`guest_share_used_up`).
     public let until: String?
 
     public init(available: Bool, reason: String? = nil, until: String? = nil) {
@@ -1461,6 +1462,8 @@ public struct MistralOffer: Codable, Sendable, Equatable {
     }
 
     public static let guestShareUsedUp = "guest_share_used_up"
+    /// A window of the Mistral plan itself is at 100 %, for the owner and for guests alike.
+    public static let planUsedUp = "plan_used_up"
 }
 
 /// What the server decided a new session starts on (`start`): the person's start model and thinking
