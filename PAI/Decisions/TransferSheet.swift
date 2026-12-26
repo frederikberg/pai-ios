@@ -6,26 +6,33 @@ enum TransferSubject: Identifiable {
     /// A free item, which can move alone, to a session or the slot.
     case item(OpenItem)
     /// A report and its open items, to a session, the slot or nobody.
-    case report(id: String, title: String, owner: OpenItemOwner)
+    case report(DynamicReport)
 
     var title: String {
         switch self {
         case .item(let item): item.label ?? "Item"
-        case .report(_, let title, _): title
+        case .report(let report): report.title
         }
     }
 
     var owner: OpenItemOwner {
         switch self {
         case .item(let item): item.owner
-        case .report(_, _, let owner): owner
+        case .report(let report): report.owner
         }
     }
 
     var id: String {
         switch self {
         case .item(let item): item.id
-        case .report(let id, _, _): id
+        case .report(let report): report.id
+        }
+    }
+
+    var thing: GoesAlongThing {
+        switch self {
+        case .item(let item): .item(item.id)
+        case .report(let report): .report(report.id)
         }
     }
 
@@ -35,9 +42,11 @@ enum TransferSubject: Identifiable {
     }
 }
 
-/// Where a report or a free item moves: New session first, then the namespace's sessions, most
-/// recently active first, live ones marked, scheduled ones labelled, closed ones included; No
-/// session last for a report. One tap moves it, with a toast that undoes it, so nothing asks first.
+/// Where a report or a free item moves: New session first, for a report No session, then the
+/// namespace's sessions, most recently active first, live ones marked, scheduled ones labelled,
+/// closed ones included; where it is now is not among them. One tap moves it, with a toast that
+/// undoes it, so nothing asks first; a report put on the next new session raises none, since the bar
+/// it is moved from says so.
 struct TransferSheet: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
@@ -54,7 +63,14 @@ struct TransferSheet: View {
         NavigationStack {
             List {
                 if subject.owner.kind != .new {
-                    row("New session", detail: nil, systemImage: "plus") { move(to: .newSession, named: "New session") }
+                    row("New session", detail: nil, systemImage: "plus") {
+                        move(to: .newSession, named: "your next new session")
+                    }
+                }
+                if subject.allowsNobody && subject.owner.kind != .nobody {
+                    row("No session", detail: nil, systemImage: "minus.circle") {
+                        move(to: .nobody, named: "no session")
+                    }
                 }
                 ForEach(candidates) { candidate in
                     row(
@@ -62,11 +78,6 @@ struct TransferSheet: View {
                         systemImage: candidate.isLive ? "circle.fill" : "circle"
                     ) {
                         move(to: .session(candidate.id), named: candidate.title)
-                    }
-                }
-                if subject.allowsNobody && subject.owner.kind != .nobody {
-                    row("No session", detail: nil, systemImage: "minus.circle") {
-                        move(to: .nobody, named: "No session")
                     }
                 }
             }
@@ -110,21 +121,36 @@ struct TransferSheet: View {
         let back = TransferTarget.returning(to: subject.owner)
         dismiss()
         Task { @MainActor in
+            // What is on the next message leaves it with its answer lines.
+            if subject.owner.kind == .new {
+                await connection.goesAlong.takeOffWithUndo([subject.thing], to: target, movedTo: name)
+                return
+            }
+            if case .report(let report) = subject, target == .newSession {
+                do {
+                    try await connection.goesAlong.join(report).value
+                } catch {
+                    connection.toasts.show(
+                        (error as? GoesAlongFailure)?.message ?? "That could not be moved.", kind: .error)
+                }
+                return
+            }
             let store = connection.openItems
             let moved: Bool
             switch subject {
             case .item(let item): moved = await store.transfer(item, to: target)
-            case .report(let id, _, _): moved = await store.transferReport(id: id, to: target)
+            case .report(let report): moved = await store.transferReport(id: report.id, to: target)
             }
             guard moved else {
                 connection.toasts.show(store.errorMessage ?? "That could not be moved.", kind: .error)
                 return
             }
+            if target == .newSession { connection.goesAlong.carryFolder(from: subject.owner.sessionId) }
             let undo = ToastMessage.Action(label: "Undo") {
                 Task { @MainActor in
                     switch subject {
                     case .item(let item): _ = await store.transfer(item, to: back)
-                    case .report(let id, _, _): _ = await store.transferReport(id: id, to: back)
+                    case .report(let report): _ = await store.transferReport(id: report.id, to: back)
                     }
                 }
             }

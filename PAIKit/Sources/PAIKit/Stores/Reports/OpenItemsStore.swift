@@ -14,7 +14,7 @@ public protocol OpenItemsApiClient: Sendable {
 extension PaiApiClient: OpenItemsApiClient {}
 
 /// Every open item of the caller's namespaces, decisions and suggestions alike: the Open items tab,
-/// the session's pin, the New Session screen's slot line and the Reports tile's count all read it.
+/// the session's pin, the New Session screen's block and the Reports tile's count all read it.
 /// A pick is stored on the item on the server (visible on every device, editable until sent); this
 /// store holds no pick of its own. App-wide, refreshed on the notification stream's `decisions`
 /// event, on every stream (re)connect and when a view of items appears.
@@ -70,7 +70,7 @@ public final class OpenItemsStore {
         items.filter { $0.owner.sessionId == sessionId }
     }
 
-    /// The items the next new session takes over.
+    /// The items that go along with the next new session.
     public var slotItems: [OpenItem] { items.filter { $0.owner.kind == .new } }
 
     /// One report's items.

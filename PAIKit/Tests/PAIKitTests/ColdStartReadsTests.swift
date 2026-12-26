@@ -2,8 +2,8 @@ import XCTest
 
 @testable import PAIKit
 
-/// The reads that depend on who is signed in (reply cards, the slot's reports) wait for `/api/me`
-/// instead of being dropped at a cold start, and the slot's reports come from their own route.
+/// The reads that depend on who is signed in (reply cards) wait for `/api/me` instead of being
+/// dropped at a cold start.
 @MainActor
 final class ColdStartReadsTests: XCTestCase {
 
@@ -33,18 +33,6 @@ final class ColdStartReadsTests: XCTestCase {
         }
     }
 
-    private final class SlotApi: SlotReportsApiClient, @unchecked Sendable {
-        var served: [DynamicReport] = []
-        func listSlotReports() async throws -> DynamicReportsResponse { DynamicReportsResponse(reports: served) }
-    }
-
-    private func parked(_ id: String) -> DynamicReport {
-        DynamicReport(
-            id: id, title: "T \(id)", sessionId: nil, sessionTitle: nil, url: "https://x/apps/reports/\(id)",
-            createdAt: "2026-11-26T18:30:00+00:00", updatedAt: "2026-11-26T18:30:00+00:00", format: .content,
-            version: 1, unread: false, items: [], answers: nil, owner: OpenItemOwner(kind: .new))
-    }
-
     func testAReplysCardsLoadOnceTheRoleIsKnownNotOnlyOnTheNextEvent() async {
         let role = Role()
         let api = SessionItemsApi()
@@ -67,17 +55,5 @@ final class ColdStartReadsTests: XCTestCase {
         await store.watch(sessionId: "s")
         XCTAssertEqual(api.reads, 0)
         XCTAssertNil(store.items(ofSession: "s"))
-    }
-
-    func testTheSlotsReportsComeFromTheirOwnListWhateverTheReportsFilter() async {
-        let api = SlotApi()
-        api.served = [parked("a"), parked("b")]
-        let store = SlotReportsStore(
-            api: api, capabilities: { Capabilities(role: .guest) }, awaitKnown: {})
-        await store.refresh()
-        XCTAssertEqual(store.reports.map(\.id), ["a", "b"])
-        let slot = SlotContents(items: [], reports: store.reports)
-        XCTAssertEqual(slot.reports.map(\.id), ["a", "b"], "a parked report with no open item is still listed")
-        XCTAssertEqual(SlotTakeover.line(items: [], reports: store.reports), "Takes over: 2 reports")
     }
 }

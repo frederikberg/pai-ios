@@ -22,6 +22,8 @@ public enum Sign: String, CaseIterable, Sendable {
     case terminal
     case scheduled = "app:scheduler"
     case transfer
+    case moveTo = "move-to"
+    case takeOff = "take-off"
     case apps
     case quickActions = "app:quick-actions"
     case todos = "app:todos"
@@ -128,6 +130,8 @@ public enum Sign: String, CaseIterable, Sendable {
         case .terminal: Entry("Terminal", nil, "terminal", .neutral)
         case .scheduled: Entry("Scheduled", nil, "calendar.badge.clock", .neutral)
         case .transfer: Entry("Transfer", nil, "paperplane", .neutral)
+        case .moveTo: Entry("Move to…", nil, "arrow.left.arrow.right", .blue)
+        case .takeOff: Entry("Take off", nil, "xmark", .neutral)
         case .apps: Entry("Apps", nil, "square.grid.2x2", .neutral)
         case .quickActions: Entry("Quick Actions", nil, "hand.tap", .violet)
         case .todos: Entry("Todos", nil, "checklist", .green)

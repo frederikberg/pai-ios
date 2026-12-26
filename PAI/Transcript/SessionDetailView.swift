@@ -71,7 +71,7 @@ struct SessionDetailView: View {
                         sessionID: sessionID, sessionList: sessions, api: connection.apiClient,
                         onOpenTerminal: { environment.router.push(.terminal(sessionID: sessionID)) })
                     deliveryFailureBanner
-                    SessionItemsPin(owner: .session(sessionID)).readableColumn()
+                    SessionItemsPin(sessionID: sessionID).readableColumn()
                     TranscriptCollectionView(
                         sessionID: sessionID, store: transcript, apiClient: connection.apiClient, settings: settings,
                         outbox: outbox, requestFactory: connection.requestFactory, searchState: searchState,

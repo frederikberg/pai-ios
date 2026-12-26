@@ -256,7 +256,7 @@ extension DynamicReport {
 public struct ReportListRow: Equatable, Sendable {
     /// The type chip: a PAI report's family (its type when it has none), or "Session".
     public let chip: String
-    /// The session a Session report came from.
+    /// Where the report is: in the next new session's message, or in a session; `nil` in none.
     public let source: String?
     public let title: String
     /// The first line of the lead.
@@ -267,7 +267,12 @@ public struct ReportListRow: Equatable, Sendable {
 
     public init(_ report: DynamicReport) {
         chip = report.typeChip
-        source = report.kind == .pai ? nil : report.sessionTitle
+        source =
+            switch report.owner.kind {
+            case .new: "goes along with your next message"
+            case .session: report.owner.sessionTitle.map { "in “\($0)”" }
+            case .nobody, .unrecognized: nil
+            }
         title = report.title
         lead = report.summary?.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init)
         facts = (["\(report.readMinutes) min"] + [report.openItems.label].compactMap { $0 }).joined(separator: " · ")

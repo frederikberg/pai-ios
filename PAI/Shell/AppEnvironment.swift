@@ -165,9 +165,8 @@ final class AppEnvironment {
         /// Every item, in any state, of each session a transcript shows, with the live state of
         /// ``openItems`` laid over it: what the cards inside replies draw.
         let sessionItems: SessionItemsStore
-        /// The reports parked on the New Session slot, read with the list route's `owner=new` so
-        /// the Takes over line counts every one whatever the Reports list's filter.
-        let slotReports: SlotReportsStore
+        /// What goes along with the next new session's first message, and every change of it.
+        let goesAlong: GoesAlongStore
         /// What rings now, for the arrival banner of the open app.
         let ringingAlarms: RingingAlarmsStore
         /// Grants running after their sheet closed; app-wide because a request outlives the sheet
@@ -606,6 +605,13 @@ final class AppEnvironment {
         }
         secretGrants.openSession = { [weak self] id in _ = self?.router.openSession(id: id, messageID: nil) }
         let openItems = OpenItemsStore(api: client, capabilities: { [weak me] in me?.capabilities ?? .unknown })
+        let reports = ReportListStore(api: client, storage: Self.persistentFilterStorage(defaults))
+        let goesAlong = GoesAlongStore(
+            api: client, openItems: openItems, drafts: draftStore, toasts: toasts, offer: offer,
+            capabilities: { [weak me] in me?.capabilities ?? .unknown },
+            awaitKnown: { [weak me] in await me?.ensureKnown() },
+            session: { [weak sessions] id in sessions?.session(withId: id) },
+            onChanged: { [weak reports] in await reports?.refreshFacets() })
         connection = Connection(
             requestFactory: factory,
             apiClient: client,
@@ -637,14 +643,12 @@ final class AppEnvironment {
             wakeWordSamples: wakeWordSamples,
             notifications: NotificationCenterStore(api: client, storage: Self.persistentFilterStorage(defaults)),
             transcriptJumps: TranscriptJumpRequests(),
-            reports: ReportListStore(api: client, storage: Self.persistentFilterStorage(defaults)),
+            reports: reports,
             openItems: openItems,
             sessionItems: SessionItemsStore(
                 api: client, openItems: openItems, capabilities: { [weak me] in me?.capabilities ?? .unknown },
                 awaitKnown: { [weak me] in await me?.ensureKnown() }),
-            slotReports: SlotReportsStore(
-                api: client, capabilities: { [weak me] in me?.capabilities ?? .unknown },
-                awaitKnown: { [weak me] in await me?.ensureKnown() }),
+            goesAlong: goesAlong,
             ringingAlarms: RingingAlarmsStore(api: client),
             secretGrants: secretGrants,
             location: LocationReportStore(

@@ -498,6 +498,9 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
     /// the starter is deleted and from a backend that predates the field. Only the polled row
     /// carries it, not the live status event.
     public let startedBySessionId: String?
+    /// The session works in a closed environment: nothing can be moved to it. Only the polled row
+    /// carries it; `nil` from a backend that predates the field, read as `false`.
+    public let closedWorld: Bool?
 
     /// ``hiddenAt`` as a flag.
     public var isHidden: Bool { hiddenAt != nil }
@@ -559,6 +562,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         case closeReason = "close_reason"
         case hiddenAt = "hidden_at"
         case startedBySessionId = "started_by_session_id"
+        case closedWorld = "closed_world"
     }
 
     public init(
@@ -622,7 +626,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         closedAt: String? = nil,
         closeReason: String? = nil,
         hiddenAt: String? = nil,
-        startedBySessionId: String? = nil
+        startedBySessionId: String? = nil,
+        closedWorld: Bool? = nil
     ) {
         self.id = id
         self.sessionType = sessionType
@@ -685,6 +690,7 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
         self.closeReason = closeReason
         self.hiddenAt = hiddenAt
         self.startedBySessionId = startedBySessionId
+        self.closedWorld = closedWorld
     }
 
     /// A copy with the session-level fields of a live SSE `status` event applied — the same
@@ -736,7 +742,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             transferredToSessionId: movedTo, transferredAt: movedAt, namespace: namespace, app: app,
             noMemory: noMemory ?? self.noMemory, closedUnexpectedly: closedUnexpectedly ?? self.closedUnexpectedly,
             closedAt: closedAt ?? self.closedAt, closeReason: closeReason ?? self.closeReason,
-            hiddenAt: hiddenAt, startedBySessionId: startedBySessionId
+            hiddenAt: hiddenAt, startedBySessionId: startedBySessionId,
+            closedWorld: closedWorld
         )
     }
 
@@ -769,7 +776,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             transferredToSessionId: transferredToSessionId, transferredAt: transferredAt,
             namespace: namespace, app: app, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
             closedAt: closedAt, closeReason: closeReason,
-            hiddenAt: hiddenAt, startedBySessionId: startedBySessionId
+            hiddenAt: hiddenAt, startedBySessionId: startedBySessionId,
+            closedWorld: closedWorld
         )
     }
 
@@ -800,7 +808,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             transferredToSessionId: transferredToSessionId, transferredAt: transferredAt,
             namespace: namespace, app: app, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
             closedAt: closedAt, closeReason: closeReason,
-            hiddenAt: hiddenAt, startedBySessionId: startedBySessionId
+            hiddenAt: hiddenAt, startedBySessionId: startedBySessionId,
+            closedWorld: closedWorld
         )
     }
 
@@ -832,7 +841,8 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
             transferredToSessionId: transferredToSessionId, transferredAt: transferredAt,
             namespace: namespace, app: app, noMemory: noMemory, closedUnexpectedly: closedUnexpectedly,
             closedAt: closedAt, closeReason: closeReason,
-            hiddenAt: hiddenAt, startedBySessionId: startedBySessionId
+            hiddenAt: hiddenAt, startedBySessionId: startedBySessionId,
+            closedWorld: closedWorld
         )
     }
 }

@@ -19,14 +19,23 @@ import SwiftUI
 /// remembered between visits, and a store scoped to this view's lifetime is what makes that true
 /// for free rather than needing an explicit reset call every time the sheet reopens.
 ///
-/// With `onCreated` set the view is only the composer, embedded under a report the slot owns (the
-/// Reports reader's bar): the same draft, plus menu, microphone and attachments, with the machine
-/// and folder pickers left to this screen. A send hands the message to the outbox as here; the
-/// session it creates is reported to `onCreated` instead of being opened, so the reader stays on
-/// the report, which belongs to that session from then on.
+/// With `onCreated` set the view is only the composer, embedded under a report that is in the slot
+/// or in no session (the Reports reader's bar): the same draft, plus menu, microphone and
+/// attachments, with the machine and folder pickers left to this screen. A send hands the message to
+/// the outbox as here; the session it creates is reported to `onCreated` instead of being opened, so
+/// the reader stays on the report.
 struct CreateSessionView: View {
     /// The embedded composer's way of hearing that its own send created a session.
     var onCreated: ((String) -> Void)?
+    /// Runs once a message is in the outbox.
+    var onQueued: (() -> Void)?
+    /// Runs when the person starts using this composer: types, records, or adds a file or a past text.
+    var onUse: (() -> Void)?
+    /// Runs with the press of Send, before anything leaves; the message waits for it, and one that
+    /// throws keeps the text here and says why. Without it, Send waits for whatever is changing what
+    /// goes along.
+    var beforeSend: (@MainActor () async throws -> Void)?
+    var placeholder = "What would you like to work on?"
 
     private var isEmbedded: Bool { onCreated != nil }
 
@@ -58,6 +67,8 @@ struct CreateSessionView: View {
     @State private var isPresentingDirectoryBrowser = false
     @State private var isPresentingModelPicker = false
     @State private var errorMessage: String?
+    /// Between the press of Send and the message being in the outbox.
+    @State private var isSending = false
 
     // MARK: - Composer state
     //
@@ -313,7 +324,11 @@ struct CreateSessionView: View {
                 if isEmbedded {
                     if let errorMessage { errorLabel(errorMessage) }
                 } else {
+                    // A sheet covers the root's toasts, and these stand above the composer.
                     setupScroll(createSession)
+                        .overlay(alignment: .bottom) {
+                            if let toasts = environment.connection?.toasts { ToastOverlay(toasts: toasts) }
+                        }
                 }
                 // A send waiting on a link that is down, or one the server refused — the only
                 // place a not-yet-created session's queued message is visible at all, since it
@@ -336,6 +351,8 @@ struct CreateSessionView: View {
                 }
             }
             .paiScreenBackground()
+            // A report that joins the message, or leaves it, can change the folder or the space.
+            .onChange(of: draftChoice) { adoptDraftChoice(createSession) }
             .sheet(isPresented: $isPresentingDirectoryBrowser) {
                 DirectoryBrowserView(
                     agent: createSession.selectedMachine, api: environment.connection?.apiClient,
@@ -413,6 +430,17 @@ struct CreateSessionView: View {
             ProgressView()
                 .paiScreenBackground()
         }
+    }
+
+    /// The type and folder the New Session draft holds.
+    private var draftChoice: [String?] {
+        let entry = drafts.draft(for: DraftKey.newSession)
+        return [entry.sessionType, entry.workingDir]
+    }
+
+    private func adoptDraftChoice(_ createSession: CreateSessionStore) {
+        let entry = drafts.draft(for: DraftKey.newSession)
+        createSession.adopt(sessionType: entry.sessionType, workingDir: entry.workingDir)
     }
 
     /// The launch choices above the composer: machine, session type, folder, model.
@@ -761,8 +789,10 @@ struct CreateSessionView: View {
             }
 
             if !isEmbedded {
-                TakesOverLine()
-                SessionItemsPin(owner: .slot)
+                GoesAlongBlock { id in
+                    environment.router.push(.report(id: id))
+                    dismiss()
+                }
             }
             if pregrantArmed, !createSession.isUltrafastSelected {
                 pregrantChip
@@ -788,7 +818,7 @@ struct CreateSessionView: View {
             HStack(alignment: .bottom, spacing: 8) {
                 ComposerTextEditor(
                     text: textBinding(voiceController: voiceController), height: $textHeight,
-                    placeholder: "What would you like to work on?",
+                    placeholder: placeholder,
                     scrollToTailOnNextUpdate: $scrollToTailOnNextUpdate,
                     onPasteImages: { images in stagePastedImages(images, voiceController: voiceController) },
                     skillNames: skillNames(createSession),
@@ -832,7 +862,10 @@ struct CreateSessionView: View {
                     onAddFile: { showingFilePicker = true },
                     onTemporaryNote: { showingTemporaryNote = true },
                     onSecretGrant: {},
-                    onRestorePreviousText: { drafts.restorePreviousText(key: DraftKey.newSession) },
+                    onRestorePreviousText: {
+                        onUse?()
+                        drafts.restorePreviousText(key: DraftKey.newSession)
+                    },
                     onStop: {},
                     onStartCallAfterSend: { startCallAfterSend(voiceController) }
                 )
@@ -906,7 +939,7 @@ struct CreateSessionView: View {
                 .foregroundStyle(
                     canSend && !awaitsSpace(createSession) ? PaiPalette.primary500 : PaiPalette.Semantic.textFaint)
         }
-        .disabled(!canSend || awaitsSpace(createSession))
+        .disabled(!canSend || isSending || awaitsSpace(createSession))
         .accessibilityLabel("Send")
         .accessibilityIdentifier(isEmbedded ? "report-slot-send" : "create-session-send")
     }
@@ -932,6 +965,28 @@ struct CreateSessionView: View {
     /// is its own bubble above the composer — queued, sending, or failed with Retry / Put back in
     /// composer / Discard, exactly as a session's own composer shows one.
     private func send(_ createSession: CreateSessionStore, _ voiceController: VoiceRecorderController) {
+        guard !isSending else { return }
+        isSending = true
+        Task {
+            defer { isSending = false }
+            errorMessage = nil
+            // Nothing is read before this wait is over: the field stays open meanwhile, and lines
+            // may have left it.
+            do {
+                if let beforeSend {
+                    try await beforeSend()
+                } else {
+                    try await environment.connection?.goesAlong.settled()
+                }
+            } catch {
+                errorMessage = (error as? GoesAlongFailure)?.message ?? "Nothing was sent. Your text is still here."
+                return
+            }
+            await enqueue(createSession, voiceController)
+        }
+    }
+
+    private func enqueue(_ createSession: CreateSessionStore, _ voiceController: VoiceRecorderController) async {
         let isRecordingHereNow = isRecordingHere(voiceController)
         // A take still finishing or transcribing is carried by the send rather than abandoned —
         // see `ComposerBar.send(draftStore:voiceController:)`'s identical reasoning.
@@ -949,32 +1004,30 @@ struct CreateSessionView: View {
             return true
         }.map { PaiFileUpload(filename: $0.filename, mimeType: $0.mimeType, data: $0.data) }
         environment.offer.newChatRefusal = nil
-        Task {
-            errorMessage = nil
-            var held: VoiceRecorderController.HeldSend?
-            if waitsOnTake {
-                held = await voiceController.holdTakeForSend(
-                    draftKey: DraftKey.newSession, clientMessageId: clientMessageId)
-            } else if isRecordingHereNow {
-                await voiceController.stop()
-                await drafts.syncFromServer()
-            }
-            let messageText = held?.message ?? text
-            guard
-                held != nil || !messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    || !files.isEmpty || !uploadedAttachmentIds.isEmpty
-            else { return }
-            if !messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                settings.saveSentMessage(messageText)
-            }
-            awaitingCreated = isEmbedded
-            createSession.enqueueSend(
-                message: messageText, files: files, draftAttachmentIds: uploadedAttachmentIds,
-                supersededUploadIds: supersededUploadIds, outbox: outbox,
-                drafts: drafts, clientMessageId: clientMessageId, heldTake: held?.heldTake,
-                namespace: environment.offer.space?.slug)
-            staging.set([], for: DraftKey.newSession)
+        var held: VoiceRecorderController.HeldSend?
+        if waitsOnTake {
+            held = await voiceController.holdTakeForSend(
+                draftKey: DraftKey.newSession, clientMessageId: clientMessageId)
+        } else if isRecordingHereNow {
+            await voiceController.stop()
+            await drafts.syncFromServer()
         }
+        let messageText = held?.message ?? text
+        guard
+            held != nil || !messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !files.isEmpty || !uploadedAttachmentIds.isEmpty
+        else { return }
+        if !messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            settings.saveSentMessage(messageText)
+        }
+        awaitingCreated = isEmbedded
+        createSession.enqueueSend(
+            message: messageText, files: files, draftAttachmentIds: uploadedAttachmentIds,
+            supersededUploadIds: supersededUploadIds, outbox: outbox,
+            drafts: drafts, clientMessageId: clientMessageId, heldTake: held?.heldTake,
+            namespace: environment.offer.space?.slug)
+        staging.set([], for: DraftKey.newSession)
+        onQueued?()
     }
 
     /// Opens the session a send from this screen has created.
@@ -1052,6 +1105,7 @@ struct CreateSessionView: View {
     }
 
     private func stageAttachments(_ staged: [StagedAttachment]) {
+        if !staged.isEmpty { onUse?() }
         let oversize = staged.filter { $0.currentSize > maxAttachmentBytes }
         let accepted = staged.filter { $0.currentSize <= maxAttachmentBytes }
         staging.append(accepted, to: DraftKey.newSession)
@@ -1088,6 +1142,7 @@ struct CreateSessionView: View {
         Binding(
             get: { drafts.draft(for: DraftKey.newSession).text },
             set: { newValue in
+                if newValue != drafts.draft(for: DraftKey.newSession).text { onUse?() }
                 drafts.setDraftText(key: DraftKey.newSession, text: newValue)
                 if isRecordingHere(voiceController), voiceController.state == .stopping {
                     voiceController.stopWaiting()
@@ -1169,6 +1224,7 @@ struct CreateSessionView: View {
         }
         switch voiceController.state {
         case .idle:
+            onUse?()
             await voiceController.start(draftKey: DraftKey.newSession, preText: text, sttMode: sttMode)
         case .recording, .connecting, .paused, .reconnecting, .transcriptionStopped:
             // A tap always means "end the take", regardless of which of these mid-take states it
@@ -1202,6 +1258,7 @@ struct CreateSessionView: View {
     }
 
     private func appendTranscript(_ prefixedText: String) {
+        onUse?()
         let combined = text.isEmpty ? prefixedText : "\(text) \(prefixedText)"
         drafts.setDraftText(key: DraftKey.newSession, text: combined)
     }

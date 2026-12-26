@@ -1,7 +1,7 @@
 import Foundation
 
 // What the open-items surfaces (the card, the pin, the Open items tab, the report bar, the New
-// Session line) derive from the items and a draft. Pure, so every surface says the same thing.
+// Session screen) derive from the items and a draft. Pure, so every surface says the same thing.
 
 /// Where an item's pick stands against the owner's message draft.
 public enum OpenItemDraftState: Equatable, Sendable {
@@ -54,15 +54,17 @@ public struct AddToMessage: Equatable, Sendable {
     }
 
     /// The items of one scope (a report, a session's pin) whose pick Add to message would write.
-    public static func picked(_ items: [OpenItem]) -> [OpenItem] {
+    /// `unlabelled` counts items that have no number yet: those of a report that joins the message
+    /// with the press.
+    public static func picked(_ items: [OpenItem], unlabelled: Bool = false) -> [OpenItem] {
         items.filter { item in
-            guard item.state == .open, item.label != nil, let pick = item.pick else { return false }
+            guard item.state == .open, unlabelled || item.label != nil, let pick = item.pick else { return false }
             return !AnswerLines.oneLine(pick).isEmpty
         }
     }
 
-    public static func of(_ items: [OpenItem], draft: String, canWrite: Bool) -> AddToMessage {
-        let picked = picked(items)
+    public static func of(_ items: [OpenItem], draft: String, canWrite: Bool, joins: Bool = false) -> AddToMessage {
+        let picked = picked(items, unlabelled: joins)
         guard canWrite, !picked.isEmpty else { return AddToMessage(phase: .disabled) }
         let states = picked.map { OpenItemDraftState.of($0, draft: draft) }
         let missing = states.filter { $0 == .none }.count
@@ -245,21 +247,6 @@ public struct OpenItemSections: Equatable, Sendable {
     }
 }
 
-/// What the New Session screen says the next session takes over from the slot.
-public enum SlotTakeover {
-    /// "Takes over: 2 reports · 3 items", or `nil` while the slot holds nothing. `reports` are the
-    /// reports the slot owns, whether or not an item of theirs is open.
-    public static func line(items: [OpenItem], reports: [DynamicReport]) -> String? {
-        let slot = SlotContents(items: items, reports: reports)
-        var parts: [String] = []
-        if !slot.reports.isEmpty {
-            parts.append(slot.reports.count == 1 ? "1 report" : "\(slot.reports.count) reports")
-        }
-        if slot.itemCount > 0 { parts.append(slot.itemCount == 1 ? "1 item" : "\(slot.itemCount) items") }
-        return parts.isEmpty ? nil : "Takes over: " + parts.joined(separator: " · ")
-    }
-}
-
 /// The Reports tile's number: unread reports over open decisions. A part that is zero is left out;
 /// suggestions are not counted.
 public enum ReportsBadge {
@@ -321,11 +308,11 @@ public struct TransferCandidate: Equatable, Identifiable, Sendable {
 
 public enum TransferCandidates {
     /// The conversations of the namespace the sheet lists: most recently active first, a title
-    /// match for `query`, the owner the subject has now left out.
+    /// match for `query`, the owner the subject has now and sessions of a closed environment left out.
     public static func list(sessions: [Session], excluding owner: String?, query: String) -> [TransferCandidate] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         var kept: [(Session, String)] = []
-        for session in sessions where session.id != owner {
+        for session in sessions where session.id != owner && session.closedWorld != true {
             if let kind = session.kind, kind != .conversation { continue }
             let title = SessionListFormat.displayTitle(for: session)
             if !needle.isEmpty && !title.lowercased().contains(needle) { continue }
