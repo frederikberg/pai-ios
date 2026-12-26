@@ -143,7 +143,7 @@ struct BatchTranscribingLine: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: isStuck ? "exclamationmark.triangle" : "tray.and.arrow.up")
+            Image(systemName: isStuck ? Sign.warning.outline : "tray.and.arrow.up")
                 .font(.system(size: 11))
             Text(text)
                 .font(PaiTypography.caption.font)

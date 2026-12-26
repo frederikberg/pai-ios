@@ -103,7 +103,7 @@ struct TodoPickerPanel: View {
                     value: editing.values.when?.minutes.map(TodoDates.length) ?? "None"
                 ) { step = .length }
             }
-            TodoPanelRow(systemImage: "bell", title: "Nudge", value: nudgeLine) { step = .nudge }
+            TodoPanelRow(systemImage: Sign.bell.symbol, title: "Nudge", value: nudgeLine) { step = .nudge }
             TodoPanelRow(
                 systemImage: "repeat", title: "Repeat",
                 value: editing.values.repeatRule.map(TodoWords.repeatRule) ?? "Never"

@@ -86,7 +86,7 @@ struct DirectoryBrowserView: View {
                             Label {
                                 Text(type.name)
                             } icon: {
-                                Text(type.icon)
+                                SessionTypeGlyph(type: type, size: 17)
                             }
                         }
                         .accessibilityIdentifier("directory-browser-environment-\(type.id)")
@@ -136,7 +136,7 @@ struct DirectoryBrowserView: View {
 
             if let error = store.error {
                 Section {
-                    Label(error, systemImage: "exclamationmark.circle.fill")
+                    Label(error, systemImage: Sign.attention.symbol)
                         .foregroundStyle(PaiPalette.Semantic.errorText)
                 }
             }
@@ -216,7 +216,7 @@ struct DirectoryBrowserView: View {
             Button {
                 Task { await store.navigateInto(directory) }
             } label: {
-                Label(directory, systemImage: "folder")
+                Label(directory, systemImage: Sign.folder.symbol)
                     .lineLimit(1)
             }
             .buttonStyle(.plain)

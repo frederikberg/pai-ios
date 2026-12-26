@@ -75,7 +75,7 @@ struct ReportListScreen: View {
     private var listActionsMenu: some View {
         if tab == .reports, let store = environment.connection?.reports {
             Menu {
-                Button("Mark all read", systemImage: "checkmark.circle") { Task { await store.markAllRead() } }
+                Button("Mark all read", systemImage: Sign.read.symbol) { Task { await store.markAllRead() } }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -146,7 +146,7 @@ private struct ReportListContent: View {
             Button {
                 showingFilter = true
             } label: {
-                Label(filterLabel, systemImage: "line.3.horizontal.decrease")
+                Label(filterLabel, systemImage: Sign.filter.symbol)
                     .font(PaiTypography.captionEmphasized.font)
             }
             .buttonStyle(.bordered)
@@ -216,7 +216,7 @@ private struct ReportListContent: View {
         } label: {
             Label(
                 report.unread ? "Mark read" : "Mark unread",
-                systemImage: report.unread ? "envelope.open" : "envelope.badge")
+                systemImage: report.unread ? Sign.read.symbol : Sign.unread.symbol)
         }
         .tint(PaiPalette.primary500)
     }
@@ -227,7 +227,7 @@ private struct ReportListContent: View {
         } label: {
             Label(
                 report.archived ? "Unarchive" : "Archive",
-                systemImage: report.archived ? "tray.and.arrow.up" : "archivebox")
+                systemImage: report.archived ? Sign.unarchive.symbol : "archivebox")
         }
         .tint(.orange)
     }

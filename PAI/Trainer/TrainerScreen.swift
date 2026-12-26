@@ -38,7 +38,7 @@ struct TrainerScreen: View {
                     .id(sessionID)
             } else if let failure {
                 ContentUnavailableView {
-                    Label("Trainer did not open", systemImage: "exclamationmark.triangle")
+                    Label("Trainer did not open", systemImage: Sign.warning.outline)
                 } description: {
                     Text(failure)
                 } actions: {

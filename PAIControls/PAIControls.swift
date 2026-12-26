@@ -21,10 +21,10 @@ struct QuickActionsControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.frederikberg.pai.controls.quick-actions") {
             ControlWidgetButton(action: OpenQuickActionsIntent()) {
-                Label("Quick actions", systemImage: "square.grid.2x2.fill")
+                Label("Quick Actions", systemImage: "hand.tap.fill")  // sign: app:quick-actions
             }
         }
-        .displayName("Quick actions")
+        .displayName("Quick Actions")
         .description("Open PAI's quick actions menu.")
     }
 }
@@ -34,7 +34,7 @@ struct UltrafastControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.frederikberg.pai.controls.ultrafast") {
             ControlWidgetButton(action: OpenUltrafastIntent()) {
-                Label("Ultra-fast", systemImage: "hare.fill")
+                Label("Ultra-fast", systemImage: "hare.fill")  // sign: kind:ultrafast
             }
         }
         .displayName("Ultra-fast")
@@ -47,7 +47,7 @@ struct AlarmControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.frederikberg.pai.controls.alarm") {
             ControlWidgetButton(action: OpenAlarmIntent()) {
-                Label("Alarm", systemImage: "alarm.fill")
+                Label("Alarm", systemImage: "alarm.fill")  // sign: app:alarm
             }
         }
         .displayName("Alarm")
@@ -61,7 +61,7 @@ struct NewTodoControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.frederikberg.pai.controls.new-todo") {
             ControlWidgetButton(action: OpenNewTodoIntent()) {
-                Label("New todo", systemImage: "checkmark.circle")
+                Label("New todo", systemImage: "text.badge.plus")  // sign: new-todo
             }
         }
         .displayName("New todo")
@@ -75,7 +75,7 @@ struct TrainerControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.frederikberg.pai.controls.trainer") {
             ControlWidgetButton(action: OpenTrainerIntent()) {
-                Label("Trainer", systemImage: "graduationcap.fill")
+                Label("Trainer", systemImage: "graduationcap.fill")  // sign: app:trainer
             }
         }
         .displayName("Trainer")

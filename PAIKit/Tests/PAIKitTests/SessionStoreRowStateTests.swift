@@ -132,16 +132,6 @@ final class SessionStoreRowStateTests: XCTestCase {
         XCTAssertTrue(SessionListDomain.isWorking(session))
     }
 
-    func testDotStatePulsesOnlyForInFlightStates() {
-        XCTAssertTrue(SessionDotState.starting.pulses)
-        XCTAssertTrue(SessionDotState.blocked.pulses)
-        XCTAssertTrue(SessionDotState.error.pulses)
-        XCTAssertTrue(SessionDotState.legacyActive.pulses)
-        XCTAssertFalse(SessionDotState.working.pulses)
-        XCTAssertFalse(SessionDotState.done.pulses)
-        XCTAssertFalse(SessionDotState.closed.pulses)
-    }
-
     // MARK: - statusStripLabel
 
     /// The strip's spinner already says "working"; the words are what made it overflow a phone.
@@ -164,7 +154,7 @@ final class SessionStoreRowStateTests: XCTestCase {
     // MARK: - sessionLabel
 
     func testSessionLabelReadsDisplayStateDirectly() {
-        XCTAssertEqual(SessionListDomain.sessionLabel(for: SessionFixture.make(displayState: .working)), "Working…")
+        XCTAssertEqual(SessionListDomain.sessionLabel(for: SessionFixture.make(displayState: .working)), "Working")
         XCTAssertEqual(
             SessionListDomain.sessionLabel(for: SessionFixture.make(displayState: .blocked)), "Waiting on you")
         XCTAssertEqual(
@@ -188,7 +178,7 @@ final class SessionStoreRowStateTests: XCTestCase {
     /// `displayState` is already `.closed`, which says as much on its own.
     func testSessionLabelAppendsNotDrivenByPaiForAGreySessionUnlessAlreadyClosed() {
         let greyWorking = SessionFixture.make(state: .closed, displayState: .working, discovered: true)
-        XCTAssertEqual(SessionListDomain.sessionLabel(for: greyWorking), "Working… · not driven by PAI")
+        XCTAssertEqual(SessionListDomain.sessionLabel(for: greyWorking), "Working · not driven by PAI")
 
         let greyClosed = SessionFixture.make(state: .closed, displayState: .closed, discovered: true)
         XCTAssertEqual(SessionListDomain.sessionLabel(for: greyClosed), "Closed")

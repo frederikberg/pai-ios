@@ -165,7 +165,7 @@ struct EncryptionSections: View {
     private var coverageSection: some View {
         ScopedSection(title: "What is encrypted") {
             coverage("checklist", "Todos", "A todo's title and description, from its menu or the lock when adding one.")
-            coverage("note.text", "Notes", Self.notesCoverage)
+            coverage(Sign.notes.symbol, "Notes", Self.notesCoverage)
             coverage("face.smiling", "Me", "The words of every private entry.")
             Text(Self.whatStays)
                 .font(PaiTypography.caption.font)

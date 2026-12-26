@@ -37,7 +37,7 @@ struct ArcReportScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else if let errorMessage {
-                centeredMessage(errorMessage, systemImage: "exclamationmark.triangle")
+                centeredMessage(errorMessage, systemImage: Sign.warning.outline)
             } else {
                 centeredMessage(nil, systemImage: nil)
             }

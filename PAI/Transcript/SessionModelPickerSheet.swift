@@ -231,7 +231,7 @@ struct WorkingFolderButton: View {
         Button {
             isShowingPath = true
         } label: {
-            Image(systemName: "folder")
+            Image(systemName: Sign.folder.symbol)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Working folder \(WorkingFolder.name(of: workingDir))")

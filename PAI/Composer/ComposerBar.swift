@@ -518,7 +518,7 @@ struct ComposerBar: View {
     private var answerLinesNote: some View {
         Label(
             answerLineCount == 1 ? "1 answer in this message" : "\(answerLineCount) answers in this message",
-            systemImage: "checklist"
+            systemImage: Sign.question.symbol
         )
         .font(PaiTypography.caption.font)
         .foregroundStyle(PaiPalette.amber500)

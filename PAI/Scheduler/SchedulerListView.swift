@@ -159,7 +159,7 @@ private struct SchedulerTaskRow: View {
                     .foregroundStyle(task.enabled ? PaiPalette.Semantic.textPrimary : PaiPalette.Semantic.textFaint)
                     .lineLimit(1)
                 if SchedulerTaskDisplay.isStale(task, nowMs: Int(Date().timeIntervalSince1970 * 1000)) {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    Image(systemName: Sign.warning.symbol)
                         .foregroundStyle(PaiPalette.Semantic.warningText)
                         .accessibilityLabel("No successful run in a while")
                 }

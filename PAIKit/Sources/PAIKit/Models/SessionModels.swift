@@ -881,18 +881,26 @@ public struct SessionType: Codable, Sendable, Equatable, Identifiable {
     public let workingDir: String?
     /// On a guest's `ns-<slug>` type, when others read that namespace's sessions too.
     public let shared: Bool?
+    /// The id of the sign the server names for this kind of session; read through ``kindSign``.
+    public let sign: String?
+
+    /// The sign this type wears, `nil` when only its emoji says what it is.
+    public var kindSign: Sign? { Sign.ofSessionType(id: id, sign: sign) }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, icon, shared
+        case id, name, icon, shared, sign
         case workingDir = "working_dir"
     }
 
-    public init(id: String, name: String, icon: String, workingDir: String? = nil, shared: Bool? = nil) {
+    public init(
+        id: String, name: String, icon: String, workingDir: String? = nil, shared: Bool? = nil, sign: String? = nil
+    ) {
         self.id = id
         self.name = name
         self.icon = icon
         self.workingDir = workingDir
         self.shared = shared
+        self.sign = sign
     }
 }
 
@@ -930,7 +938,7 @@ public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
     public let versionLabel: String?
     /// Starting it needs the VM's Claude sign-in; `nil` from a server that does not say.
     public let needsClaude: Bool?
-    /// `/compact` and Compact & close work on it; `nil` from a server that does not say.
+    /// `/compact` and Summarise and close work on it; `nil` from a server that does not say.
     public let canCompact: Bool?
     /// Clone and reset work on it; `nil` from a server that does not say.
     public let canFork: Bool?
@@ -1005,7 +1013,7 @@ public struct SessionModelInfo: Codable, Sendable, Equatable, Identifiable {
     /// Whether starting a session on it needs the VM's Claude sign-in.
     public var needsClaudeSignIn: Bool { needsClaude ?? !isOtherEngine }
 
-    /// Whether `/compact` (Compact & close) works on it.
+    /// Whether `/compact` (Summarise and close) works on it.
     public var supportsCompact: Bool { canCompact ?? !isOtherEngine }
 
     /// Whether clone and reset work on it.

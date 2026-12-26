@@ -65,7 +65,7 @@ struct ArcSpecView: View {
                     Button {
                         isPresentingOverview = true
                     } label: {
-                        Image(systemName: "doc.text")
+                        Image(systemName: Sign.reports.symbol)
                     }
                     .accessibilityLabel("Spec overview")
                     .accessibilityIdentifier("arc-overview-button")
@@ -128,7 +128,7 @@ struct ArcSpecView: View {
     @ViewBuilder
     private func content(store: ArcSpecStore) -> some View {
         if let message = store.errorMessage, store.timeline == nil {
-            centeredMessage(message, systemImage: "exclamationmark.triangle")
+            centeredMessage(message, systemImage: Sign.warning.outline)
         } else if let timeline = store.timeline {
             VStack(alignment: .leading, spacing: 0) {
                 ArcLegendView()

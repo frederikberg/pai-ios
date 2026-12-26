@@ -75,7 +75,7 @@ struct SessionInlineImageView: View {
             Button {
                 Task { await load() }
             } label: {
-                placeholder(Label(message, systemImage: "exclamationmark.triangle"))
+                placeholder(Label(message, systemImage: Sign.warning.outline))
             }
             .buttonStyle(.plain)
             .accessibilityHint("Tries again")

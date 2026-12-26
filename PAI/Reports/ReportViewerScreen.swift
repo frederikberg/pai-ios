@@ -104,7 +104,7 @@ struct ReportViewerScreen: View {
             Button {
                 Task { await setArchived(!report.archived) }
             } label: {
-                Image(systemName: report.archived ? "tray.and.arrow.up" : "archivebox")
+                Image(systemName: report.archived ? Sign.unarchive.symbol : "archivebox")
                     .font(.title3)
                     .frame(width: 52, height: 52)
                     .background(.regularMaterial, in: Circle())
@@ -173,12 +173,12 @@ struct ReportViewerScreen: View {
     @ViewBuilder
     private func menuItems(_ report: DynamicReport) -> some View {
         if report.unread {
-            Button("Mark read", systemImage: "envelope.open") { Task { await markRead() } }
+            Button("Mark read", systemImage: Sign.read.symbol) { Task { await markRead() } }
         } else {
-            Button("Mark unread", systemImage: "envelope.badge") { Task { await markUnread() } }
+            Button("Mark unread", systemImage: Sign.unread.symbol) { Task { await markUnread() } }
         }
         if report.archived {
-            Button("Unarchive", systemImage: "tray.and.arrow.up") { Task { await setArchived(false) } }
+            Button("Unarchive", systemImage: Sign.unarchive.symbol) { Task { await setArchived(false) } }
         } else {
             Button("Archive", systemImage: "archivebox") { Task { await setArchived(true) } }
         }

@@ -136,10 +136,10 @@ struct TodoRowView: View {
                 Image(systemName: "repeat").accessibilityLabel("Repeats")
             }
             if model.hasNudge {
-                Image(systemName: "bell").accessibilityLabel("Has a nudge")
+                Image(systemName: Sign.bell.symbol).accessibilityLabel("Has a nudge")
             }
             if let checklist = model.checklist {
-                Label(checklist, systemImage: "checklist").labelStyle(.titleAndIcon).monospacedDigit()
+                Label(checklist, systemImage: Sign.todos.symbol).labelStyle(.titleAndIcon).monospacedDigit()
                     .accessibilityLabel("\(checklist) boxes ticked")
             }
             ForEach(model.tags, id: \.name) { tag in

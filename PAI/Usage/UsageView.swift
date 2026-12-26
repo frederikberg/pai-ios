@@ -169,7 +169,7 @@ private struct GuestShareCard: View {
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
             }
             if display.showsPlanAlert {
-                Label(display.alertNote, systemImage: "exclamationmark.triangle.fill")
+                Label(display.alertNote, systemImage: Sign.warning.symbol)
                     .font(PaiTypography.body.font)
                     .foregroundStyle(PaiPalette.red500)
             } else {

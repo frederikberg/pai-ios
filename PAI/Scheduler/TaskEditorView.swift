@@ -144,7 +144,7 @@ struct TaskEditorView: View {
                     if store.promptStaleOnEdit {
                         Label(
                             "This task reuses its conversation, which already has it — an edit here is not resent until the next compaction; reset the session to apply it immediately instead.",
-                            systemImage: "exclamationmark.triangle"
+                            systemImage: Sign.warning.outline
                         )
                         .font(PaiTypography.caption.font)
                         .foregroundStyle(PaiPalette.Semantic.warningText)
@@ -652,7 +652,7 @@ private struct RunRow: View {
                     .font(PaiTypography.caption.font)
                     .foregroundStyle(PaiPalette.Semantic.textFaint)
                 if run.notified {
-                    Image(systemName: "bell.fill")
+                    Image(systemName: Sign.bell.filled)
                         .font(PaiTypography.caption.font)
                         .foregroundStyle(PaiPalette.Semantic.accentText)
                         .accessibilityLabel("Notified you")
@@ -677,7 +677,7 @@ private struct RunRow: View {
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
             }
             if run.runtimeWarned || run.budgetWarned {
-                Label(budgetWarningText, systemImage: "exclamationmark.triangle")
+                Label(budgetWarningText, systemImage: Sign.warning.outline)
                     .font(PaiTypography.caption.font)
                     .foregroundStyle(PaiPalette.Semantic.warningText)
             }

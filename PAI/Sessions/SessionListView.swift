@@ -121,7 +121,7 @@ struct SessionListView: View {
         Button {
             environment.router.surface(.settings)
         } label: {
-            Image(systemName: "gearshape")
+            Image(systemName: Sign.settings.symbol)
         }
         .accessibilityIdentifier("open-settings")
     }
@@ -210,7 +210,7 @@ struct SessionListView: View {
                     } label: {
                         Label(
                             row.session.pinnedAt == nil ? "Pin" : "Unpin",
-                            systemImage: row.session.pinnedAt == nil ? "pin" : "pin.slash")
+                            systemImage: row.session.pinnedAt == nil ? Sign.pin.symbol : "pin.slash")
                     }
                     .tint(PaiPalette.primary500)
                 }
@@ -225,7 +225,7 @@ struct SessionListView: View {
                                 toasts.show(message, kind: .error)
                             }
                         } label: {
-                            Label("Close", systemImage: "stop.circle")
+                            Label("Close", systemImage: Sign.closeSession.symbol)
                         }
                         .tint(PaiPalette.Semantic.errorText)
                     }
@@ -302,7 +302,7 @@ struct SessionListView: View {
 
     private func searchErrorRow(_ error: String) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: "exclamationmark.circle.fill")
+            Image(systemName: Sign.attention.symbol)
             Text(error).lineLimit(1)
         }
         .font(PaiTypography.caption.font)
@@ -441,7 +441,7 @@ private struct FiltersMenuButton: View {
                 .pickerStyle(.inline)
             }
         } label: {
-            Image(systemName: "slider.horizontal.3")
+            Image(systemName: Sign.filter.symbol)
                 .font(.system(size: 17))
                 .foregroundStyle(isSet ? PaiPalette.primary500 : PaiPalette.Semantic.textMuted)
                 .frame(width: 36, height: 32)
@@ -512,9 +512,9 @@ private enum SessionSearchScope: Hashable {
     case text, meaning
 }
 
-/// One row: state dot (or a working spinner in its place), warnings, title with a pin when pinned, when it last did
+/// One row: state dot (or the working ring in its place), warnings, title with a pin when pinned, when it last did
 /// anything, token count, and what it has running — matching what the web's row shows, denser
-/// than the row this replaces. 🚨 The spinner is sized to the dot it replaces so a working row is
+/// than the row this replaces. 🚨 The ring is sized to the dot it replaces so a working row is
 /// never taller than an idle one — see `SessionStateIndicator`'s doc comment.
 struct SessionRow: View {
     @Environment(SessionListStore.self) private var sessions
@@ -539,7 +539,7 @@ struct SessionRow: View {
                         .foregroundStyle(PaiPalette.Semantic.textPrimary)
                         .lineLimit(1)
                     if row.showsPin {
-                        Image(systemName: "pin.fill")
+                        Image(systemName: Sign.pin.filled)
                             .font(PaiTypography.caption.font)
                             .foregroundStyle(PaiPalette.Semantic.textFaint)
                             .layoutPriority(1)
@@ -573,13 +573,13 @@ struct SessionRow: View {
             Spacer()
 
             if row.showsBlockedWarning {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(PaiPalette.Semantic.warningText)
+                Image(systemName: Sign.waiting.symbol)
+                    .foregroundStyle(Sign.waiting.color)
                     .accessibilityLabel("Waiting on you")
             }
             if row.showsAttentionWarning {
-                Image(systemName: "exclamationmark.circle.fill")
-                    .foregroundStyle(PaiPalette.Semantic.errorText)
+                Image(systemName: Sign.attention.symbol)
+                    .foregroundStyle(Sign.attention.color)
                     .accessibilityLabel("Needs attention")
             }
             if row.showsTokenCount {
@@ -605,11 +605,11 @@ struct ActivityBadges: View {
     var body: some View {
         HStack(spacing: 6) {
             if counts.agents > 0 {
-                Label("\(counts.agents)", systemImage: "person.2.fill")
+                Label("\(counts.agents)", systemImage: Sign.subagents.filled)
                     .accessibilityLabel("\(counts.agents) subagent(s) running")
             }
             if counts.tasks > 0 {
-                Label("\(counts.tasks)", systemImage: "terminal")
+                Label("\(counts.tasks)", systemImage: Sign.terminal.symbol)
                     .accessibilityLabel("\(counts.tasks) background task(s) running")
             }
         }

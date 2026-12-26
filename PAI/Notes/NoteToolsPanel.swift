@@ -392,7 +392,7 @@ private struct NoteOutgoingLinksTab: View {
             ? (link.alias ?? link.targetNoteName ?? link.pathTarget)
             : basename(link.targetAttachmentPath ?? link.pathTarget)
         HStack {
-            Image(systemName: link.kind == .note ? "note.text" : "paperclip")
+            Image(systemName: link.kind == .note ? Sign.notes.symbol : "paperclip")
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
             if link.kind == .note, let targetId = link.targetNoteId {
                 Button {

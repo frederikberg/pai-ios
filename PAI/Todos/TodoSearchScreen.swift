@@ -194,7 +194,7 @@ struct TodoSearchScreen: View {
         Button {
             showsHelp = true
         } label: {
-            Label("What can I type here?", systemImage: "questionmark.circle")
+            Label("What can I type here?", systemImage: Sign.help.symbol)
         }
         let recent = recents(answer)
         if !recent.isEmpty {

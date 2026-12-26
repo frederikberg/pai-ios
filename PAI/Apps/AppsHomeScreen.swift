@@ -20,7 +20,7 @@ struct AppsHomeScreen: View {
                 Button {
                     environment.router.push(.settings)
                 } label: {
-                    Image(systemName: "gearshape")
+                    Image(systemName: Sign.settings.symbol)
                 }
                 .accessibilityLabel("Settings")
                 .accessibilityIdentifier("open-settings")

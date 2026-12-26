@@ -69,7 +69,7 @@ struct TerminalScreen: View {
     private var unavailable: some View {
         ContentUnavailableView(
             "Terminal Unavailable",
-            systemImage: "terminal",
+            systemImage: Sign.terminal.symbol,
             description: Text("This session isn't connected to a live stream.")
         )
         .accessibilityIdentifier("terminal-unavailable")

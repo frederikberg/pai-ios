@@ -81,13 +81,13 @@ struct SlotContentsSheet: View {
 
     private func reportRow(_ report: SlotContents.ReportEntry) -> some View {
         row(
-            icon: "doc.richtext", title: report.title,
+            icon: Sign.reports.symbol, title: report.title,
             detail: report.openItems == 1 ? "1 open item" : "\(report.openItems) open items",
             subject: .report(id: report.id, title: report.title, owner: OpenItemOwner(kind: .new)))
     }
 
     private func itemRow(_ item: OpenItem) -> some View {
-        row(icon: "circle.dashed", title: "\(item.label ?? "") \(item.title)", detail: nil, subject: .item(item))
+        row(icon: Sign.question.symbol, title: "\(item.label ?? "") \(item.title)", detail: nil, subject: .item(item))
     }
 
     private func row(icon: String, title: String, detail: String?, subject: TransferSubject) -> some View {

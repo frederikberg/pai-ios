@@ -53,7 +53,7 @@ struct ShareTrainerSection: View {
             if problem != nil {
                 Label(trainer.isSent ? "Read the answer" : "Try again", systemImage: "arrow.clockwise")
             } else {
-                Label("Send to Trainer", systemImage: "graduationcap")
+                Label("Send to Trainer", systemImage: Sign.trainer.symbol)
             }
         }
         .disabled(!trainer.canSend)

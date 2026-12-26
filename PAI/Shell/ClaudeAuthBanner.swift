@@ -83,7 +83,7 @@ struct ClaudeAuthBanner: View {
         var iconName: String {
             switch self {
             case .expiring: return "key.fill"
-            case .signedOut: return "exclamationmark.circle"
+            case .signedOut: return Sign.attention.outline
             }
         }
 

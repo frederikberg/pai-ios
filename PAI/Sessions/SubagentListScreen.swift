@@ -162,7 +162,7 @@ private struct SubagentRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "person.2.fill")
+            Image(systemName: Sign.subagents.filled)
                 .foregroundStyle(PaiPalette.Semantic.textFaint)
 
             VStack(alignment: .leading, spacing: 2) {

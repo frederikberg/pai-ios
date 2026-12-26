@@ -47,14 +47,14 @@ struct SessionBlockerBanner: View {
                     "Waiting for the Claude sign-in above. This session picks up where it left off as soon as that is done.",
                 identifier: "blocker-banner-sign-in")
         case .autoConfirmed(let text):
-            note(icon: "checkmark.shield", tone: .accent, text: text, identifier: "blocker-banner-confirmed")
+            note(icon: "checkmark.seal", tone: .accent, text: text, identifier: "blocker-banner-confirmed")
         case .unreachable(let paneText):
             unreachable(paneText)
         case .question(let text, let options, let severity):
             question(text, options: options, severity: severity)
         case .terminalOnly(let message):
             VStack(alignment: .leading, spacing: 8) {
-                header(icon: "exclamationmark.circle", tone: .red) {
+                header(icon: Sign.attention.outline, tone: .red) {
                     Text(message).font(PaiTypography.bodyEmphasized.font)
                 }
                 terminalButton
@@ -102,7 +102,7 @@ struct SessionBlockerBanner: View {
     {
         let tone: BannerTone = severity == .warning ? .amber : .red
         return VStack(alignment: .leading, spacing: 8) {
-            header(icon: severity == .warning ? "exclamationmark.triangle" : "exclamationmark.circle", tone: tone) {
+            header(icon: severity == .warning ? Sign.warning.outline : Sign.attention.outline, tone: tone) {
                 scrollingText(text, font: PaiTypography.bodyEmphasized.font, tone: tone)
             }
             // One full-width button per option: labels run to sentences ("Yes, and don't ask again
@@ -128,7 +128,7 @@ struct SessionBlockerBanner: View {
         Button {
             onOpenTerminal()
         } label: {
-            Label("Open terminal", systemImage: "terminal")
+            Label("Open terminal", systemImage: Sign.terminal.symbol)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered)

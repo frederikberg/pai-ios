@@ -149,7 +149,7 @@ private struct ContainerRow: View {
             if let breaker = container.breaker {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .top, spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(PaiPalette.amber700)
+                        Image(systemName: Sign.warning.symbol).foregroundStyle(PaiPalette.amber700)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(breaker.pendingDeletions) of \(breaker.baselineCount) notes look deleted at once")
                                 .font(PaiTypography.caption.font)

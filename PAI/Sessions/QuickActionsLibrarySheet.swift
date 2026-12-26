@@ -48,16 +48,18 @@ struct QuickActionsLibrarySheet: View {
             }
             .environment(\.editMode, .constant(.active))
             .fixtureScrollsToAnchor()
-            .navigationTitle("Actions Library")
+            .navigationTitle("Edit Quick Actions")
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("quick-library")
             .fixtureFact("quickActionsLibrary", librarySummary)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
-                        Button("Add Shortcut", systemImage: "arrow.up.forward.app") { addingShortcut = true }
+                        Button("Add a link", systemImage: Sign.link.symbol) { addingShortcut = true }
                         if capabilities.canOpenTodos {
-                            Button("Add a Todos view or list", systemImage: "checklist") { addingTodosPage = true }
+                            Button("Add a Todos view or list", systemImage: Sign.todos.symbol) {
+                                addingTodosPage = true
+                            }
                         }
                     } label: {
                         Label("Add", systemImage: "plus")
@@ -73,7 +75,7 @@ struct QuickActionsLibrarySheet: View {
             ) {
                 Button("Restore", role: .destructive) { store.resetToStandard() }
             } message: {
-                Text("Your shortcuts are kept, hidden.")
+                Text("Your links are kept, hidden.")
             }
             .sheet(item: $editingShortcut) { shortcut in
                 ShortcutEditSheet(
@@ -150,12 +152,12 @@ struct QuickActionsLibrarySheet: View {
         case .shortcut(let id):
             if let shortcut = store.shortcut(id) {
                 rowLabel(
-                    title: shortcut.title, subtitle: shortcut.subtitle, systemImage: "arrow.up.forward.app", item: item)
+                    title: shortcut.title, subtitle: shortcut.subtitle, systemImage: Sign.link.symbol, item: item)
             }
         case .todosPage(let key):
             rowLabel(
                 title: TodoPage(key: key).flatMap { todosBrowse.entry(for: $0)?.title } ?? "Todos view",
-                subtitle: "Opens this Todos page", systemImage: "checklist", item: item)
+                subtitle: "Opens this Todos page", systemImage: Sign.todos.symbol, item: item)
         case .more:
             rowLabel(
                 title: "More", subtitle: "The tile that opens More", systemImage: "ellipsis.circle.fill", item: item)
@@ -253,7 +255,7 @@ struct ShortcutEditSheet: View {
                 }
                 if let onDelete {
                     Section {
-                        Button("Delete Shortcut", role: .destructive) {
+                        Button("Delete link", role: .destructive) {
                             onDelete()
                             dismiss()
                         }
@@ -261,7 +263,7 @@ struct ShortcutEditSheet: View {
                     }
                 }
             }
-            .navigationTitle(shortcut == nil ? "New Shortcut" : "Shortcut")
+            .navigationTitle(shortcut == nil ? "New link" : Sign.link.name)
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("shortcut-edit-sheet")
             .toolbar {

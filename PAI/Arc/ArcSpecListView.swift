@@ -1,7 +1,7 @@
 import PAIKit
 import SwiftUI
 
-/// Every ARC spec — the "Arc" entry under Apps. Row anatomy and list mechanics mirror
+/// Every ARC spec — the "ARC" entry under Apps. Row anatomy and list mechanics mirror
 /// `SessionListView` on purpose ("the same picker style the session list uses"):
 /// a plain `List` giving fixed-height rows the virtualization a long list needs, the
 /// system search field rather than a hand-rolled one, and the same near-the-end pagination
@@ -27,7 +27,7 @@ struct ArcSpecListView: View {
             }
         }
         .paiScreenBackground()
-        .navigationTitle("Arc")
+        .navigationTitle(Sign.arc.name)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $filterText, prompt: "Search specs…")
         .task {

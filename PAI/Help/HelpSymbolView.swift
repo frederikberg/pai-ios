@@ -12,42 +12,28 @@ struct HelpSymbolView: View {
         if let name {
             if let state = Self.dotState(name) {
                 StateMark(state: state)
-            } else if let image = Self.systemImage(name) {
-                Image(systemName: image)
-                    .font(.system(size: size))
-                    .foregroundStyle(name == "plan-alert" ? PaiPalette.Semantic.errorText : Color.accentColor)
+            } else if let sign = Sign(rawValue: name) {
+                image(sign.symbol, sign.color)
+            } else if let entry = Self.app(name) {
+                image(entry.systemImage, entry.hue.color)
             }
         }
+    }
+
+    private func image(_ symbol: String, _ color: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: size))
+            .foregroundStyle(color)
     }
 
     private static let statePrefix = "state:"
     private static let appPrefix = "app:"
 
-    private static let images: [String: String] = [
-        "welcome": "hand.wave",
-        "new-session": "plus",
-        "send": "arrow.up.circle.fill",
-        "microphone": "mic.fill",
-        "attach": "plus.circle",
-        "listen": "play.fill",
-        "pin": "pin.fill",
-        "folder": "folder",
-        "decision": "questionmark.circle",
-        "bell": "bell",
-        "apps": "square.grid.2x2",
-        "settings": "gearshape",
-        "feedback": "heart.text.square",
-        "guest-usage": "hourglass",
-        "plan-alert": "exclamationmark.triangle.fill",
-        "lock": "lock",
-    ]
-
-    private static func systemImage(_ name: String) -> String? {
-        if name.hasPrefix(appPrefix) {
-            let id = String(name.dropFirst(appPrefix.count))
-            return AppRegistry.all.first { $0.id == id }?.systemImage
-        }
-        return images[name]
+    /// An app the vocabulary does not name, by its id in the Apps list.
+    private static func app(_ name: String) -> AppEntry? {
+        guard name.hasPrefix(appPrefix) else { return nil }
+        let id = String(name.dropFirst(appPrefix.count))
+        return AppRegistry.all.first { $0.id == id }
     }
 
     private static func dotState(_ name: String) -> SessionDotState? {
@@ -64,7 +50,7 @@ struct HelpSymbolView: View {
     }
 }
 
-/// The session list's mark for a state, drawn as a row draws it: the dot (a spinner while working)
+/// The session list's mark for a state, drawn as a row draws it: the dot (a ring while working)
 /// and, for a session waiting on the person or needing attention, the sign the row adds.
 private struct StateMark: View {
     let state: SessionDotState
@@ -72,15 +58,10 @@ private struct StateMark: View {
     var body: some View {
         HStack(spacing: 4) {
             SessionStateIndicator(dotState: state, isWorking: state == .working, size: 10)
-            if state == .blocked {
-                Image(systemName: "exclamationmark.triangle.fill")
+            if state == .blocked || state == .error {
+                Image(systemName: state.sign.symbol)
                     .font(.system(size: 12))
-                    .foregroundStyle(PaiPalette.Semantic.warningText)
-            }
-            if state == .error {
-                Image(systemName: "exclamationmark.circle.fill")
-                    .font(.system(size: 12))
-                    .foregroundStyle(PaiPalette.Semantic.errorText)
+                    .foregroundStyle(state.sign.color)
             }
         }
         .accessibilityHidden(true)

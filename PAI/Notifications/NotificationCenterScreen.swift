@@ -38,7 +38,7 @@ struct NotificationCenterScreen: View {
                     Button {
                         Task { await markShownRead() }
                     } label: {
-                        Label("Mark these read", systemImage: "checkmark.circle")
+                        Label("Mark these read", systemImage: Sign.read.symbol)
                     }
                     .disabled(store.shownUnread == 0)
                     .accessibilityIdentifier("notifications-mark-all-read")
@@ -46,7 +46,7 @@ struct NotificationCenterScreen: View {
                 if SettingsCategory.notifications.isAvailable(to: capabilities) {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
-                            Button("Notification settings", systemImage: "gearshape") {
+                            Button("Notification settings", systemImage: Sign.settings.symbol) {
                                 if let listColumn {
                                     environment.router.show(.settingsCategory(.notifications), from: listColumn)
                                 } else {
@@ -148,7 +148,7 @@ struct NotificationCenterScreen: View {
                 }
                 Divider().frame(height: 20)
                 chip(
-                    title: "All", systemImage: "tray.full", count: store.unread,
+                    title: "All", systemImage: "tray.2", count: store.unread,
                     isSelected: store.kindID == NotificationCenterStore.allKindID,
                     identifier: "notification-filter-all", color: PaiPalette.Semantic.textMuted
                 ) {
@@ -234,7 +234,7 @@ struct NotificationCenterScreen: View {
         } else if let error = store.loadError, store.rows.isEmpty {
             centeredRow {
                 ContentUnavailableView {
-                    Label("Couldn't load notifications", systemImage: "exclamationmark.triangle")
+                    Label("Couldn't load notifications", systemImage: Sign.warning.outline)
                 } description: {
                     Text(error)
                 }
@@ -244,7 +244,7 @@ struct NotificationCenterScreen: View {
             centeredRow {
                 VStack(spacing: 8) {
                     ContentUnavailableView(
-                        emptyTitle, systemImage: store.unreadOnly ? "bell.slash" : "bell",
+                        emptyTitle, systemImage: store.unreadOnly ? Sign.read.symbol : Sign.bell.symbol,
                         description: Text(emptyDetail))
                     if store.hiddenUnread > 0 {
                         Button("Show all") { Task { await store.setKind(NotificationCenterStore.allKindID) } }
@@ -268,14 +268,14 @@ struct NotificationCenterScreen: View {
                         Button {
                             Task { await store.markRead(notification.id) }
                         } label: {
-                            Label("Mark read", systemImage: "checkmark.circle")
+                            Label("Mark read", systemImage: Sign.read.symbol)
                         }
                         .tint(PaiPalette.primary500)
                     } else {
                         Button {
                             Task { await store.markUnread(notification.id) }
                         } label: {
-                            Label("Mark unread", systemImage: "circle")
+                            Label("Mark unread", systemImage: Sign.unread.symbol)
                         }
                         .tint(PaiPalette.primary500)
                     }

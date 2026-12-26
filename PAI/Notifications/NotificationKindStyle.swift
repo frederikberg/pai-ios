@@ -6,24 +6,21 @@ import SwiftUI
 enum NotificationKindStyle {
     /// A kind id (`NotificationKindInfo.id`, a row's `channel`); a kind this build has no mark for
     /// gets the generic bell.
-    static func icon(forChannel id: String) -> String {
+    static func sign(forChannel id: String) -> Sign {
         switch id {
-        case "sessions": "bubble.left"
-        case "alerts": "exclamationmark.triangle.fill"
-        case "todos": "checklist"
-        case "reports": "doc.text"
-        case "reminders": "bell.badge"
-        default: "bell"
+        case "sessions": .session
+        case "alerts": .warning
+        case "todos": .todos
+        case "reports": .reports
+        case "reminders": .reminder
+        default: .bell
         }
     }
 
+    static func icon(forChannel id: String) -> String { sign(forChannel: id).symbol }
+
+    /// The alerts kind is a warning to read, not a failure: amber, not the warning's own red.
     static func color(forChannel id: String) -> Color {
-        switch id {
-        case "alerts": PaiPalette.amber500
-        case "todos": PaiPalette.green500
-        case "reports": .purple
-        case "reminders": PaiPalette.blue500
-        default: PaiPalette.Semantic.textMuted
-        }
+        id == "alerts" ? SignHue.amber.color : sign(forChannel: id).color
     }
 }

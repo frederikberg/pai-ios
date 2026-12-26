@@ -4,7 +4,7 @@ import SwiftUI
 /// The "No memory" mark on a session row, the session header and the new-session screen.
 struct NoMemoryPill: View {
     var body: some View {
-        Label(NoMemoryCopy.toggleLabel, systemImage: "eye.slash")
+        Label(NoMemoryCopy.toggleLabel, systemImage: Sign.noMemory.symbol)
             .labelStyle(.titleAndIcon)
             .font(PaiTypography.captionEmphasized.font)
             .padding(.horizontal, 6)

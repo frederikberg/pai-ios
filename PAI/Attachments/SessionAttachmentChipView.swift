@@ -75,7 +75,7 @@ struct SessionAttachmentChipView: View {
         case .notFound:
             Image(systemName: "questionmark.folder")
         case .error:
-            Image(systemName: "exclamationmark.triangle")
+            Image(systemName: Sign.warning.outline)
         }
     }
 

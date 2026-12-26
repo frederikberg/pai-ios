@@ -104,20 +104,20 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
     public var systemImage: String {
         switch self {
         case .microphone: "mic.fill"
-        case .notifications: "bell.fill"
-        case .voices: "waveform"
+        case .notifications: Sign.bell.filled
+        case .voices: Sign.voices.symbol
         case .appearance: "paintpalette.fill"
-        case .location: "location.fill"
+        case .location: Sign.location.filled
         case .devices: "iphone"
         case .encryption: "lock.shield.fill"
         case .history: "clock.arrow.circlepath"
         case .thisPhone: "iphone.gen3"
-        case .help: "lifepreserver"
+        case .help: Sign.help.symbol
         case .system: "server.rack"
         case .alerts: "bell.badge.fill"
         case .mail: "envelope.fill"
         case .providers: "key.fill"
-        case .models: "cpu"
+        case .models: Sign.model.symbol
         case .integrations: "puzzlepiece.extension.fill"
         case .voiceSound: "speaker.wave.2.fill"
         case .agents: "person.crop.circle.badge.clock"

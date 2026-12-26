@@ -152,7 +152,7 @@ struct VibeSignInBanner: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.circle")
+                Image(systemName: Sign.attention.outline)
                     .foregroundStyle(tone.iconColor)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(headline)

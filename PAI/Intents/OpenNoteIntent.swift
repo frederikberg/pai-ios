@@ -75,7 +75,7 @@ struct PaiAppShortcuts: AppShortcutsProvider {
                 "Open \(.applicationName) note",
             ],
             shortTitle: "Open Note",
-            systemImageName: "note.text"
+            systemImageName: "note.text"  // sign: app:notes
         )
         AppShortcut(
             intent: OpenNotesIntent(),
@@ -102,7 +102,7 @@ struct PaiAppShortcuts: AppShortcutsProvider {
                 "New \(.applicationName) fast session",
             ],
             shortTitle: "New Fast Session",
-            systemImageName: "bolt.fill"
+            systemImageName: "bolt.fill"  // sign: kind:fast
         )
         AppShortcut(
             intent: NewHomeSessionIntent(),
@@ -111,7 +111,7 @@ struct PaiAppShortcuts: AppShortcutsProvider {
                 "New \(.applicationName) home session",
             ],
             shortTitle: "New Home Session",
-            systemImageName: "message.fill"
+            systemImageName: "house.fill"  // sign: kind:home
         )
         AppShortcut(
             intent: NewCustomSessionIntent(),
@@ -120,7 +120,7 @@ struct PaiAppShortcuts: AppShortcutsProvider {
                 "New \(.applicationName) session",
             ],
             shortTitle: "New Session of Type",
-            systemImageName: "rectangle.stack.badge.plus"
+            systemImageName: "bubble.left.and.bubble.right"  // sign: app:sessions
         )
         AppShortcut(
             intent: AddTodoIntent(),
@@ -129,7 +129,7 @@ struct PaiAppShortcuts: AppShortcutsProvider {
                 "New \(.applicationName) todo",
             ],
             shortTitle: "Add Todo",
-            systemImageName: "checkmark.circle"
+            systemImageName: "text.badge.plus"  // sign: new-todo
         )
         // The tenth and last phrase set an app may offer; Open Todos View and Open the Desk are in
         // the Shortcuts app's action list without one.
@@ -140,7 +140,7 @@ struct PaiAppShortcuts: AppShortcutsProvider {
                 "Open \(.applicationName) todos",
             ],
             shortTitle: "Open Todos",
-            systemImageName: "checklist"
+            systemImageName: "checklist"  // sign: app:todos
         )
         AppShortcut(
             intent: OpenQuickActionsIntent(),
@@ -149,7 +149,7 @@ struct PaiAppShortcuts: AppShortcutsProvider {
                 "\(.applicationName) quick actions",
             ],
             shortTitle: "Quick Actions",
-            systemImageName: "square.grid.2x2.fill"
+            systemImageName: "hand.tap.fill"  // sign: app:quick-actions
         )
         AppShortcut(
             intent: VoiceActionIntent(),
@@ -158,7 +158,7 @@ struct PaiAppShortcuts: AppShortcutsProvider {
                 "\(.applicationName) voice action",
             ],
             shortTitle: "Voice Action",
-            systemImageName: "phone.fill"
+            systemImageName: "phone.fill"  // sign: call
         )
     }
 }

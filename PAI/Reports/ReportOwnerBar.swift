@@ -57,7 +57,7 @@ struct ReportOwnerBar: View {
             Button {
                 if let id = owner?.sessionId { environment.router.surface(.session(id: id)) }
             } label: {
-                Label(sentAt != nil ? "Sent ✓ · open session" : ownerTitle, systemImage: "bubble.left")
+                Label(sentAt != nil ? "Sent ✓ · open session" : ownerTitle, systemImage: Sign.session.symbol)
                     .lineLimit(1)
             }
             .accessibilityLabel("Open the session")
@@ -106,7 +106,7 @@ struct ReportOwnerBar: View {
         Button {
             transferring = true
         } label: {
-            Label(state == .nobody ? "Assign" : "Transfer", systemImage: "arrow.left.arrow.right")
+            Label(state == .nobody ? "Assign" : "Transfer", systemImage: Sign.transfer.symbol)
                 .lineLimit(1)
         }
         .accessibilityIdentifier("report-transfer")

@@ -141,7 +141,7 @@ struct ComputerCallView: View {
 
     private func icon(for face: ComputerCallFace) -> String {
         switch face {
-        case .computer: "waveform.circle.fill"
+        case .computer: Sign.computer.filled
         case .call: "bubble.left.and.text.bubble.right.fill"
         }
     }

@@ -105,7 +105,7 @@ struct NoteListScreen: View {
             Button {
                 environment.router.show(.noteContainers, from: listColumn)
             } label: {
-                Label("Containers", systemImage: "folder")
+                Label("Containers", systemImage: Sign.folder.symbol)
             }
             .accessibilityIdentifier("open-note-containers")
         } label: {
@@ -263,14 +263,14 @@ struct NoteListScreen: View {
         Group {
             if let error = notes.loadError, notes.notes.isEmpty {
                 ContentUnavailableView(
-                    "Notes unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
+                    "Notes unavailable", systemImage: Sign.warning.outline, description: Text(error))
             } else if mode == .fullText {
                 fullTextResults
             } else if mode == .semantic {
                 semanticResultsView
             } else if visibleNotes.isEmpty && !notes.isLoading {
                 ContentUnavailableView(
-                    "No notes", systemImage: "note.text",
+                    "No notes", systemImage: Sign.notes.symbol,
                     description: Text(
                         filterText.isEmpty && !favouritesOnly && timeWindow == nil
                             ? "Notes synced from a container appear here." : "No notes match"))
@@ -418,7 +418,7 @@ struct NoteListScreen: View {
                 description: Text(NoteOnlineOnly.fullTextSearch.message))
         } else if let searchError {
             ContentUnavailableView(
-                "Search failed", systemImage: "exclamationmark.triangle", description: Text(searchError))
+                "Search failed", systemImage: Sign.warning.outline, description: Text(searchError))
         } else if filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             ContentUnavailableView(
                 "Search note text", systemImage: "text.magnifyingglass",

@@ -389,7 +389,7 @@ private struct NoteConflictBanner: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("This note changed elsewhere", systemImage: "exclamationmark.triangle.fill")
+            Label("This note changed elsewhere", systemImage: Sign.warning.symbol)
                 .font(PaiTypography.bodyEmphasized.font)
                 .foregroundStyle(PaiPalette.Semantic.warningBannerText)
             Text("Your edits and the version on disk have both moved on. Keeping one discards the other.")
@@ -482,7 +482,7 @@ private struct NoteSaveStateBadge: View {
             ProgressView()
                 .accessibilityLabel("Saving")
         case .conflict:
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(systemName: Sign.warning.symbol)
                 .foregroundStyle(PaiPalette.Semantic.warningText)
                 .accessibilityLabel("This note changed elsewhere")
         case .failed(let message):

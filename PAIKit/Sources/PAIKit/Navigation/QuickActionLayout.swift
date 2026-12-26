@@ -64,9 +64,9 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .selfReport: "Self-report"
         case .me: "Me"
         case .computer: "Computer"
-        case .newChat: "Chat"
-        case .home, .homeCall: "Home"
-        case .ultrafast, .ultrafastCall: "Ultra-fast"
+        case .newChat: Sign.session.name
+        case .home, .homeCall: Sign.home.name
+        case .ultrafast, .ultrafastCall: Sign.ultrafast.name
         case .ultrafastCamera: "Camera"
         case .fastSession, .fastCall: "Fast"
         case .findNote: "Find note"
@@ -104,26 +104,42 @@ public enum QuickAction: String, CaseIterable, Sendable {
 
     public var systemImage: String {
         switch self {
-        case .selfReport: "leaf.fill"
-        case .me: "person.crop.circle.fill"
-        case .computer: "waveform.circle.fill"
-        case .newChat: "bubble.left.and.bubble.right.fill"
-        case .home: "house.fill"
-        case .ultrafast, .ultrafastCall: "hare.fill"
-        case .homeCall: "phone.fill"
-        case .ultrafastCamera: "camera.fill"
-        case .fastSession: "bolt.fill"
-        case .fastCall: "phone.badge.waveform.fill"
+        case .selfReport: Sign.selfReport.filled
+        case .me: Sign.me.filled
+        case .computer: Sign.computer.filled
+        case .newChat: Sign.session.filled
+        case .home: Sign.home.filled
+        case .ultrafast: Sign.ultrafast.filled
+        // A tile shows what it does: a call is the phone, in the kind's colour.
+        case .homeCall, .ultrafastCall, .fastCall: Sign.call.filled
+        case .ultrafastCamera: Sign.takePhoto.filled
+        case .fastSession: Sign.fast.filled
         case .findNote: "magnifyingglass"
         case .newNote: "square.and.pencil"
-        case .todos: "checklist"
-        case .newTodo: "plus.circle.fill"
+        case .todos: Sign.todos.filled
+        case .newTodo: Sign.newTodo.filled
         case .searchTodos: "text.magnifyingglass"
-        case .todosSwitcher: "arrow.right.circle.fill"
-        case .todosDesk: "pin.fill"
-        case .pauseNotifications: "bell.slash.fill"
+        case .todosSwitcher: Sign.goTo.filled
+        case .todosDesk: Sign.desk.filled
+        case .pauseNotifications: Sign.pausePush.filled
         case .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage, .cameraImport:
-            appEntry?.systemImage ?? "app"
+            appEntry?.sign?.filled ?? appEntry?.systemImage ?? "app"
+        }
+    }
+
+    /// The thing whose hue the tile wears: the kind of session it starts, or what it opens when
+    /// that has a colour of its own. `nil` for the tiles drawn in the text colour.
+    public var colorSign: Sign? {
+        switch self {
+        case .selfReport: .selfReport
+        case .computer: .computer
+        case .newChat: .session
+        case .home, .homeCall: .home
+        case .ultrafast, .ultrafastCall, .ultrafastCamera: .ultrafast
+        case .fastSession, .fastCall: .fast
+        case .me, .findNote, .newNote, .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage,
+            .cameraImport, .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk, .pauseNotifications:
+            nil
         }
     }
 
@@ -213,7 +229,7 @@ public struct QuickActionShortcut: Codable, Equatable, Sendable, Identifiable {
 
     public var title: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "Shortcut" : trimmed
+        return trimmed.isEmpty ? Sign.link.name : trimmed
     }
 
     /// Where the link goes, shown under the name: the host of a web link, the scheme of an app

@@ -33,7 +33,7 @@ struct AlarmView: View {
         Button {
             isConfiguring = true
         } label: {
-            Image(systemName: "gearshape")
+            Image(systemName: Sign.settings.symbol)
         }
         .accessibilityLabel("Ring settings")
         .accessibilityIdentifier("alarm-settings")

@@ -73,7 +73,7 @@
 			<key>UIApplicationShortcutItemTitle</key>
 			<string>New todo</string>
 			<key>UIApplicationShortcutItemIconSymbolName</key>
-			<string>checkmark.circle</string>
+			<string>text.badge.plus</string>
 		</dict>
 		<dict>
 			<key>UIApplicationShortcutItemType</key>

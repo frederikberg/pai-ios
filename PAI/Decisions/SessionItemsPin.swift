@@ -159,7 +159,8 @@ struct SessionItemsPin: View {
             environment.router.push(.report(id: report.id))
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "doc.richtext")
+                Image(systemName: Sign.question.symbol)
+                    .foregroundStyle(Sign.question.color)
                 Text(report.title)
                     .font(PaiTypography.captionEmphasized.font)
                     .lineLimit(1)

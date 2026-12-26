@@ -7,7 +7,7 @@ struct CreditBadge: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "hare.fill")
+            Image(systemName: Sign.ultrafast.filled)
                 .foregroundStyle(PaiPalette.surface500)
             Text(display.label())
                 .foregroundStyle(display.tone.color)
