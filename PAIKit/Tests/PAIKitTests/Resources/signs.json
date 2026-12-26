@@ -177,6 +177,24 @@
       "hue": "neutral"
     },
     {
+      "id": "move-to",
+      "name": "Move to…",
+      "short": null,
+      "web": "arrow-right-left",
+      "ios": "arrow.left.arrow.right",
+      "android": "swap_horiz",
+      "hue": "blue"
+    },
+    {
+      "id": "take-off",
+      "name": "Take off",
+      "short": null,
+      "web": "x",
+      "ios": "xmark",
+      "android": "close",
+      "hue": "neutral"
+    },
+    {
       "id": "apps",
       "name": "Apps",
       "short": null,

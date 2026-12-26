@@ -306,6 +306,11 @@ public struct OpenItem: Codable, Sendable, Hashable, Identifiable {
     public let pickedAt: String?
     public let todoId: String?
     public let owner: OpenItemOwner
+    /// The namespace it is read in; `nil` is the user's own, and from a server that predates the field.
+    public let namespace: String?
+    /// For a question on the New Session screen, the session it goes back to when it is taken off;
+    /// `nil` for every other item, where that session is gone and from a server that predates it.
+    public let cameFrom: CameFrom?
     public let report: OpenItemReport?
     /// Its element's `id` in the report's page.
     public let reportKey: String?
@@ -319,7 +324,8 @@ public struct OpenItem: Codable, Sendable, Hashable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, kind, label, number, title, context, recommendation, options, blocks, state, answer, pick, owner
-        case report
+        case report, namespace
+        case cameFrom = "came_from"
         case pickedAt = "picked_at"
         case todoId = "todo_id"
         case reportKey = "report_key"
@@ -337,8 +343,11 @@ public struct OpenItem: Codable, Sendable, Hashable, Identifiable {
         state: OpenItemState = .open, answer: String? = nil, pick: String? = nil, pickedAt: String? = nil,
         todoId: String? = nil, owner: OpenItemOwner = OpenItemOwner(), report: OpenItemReport? = nil,
         reportKey: String? = nil, movedTo: DecisionMovedTo? = nil, messageId: Int? = nil,
-        messagePosition: Int? = nil, createdAt: String = "", updatedAt: String = "", resolvedAt: String? = nil
+        messagePosition: Int? = nil, createdAt: String = "", updatedAt: String = "", resolvedAt: String? = nil,
+        namespace: String? = nil, cameFrom: CameFrom? = nil
     ) {
+        self.namespace = namespace
+        self.cameFrom = cameFrom
         self.id = id
         self.kind = kind
         self.label = label
@@ -394,7 +403,23 @@ public struct OpenItem: Codable, Sendable, Hashable, Identifiable {
             recommendation: recommendation, options: options, blocks: blocks, state: state, answer: answer,
             pick: pick, pickedAt: pickedAt, todoId: todoId, owner: owner, report: report, reportKey: reportKey,
             movedTo: movedTo, messageId: messageId, messagePosition: messagePosition, createdAt: createdAt,
-            updatedAt: updatedAt, resolvedAt: resolvedAt)
+            updatedAt: updatedAt, resolvedAt: resolvedAt, namespace: namespace, cameFrom: cameFrom)
+    }
+}
+
+/// The session a question on the New Session screen came from.
+public struct CameFrom: Codable, Sendable, Hashable {
+    public let sessionId: String
+    public let sessionTitle: String?
+
+    enum CodingKeys: String, CodingKey {
+        case sessionId = "session_id"
+        case sessionTitle = "session_title"
+    }
+
+    public init(sessionId: String, sessionTitle: String? = nil) {
+        self.sessionId = sessionId
+        self.sessionTitle = sessionTitle
     }
 }
 

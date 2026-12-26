@@ -31,6 +31,26 @@ public enum AnswerLines {
         return setting(line, in: draft) { parseItem($0)?.label == label }
     }
 
+    /// The draft without any line of these labels: an item that left the message.
+    public static func removing(_ labels: Set<String>, from draft: String) -> String {
+        draft.components(separatedBy: "\n")
+            .filter { line in parseItem(line).map { !labels.contains($0.label) } ?? true }
+            .joined(separator: "\n")
+    }
+
+    /// The draft with each answer line's label replaced by the one `labels` gives for it: an item
+    /// keeps its line when it is numbered anew.
+    public static func renaming(_ labels: [String: String], in draft: String) -> String {
+        draft.components(separatedBy: "\n")
+            .map { line in
+                guard let old = parseItem(line)?.label, let new = labels[old],
+                    let range = line.range(of: old)
+                else { return line }
+                return line.replacingCharacters(in: range, with: new)
+            }
+            .joined(separator: "\n")
+    }
+
     /// How many lines of the draft answer an item: what the composer counts.
     public static func count(in draft: String) -> Int {
         draft.components(separatedBy: "\n").filter { line in
