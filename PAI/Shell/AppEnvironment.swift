@@ -27,6 +27,13 @@ final class AppEnvironment {
     /// The Quick Actions arrangement. Belongs to the phone like sleep mode, and needs no sign-in.
     let quickActions: QuickActionsStore
 
+    /// What the server offers a guest to start, and their month of ultra-fast. Belongs to the phone
+    /// like the arrangement, so it is known before the server answers.
+    let offer: SessionOfferStore
+
+    /// What the signed-in person may reach, with what a guest is offered to start.
+    var capabilities: Capabilities { offer.capabilities(for: connection?.me.capabilities ?? .unknown) }
+
     /// Which app was open before, where the person was in each, and whether the Apps list is
     /// open: the router's, so a new sign-in starts with none.
     var appPlaces: AppPlaces { router.places }
@@ -211,6 +218,7 @@ final class AppEnvironment {
         self.backendURL = defaults.string(forKey: Self.backendURLKey) ?? Self.defaultBackendURL
         self.sleepMode = Self.makeSleepMode(defaults)
         self.quickActions = Self.makeQuickActions(defaults)
+        self.offer = SessionOfferStore(storage: Self.persistentFilterStorage(defaults))
         self.todos = Self.makeTodos()
         self.todoDeskModes = TodoDeskModes(storage: Self.persistentFilterStorage(defaults))
         self.todosPlace = TodosPlace(storage: Self.persistentFilterStorage(defaults))
@@ -282,6 +290,8 @@ final class AppEnvironment {
         if let client = connection?.apiClient { await ServerSignOut(api: client).run(timeout: 4) }
         forgetPushRegistration()
         endSignIn()
+        offer.clear()
+        HomeScreenQuickActions.update(for: .unknown)
         PlaybackController.shared.reset()
         connection = nil
         lastAuthFailure = nil
@@ -525,6 +535,12 @@ final class AppEnvironment {
         pathObserver.start()
         outboxPathObserver = pathObserver
         let toasts = ToastCenter()
+        // A guest's refused ultra-fast message is back in its box; the server's sentence says why,
+        // and what they are offered may have changed.
+        outbox.onRefusalReturned = { [weak self, weak toasts] _, message in
+            toasts?.show("\(message) Your message is back in the box.", kind: .error)
+            Task { @MainActor [weak self] in await self?.refreshOffer() }
+        }
         // In front a toast; otherwise (a retry that ran while the app was away) a local
         // notification, so the words of a refused todo reach the person either way.
         todos.onRefusal = { [weak toasts] refusal, words in
@@ -667,6 +683,7 @@ final class AppEnvironment {
         // Who is signed in comes first: every call below that only the owner may make waits on
         // the answer, and a guest's request for one would be refused.
         await connection.me.refresh()
+        Task { await refreshOffer() }
         encryption.signedIn(as: connection.me.me?.userId)
         Task { [encryption] in await encryption.refresh() }
         if connection.me.capabilities.canReadSecrets {
@@ -696,6 +713,16 @@ final class AppEnvironment {
         connection.claudeAuth.startPolling()
         // The Mistral sign-in belongs to the owner: a guest has no Vibe, and its routes refuse.
         if connection.me.capabilities.canManageVibe { connection.settings.vibeAccount.startPolling() }
+    }
+
+    /// Reads what a guest is offered again and lays it over everything that shows a choice: the
+    /// quick actions' standard layout and the Home Screen items.
+    func refreshOffer() async {
+        guard let connection else { return }
+        await connection.me.ensureKnown()
+        await offer.refresh(role: connection.me.me?.role, api: connection.apiClient)
+        quickActions.adopt(guest: capabilities.isGuest)
+        HomeScreenQuickActions.update(for: capabilities)
     }
 
     /// The notes store over its two directories in Application Support. `NotesCache` holds only

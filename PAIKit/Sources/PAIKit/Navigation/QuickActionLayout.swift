@@ -6,6 +6,8 @@ public enum QuickAction: String, CaseIterable, Sendable {
     case selfReport
     case me
     case computer
+    /// A guest's own chat, the one the new-session screen opens on for them.
+    case newChat
     case home
     case ultrafast
     case homeCall
@@ -62,6 +64,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .selfReport: "Self-report"
         case .me: "Me"
         case .computer: "Computer"
+        case .newChat: "Chat"
         case .home, .homeCall: "Home"
         case .ultrafast, .ultrafastCall: "Ultra-fast"
         case .ultrafastCamera: "Camera"
@@ -84,7 +87,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .selfReport: "Write"
         case .me: "Open"
         case .computer: "Talk"
-        case .home, .ultrafast, .fastSession: "Type"
+        case .newChat, .home, .ultrafast, .fastSession: "Type"
         case .homeCall, .ultrafastCall, .fastCall: "Call"
         case .ultrafastCamera: "Ultra-fast"
         case .findNote: "Filter"
@@ -104,6 +107,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .selfReport: "leaf.fill"
         case .me: "person.crop.circle.fill"
         case .computer: "waveform.circle.fill"
+        case .newChat: "bubble.left.and.bubble.right.fill"
         case .home: "house.fill"
         case .ultrafast, .ultrafastCall: "hare.fill"
         case .homeCall: "phone.fill"
@@ -127,7 +131,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
     /// group, for example while sessions are not wanted.
     public var isSessionAction: Bool {
         switch self {
-        case .home, .ultrafast, .homeCall, .ultrafastCall, .ultrafastCamera, .fastSession, .fastCall:
+        case .newChat, .home, .ultrafast, .homeCall, .ultrafastCall, .ultrafastCamera, .fastSession, .fastCall:
             true
         case .selfReport, .me, .computer, .findNote, .newNote, .notes, .alarm, .weather, .canteen, .scheduler,
             .openItems, .usage, .cameraImport, .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk,
@@ -142,7 +146,8 @@ public enum QuickAction: String, CaseIterable, Sendable {
     /// An exhaustive switch with no default, so an action cannot be added without deciding.
     public var isNightBlocked: Bool {
         switch self {
-        case .computer, .home, .ultrafast, .homeCall, .ultrafastCamera, .ultrafastCall, .fastSession, .fastCall:
+        case .computer, .newChat, .home, .ultrafast, .homeCall, .ultrafastCamera, .ultrafastCall, .fastSession,
+            .fastCall:
             true
         case .selfReport, .me, .findNote, .newNote, .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk,
             .pauseNotifications:
@@ -153,19 +158,22 @@ public enum QuickAction: String, CaseIterable, Sendable {
     }
 
     /// Whether this person may use the action. Guests have no diary, no Me app, no calls and none
-    /// of the owner-only apps.
+    /// of the owner-only apps, and start only the sessions the server offers them.
     public func isAvailable(to capabilities: Capabilities) -> Bool {
         switch self {
         case .selfReport, .me: capabilities.canOpenMe
         case .findNote, .newNote: capabilities.canOpenNotes
         case .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk: capabilities.canOpenTodos
         case .computer, .homeCall, .ultrafastCall, .fastCall: capabilities.canCall
+        case .newChat: capabilities.ownChatType != nil
+        case .home, .ultrafast, .ultrafastCamera, .fastSession:
+            capabilities.canStartSession(sessionType ?? "")
         default: appEntry.map { $0.isAvailable(capabilities) } ?? true
         }
     }
 
     /// The session type a session action starts, in the backend's naming. `nil` for everything
-    /// that starts no session.
+    /// that starts no session, and for the guest's own chat, whose type is theirs.
     public var sessionType: String? {
         switch self {
         case .home, .homeCall: "home"
@@ -313,6 +321,20 @@ public struct QuickActionArrangement: Equatable, Sendable, Codable {
             .action(.fastSession), .action(.fastCall), .action(.canteen), .action(.scheduler),
             .action(.openItems), .action(.usage), .action(.cameraImport), .action(.newTodo),
             .action(.searchTodos), .action(.todosSwitcher), .action(.todosDesk), .action(.pauseNotifications),
+        ]
+    )
+
+    /// What a guest's fresh install shows: their chat, ultra-fast and its camera first, then todos,
+    /// weather and the alarm.
+    public static let guestStandard = QuickActionArrangement(
+        grid: [
+            .action(.newChat), .action(.ultrafast), .action(.ultrafastCamera),
+            .action(.todos), .action(.newTodo), .action(.weather),
+            .action(.alarm), .more,
+        ],
+        more: [
+            .action(.openItems), .action(.usage), .action(.searchTodos), .action(.todosSwitcher),
+            .action(.todosDesk), .action(.cameraImport), .action(.pauseNotifications),
         ]
     )
 

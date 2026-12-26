@@ -82,6 +82,10 @@ public final class CreateSessionStore {
     public static let modelDisplayLabels: [String: String] = Dictionary(
         uniqueKeysWithValues: modelOptions.compactMap { option in option.id.map { ($0, option.label) } })
 
+    /// A guest chooses a folder beside their type rather than instead of it, and a type the server
+    /// no longer offers them is dropped.
+    public var isGuest = false
+
     public private(set) var selectedMachine: String
     /// `nil` until preselection or an explicit choice has run — never left displaying a type the
     /// create request would not actually send.
@@ -162,7 +166,9 @@ public final class CreateSessionStore {
     /// offers the Claude aliases alone.
     public var pickerModels: [SessionModelInfo] {
         guard isUltrafastSelected else { return sessionModels.filter(isOffered) }
-        return (ultrafastCatalog?.models ?? []).map { SessionModelInfo(id: $0.id, effortLevels: $0.effortLevels) }
+        return (ultrafastCatalog?.models ?? []).map {
+            SessionModelInfo(id: $0.id, effortLevels: $0.effortLevels, label: $0.pickerLabel)
+        }
     }
 
     private func isOffered(_ model: SessionModelInfo) -> Bool {
@@ -175,7 +181,9 @@ public final class CreateSessionStore {
     public func isModelDisabled(_ model: SessionModelInfo) -> Bool { noMemory && !model.allowsNoMemory }
 
     public func modelLabel(_ id: String) -> String {
-        if isUltrafastSelected { return UltraFastModelInfo.label(for: id) }
+        if isUltrafastSelected {
+            return ultrafastCatalog?.models.first { $0.id == id }?.displayName ?? UltraFastModelInfo.label(for: id)
+        }
         let entry = sessionModels.first { $0.id == id }
         return entry?.pickerLabel ?? Self.modelDisplayLabels[id] ?? id
     }
@@ -309,6 +317,19 @@ public final class CreateSessionStore {
         if id != "custom" { workingDir = nil }
     }
 
+    /// Drops a chosen type a guest is not offered (switched off, or a shortcut naming another
+    /// person's), which leaves their own chat preselected.
+    public func dropUnofferedType() {
+        guard isGuest, let id = selectedSessionTypeId, !availableSessionTypes.isEmpty,
+            !availableSessionTypes.contains(where: { $0.id == id })
+        else { return }
+        selectedSessionTypeId = nil
+        workingDir = nil
+        selectedModel = nil
+        selectedThinking = nil
+        applyPreselectionIfNeeded()
+    }
+
     public func selectModel(_ id: String?) {
         selectedModel = id
         // The set of thinking levels a model accepts is a property of that model
@@ -334,6 +355,15 @@ public final class CreateSessionStore {
     /// `nil` (Cancel, or an explicit Clear) drops back to no type, which immediately re-admits
     /// the preselect rule to choose `fast`/the first type again.
     public func selectWorkingDir(_ path: String?) {
+        if isGuest {
+            // A folder is picked inside the namespace; the type stays the namespace's.
+            if path != nil, isUltrafastSelected || selectedSessionTypeId == nil {
+                selectedSessionTypeId = nil
+                applyPreselectionIfNeeded()
+            }
+            workingDir = path
+            return
+        }
         workingDir = path
         selectedSessionTypeId = path != nil ? "custom" : nil
         applyPreselectionIfNeeded()
@@ -366,7 +396,7 @@ public final class CreateSessionStore {
         message: String, files: [PaiFileUpload] = [], draftAttachmentIds: [String] = [],
         supersededUploadIds: [String] = [], outbox: OutboxStore,
         drafts: DraftStore? = nil, clientMessageId: String = UUID().uuidString, heldTake: HeldTake? = nil,
-        fromReport: String? = nil
+        fromReport: String? = nil, namespace: String? = nil
     ) {
         let inlineFiles = files.map { file in
             OutboxInlineFile(localId: UUID().uuidString, filename: file.filename, mimeType: file.mimeType)
@@ -387,7 +417,8 @@ public final class CreateSessionStore {
                     thinking: keepsChoice ? selectedThinking : nil),
                 text: message, draftAttachmentIds: draftAttachmentIds, inlineFiles: inlineFiles,
                 supersededUploadIds: supersededUploadIds, heldTake: heldTake, noMemory: noMemory ? true : nil,
-                fromReport: fromReport
+                fromReport: fromReport, namespace: isGuest && isUltrafastSelected ? namespace : nil,
+                returnsTextOnRefusal: isGuest && isUltrafastSelected ? true : nil
             ),
             inlineFileData: inlineFileData)
         drafts?.clearAfterSend(key: DraftKey.newSession)

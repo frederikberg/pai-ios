@@ -879,17 +879,20 @@ public struct SessionType: Codable, Sendable, Equatable, Identifiable {
     /// Present only on a per-machine session-type list (`Machine.sessionTypes`) — the launch
     /// directory that type opens in on that particular machine.
     public let workingDir: String?
+    /// On a guest's `ns-<slug>` type, when others read that namespace's sessions too.
+    public let shared: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, icon
+        case id, name, icon, shared
         case workingDir = "working_dir"
     }
 
-    public init(id: String, name: String, icon: String, workingDir: String? = nil) {
+    public init(id: String, name: String, icon: String, workingDir: String? = nil, shared: Bool? = nil) {
         self.id = id
         self.name = name
         self.icon = icon
         self.workingDir = workingDir
+        self.shared = shared
     }
 }
 
@@ -1192,18 +1195,31 @@ public struct UltraFastModelInfo: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let provider: String
     public let effortLevels: [String]
+    /// The model's name as a person reads it (`Haiku 5.5`), and how it compares (`fast`). Absent
+    /// from a server that sends neither.
+    public let label: String?
+    public let hint: String?
 
     enum CodingKeys: String, CodingKey {
         case id
         case provider
         case effortLevels = "effort_levels"
+        case label, hint
     }
 
-    public init(id: String, provider: String, effortLevels: [String]) {
+    public init(id: String, provider: String, effortLevels: [String], label: String? = nil, hint: String? = nil) {
         self.id = id
         self.provider = provider
         self.effortLevels = effortLevels
+        self.label = label
+        self.hint = hint
     }
+
+    /// The server's name for the model, else one read off its id.
+    public var displayName: String { label ?? Self.label(for: id) }
+
+    /// The picker's row: the name and how it compares ("Haiku 5.5 · fast").
+    public var pickerLabel: String { hint.map { "\(displayName) · \($0)" } ?? displayName }
 
     /// As a person reads it: a Claude model's name, else the id without its vendor prefix.
     public static func label(for id: String) -> String {
@@ -1233,6 +1249,13 @@ public struct UltraFastCatalog: Codable, Sendable, Equatable {
 
     public func levels(for model: String?) -> [String] {
         models.first { $0.id == model }?.effortLevels ?? []
+    }
+
+    /// The entry a session's stored model names: a full id, or the id without its vendor cut to
+    /// 20 characters, which is all the session row keeps.
+    public func model(named name: String) -> UltraFastModelInfo? {
+        models.first { $0.id == name }
+            ?? models.first { String($0.id.split(separator: "/").last ?? "").prefix(20) == name.prefix(20) }
     }
 }
 

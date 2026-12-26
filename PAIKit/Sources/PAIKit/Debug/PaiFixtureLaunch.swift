@@ -92,11 +92,6 @@
             arguments.contains(notesFilterFocusFlag)
         }
 
-        /// `-PaiFixtureHideList`: a wide window opens with its list column put away.
-        public static func hidesList(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
-            arguments.contains("-PaiFixtureHideList")
-        }
-
         /// The width in points `-PaiFixtureWindowWidth <points>` draws the app in, as a window beside
         /// another app would be.
         public static func requestedWindowWidth(arguments: [String] = ProcessInfo.processInfo.arguments) -> Double? {
@@ -408,6 +403,31 @@
         /// `-PaiFixtureMeDay <n>`: the 14-day grid opens with the day `n` days before today picked.
         public static func requestedMeDayOffset(arguments: [String] = ProcessInfo.processInfo.arguments) -> Int? {
             value(for: meDayFlag, in: arguments).flatMap { Int($0) }
+        }
+
+        /// `-PaiFixtureUltrafastOff`: the guest is not offered ultra-fast.
+        public static func ultrafastOff(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains("-PaiFixtureUltrafastOff")
+        }
+
+        /// `-PaiFixtureCreditPaused`: a guest's month of ultra-fast is over.
+        public static func creditPaused(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains("-PaiFixtureCreditPaused")
+        }
+
+        /// `-PaiFixtureUltrafastSession`: the corpus session is a guest's ultra-fast chat.
+        public static func ultrafastSession(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains("-PaiFixtureUltrafastSession")
+        }
+
+        /// `-PaiFixtureRefuseSend`: a new message is refused with a guest's pause sentence.
+        public static func refusesSend(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains("-PaiFixtureRefuseSend")
+        }
+
+        /// `-PaiFixtureReportProblem <text>`: Settings opens the problem report with `text` written.
+        public static func requestedProblemReport(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
+            value(for: "-PaiFixtureReportProblem", in: arguments)
         }
 
         /// `-PaiFixtureRole guest`: the corpus answers as a guest signed in, with the guest's settings

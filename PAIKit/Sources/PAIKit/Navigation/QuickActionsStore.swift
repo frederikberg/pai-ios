@@ -10,15 +10,52 @@ public final class QuickActionsStore {
     static let storageKey = "quickActionsArrangement"
 
     public private(set) var arrangement: QuickActionArrangement {
-        didSet { storage?.setValue(arrangement, forKey: Self.storageKey) }
+        didSet {
+            guard !isAdopting else { return }
+            isCustomised = true
+            storage?.setValue(arrangement, forKey: Self.storageKey)
+        }
     }
+    /// The arrangement a fresh install and "Restore" give: the guest's or the owner's.
+    @ObservationIgnored private var standard = QuickActionArrangement.standard
+    /// Whether the person has arranged anything, which their role no longer changes.
+    @ObservationIgnored private var isCustomised: Bool
+    @ObservationIgnored private var isAdopting = false
 
     @ObservationIgnored private let storage: SettingsKeyValueStore?
 
     /// `storage` `nil` keeps nothing between launches, which is what a screenshot run wants.
     public init(storage: SettingsKeyValueStore?) {
         self.storage = storage
-        arrangement = storage?.value(forKey: Self.storageKey) ?? .standard
+        let stored: QuickActionArrangement? = storage?.value(forKey: Self.storageKey)
+        isCustomised = stored != nil
+        arrangement = stored ?? .standard
+    }
+
+    /// Takes the standard layout of the signed-in person. An arrangement nobody has changed follows
+    /// it and is not stored.
+    public func adopt(guest: Bool) {
+        standard = guest ? .guestStandard : .standard
+        guard !isCustomised, arrangement != standard else { return }
+        isAdopting = true
+        arrangement = standard
+        isAdopting = false
+    }
+
+    /// Reorders what `move` reorders, told in the positions of the rows on screen, which leave out
+    /// the items this person cannot use; those keep their places.
+    public func move(
+        in placement: QuickActionPlacement, showing visible: [QuickActionItem], fromOffsets source: IndexSet,
+        toOffset destination: Int
+    ) {
+        var moved = Self.moved(visible, from: source, to: destination)[...]
+        let shown = Set(visible)
+        let next = items(in: placement).map { shown.contains($0) ? moved.popFirst() ?? $0 : $0 }
+        switch placement {
+        case .grid: arrangement.grid = next
+        case .more: arrangement.more = next
+        case .hidden: break
+        }
     }
 
     public var grid: [QuickActionItem] { arrangement.grid }
@@ -106,10 +143,10 @@ public final class QuickActionsStore {
         arrangement = next
     }
 
-    /// Back to ``QuickActionArrangement/standard``; the shortcuts and Todos pages stay, hidden.
+    /// Back to the standard layout; the shortcuts and Todos pages stay, hidden.
     public func resetToStandard() {
         arrangement = QuickActionArrangement(
-            grid: QuickActionArrangement.standard.grid, more: QuickActionArrangement.standard.more,
+            grid: standard.grid, more: standard.more,
             shortcuts: arrangement.shortcuts, todosPages: arrangement.todosPages)
     }
 

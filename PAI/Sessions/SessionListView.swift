@@ -35,11 +35,15 @@ struct SessionListView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            scopePicker
+            // A guest sees every session of theirs, scheduled ones included, as on the web.
+            if !environment.capabilities.isGuest { scopePicker }
             filterChips
             list
         }
         .paiScreenBackground()
+        .onChange(of: environment.capabilities.isGuest, initial: true) { _, isGuest in
+            if isGuest, sessions.scope != .both { sessions.setScope(.both) }
+        }
         .fixtureFact("sessionListRows", "\(sessions.rows.count)")
         .fixtureFact(
             "sessionListFilters",

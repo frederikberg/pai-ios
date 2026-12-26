@@ -10,6 +10,8 @@ struct SettingsScreen: View {
     @Environment(SettingsStore.self) private var settings
     /// The page a launch argument opens at once; always `nil` in a Release build.
     @State private var fixtureCategory: SettingsCategory?
+    @State private var reportingProblem = false
+    @Environment(OutboxStore.self) private var outbox
 
     private var capabilities: Capabilities { environment.connection?.me.capabilities ?? .unknown }
 
@@ -17,6 +19,7 @@ struct SettingsScreen: View {
         List {
             section("Yours", .yours)
             section("Administration", .administration)
+            if environment.capabilities.isGuest { problemSection }
             Section {
                 Button("Sign out", role: .destructive) { Task { await environment.signOut() } }
                     .accessibilityIdentifier("sign-out")
@@ -26,11 +29,52 @@ struct SettingsScreen: View {
         .paiListBackground()
         .navigationTitle("Settings")
         .task { await openFixtureCategory() }
+        .sheet(isPresented: $reportingProblem) { FeedbackSheet(sessionID: "") }
+        .task { openFixtureReport() }
         .accessibilityIdentifier("settings-screen")
-        .fixtureFact(
-            "settingsCategories",
-            SettingsCategory.allCases.filter { $0.isAvailable(to: capabilities) }.map(\.rawValue).joined(separator: ",")
-        )
+        .fixtureFact("settingsCategories", categorySummary)
+    }
+
+    private var categorySummary: String {
+        let listed: [SettingsCategory] = SettingsCategory.allCases.filter { $0.isAvailable(to: capabilities) }
+        return listed.map(\.rawValue).joined(separator: ",")
+    }
+
+    /// A guest has no session to report from when something is wrong before one exists.
+    private var problemSection: some View {
+        let reports = outbox.feedbackEntries(for: "")
+        let waiting: Bool = reports.contains { $0.state == .queued && $0.attempts > 0 }
+        let failed: Bool = reports.contains { $0.state == .failed }
+        return Section {
+            Button {
+                reportingProblem = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.bubble.fill")
+                        .foregroundStyle(PaiPalette.primary400)
+                    Text(FeedbackWords.problemTitle).foregroundStyle(PaiPalette.Semantic.textPrimary)
+                    Spacer(minLength: 8)
+                    if failed {
+                        Text("Not sent")
+                            .font(PaiTypography.caption.font)
+                            .foregroundStyle(PaiPalette.Semantic.errorText)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("report-problem")
+        } footer: {
+            if waiting { Text(FeedbackWords.waiting) }
+        }
+    }
+
+    private func openFixtureReport() {
+        #if DEBUG
+            if PaiFixtureLaunch.isEnabled(), let words = PaiFixtureLaunch.requestedProblemReport() {
+                environment.connection?.drafts.setDraftText(key: FeedbackWords.draftKey(sessionId: ""), text: words)
+                reportingProblem = true
+            }
+        #endif
     }
 
     @ViewBuilder

@@ -68,7 +68,7 @@ Signing needs one thing the app alone does not: the App Store profile `PAI Share
 
 ## The Control Center control
 
-`PAIControls/` is a third target, a WidgetKit extension offering four 1x1 controls: Quick actions opens the quick-actions screen, Alarm opens the Alarm app, New todo opens the add sheet for a todo and Trainer opens the Trainer with the keyboard up, from Control Center, the Lock Screen or the Action button. `SharedIntents/` holds the intents they run and is compiled into the app as well as the extension: a control opens the app only when the app holds the very same intent type.
+`PAIControls/` is a third target, a WidgetKit extension offering five 1x1 controls: Quick actions opens the quick-actions screen, Ultra-fast opens a new ultra-fast chat with the keyboard up (as do `pai://createsession/ultrafast` and the Shortcuts action New Ultra-fast Chat), Alarm opens the Alarm app, New todo opens the add sheet for a todo and Trainer opens the Trainer with the keyboard up, from Control Center, the Lock Screen or the Action button. `SharedIntents/` holds the intents they run and is compiled into the app as well as the extension: a control opens the app only when the app holds the very same intent type.
 
 Signing needs the App Store profile `PAI Controls App Store` for `com.frederikberg.pai.controls`, in the repository secret `IOS_CONTROLS_PROVISIONING_PROFILE_BASE64`.
 
@@ -101,6 +101,10 @@ The apps have one order, the person's `app_order` setting, shared with the web: 
 - **The Apps list**, opened by the grid button in the top bar of every app's first screen, of the session list and of a session: the apps above the line first, the rest under More. Picking an app returns to the screens it was left on; picking Sessions returns to the session that was open. A double tap on the button goes straight to the app open before, so two apps can be swapped with it. **Open Sessions**, an App Intent in the Shortcuts app (and `pai://sessions`), opens the Sessions the same way, so the Action button can run it. A link, a tapped notification, the arrival banner or a Quick Actions tile opens its screen in the app it belongs to, so the list always marks the app on screen, and the app left keeps its screens. A tapped notification of an answer Computer was asked for without a call opens the answer's Google Maps link instead, and reads the notification. A link to Google Maps or to the agents' map pages opens at once; any other link to the web asks first.
 - **The start screen**, the app's first screen and where it lands when it is opened with nothing else asked for (no link, no notification, no shortcut): the same apps as tiles. Every app sits on it, the sessions included, so Back from an app's first screen, the session list among them, leads there. A session's own top bar holds the Apps button and one actions button, whose sheet lists Search this session and Terminal with renaming, pinning and the rest.
 - **Sleep mode's screen**: the same tiles without the apps sleep mode puts away.
+
+## Guests
+
+A guest starts only what the server offers them, so a type the owner switches off leaves every screen. Their Quick Actions start on a layout of their own (Chat, Ultra-fast, Camera, Todos, New todo, Weather, Alarm), the Library lists only what they can use, and a long press on the app icon adds Ultra-fast and Quick actions. Where ultra-fast is kept among several spaces they say which, with who reads it named. The month's allowance shows as a percentage, never money, on the new-session screen, in the chat's header and in Usage; a refused message goes back into the box. Settings has Report a problem, which needs no session.
 
 ## Quick Actions
 

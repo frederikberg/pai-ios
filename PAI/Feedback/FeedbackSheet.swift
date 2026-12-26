@@ -59,9 +59,18 @@ struct FeedbackSheet: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.dismiss) private var dismiss
 
+    /// Empty for the report from Settings, which belongs to no session.
     let sessionID: String
 
+    private var isProblem: Bool { sessionID.isEmpty }
     private var isGuest: Bool { environment.connection?.me.isGuest == true }
+    private var title: String { isProblem ? FeedbackWords.problemTitle : FeedbackWords.title }
+    private var explanation: String {
+        isProblem ? FeedbackWords.whereGuestProblem : FeedbackWords.explanation(isGuest: isGuest)
+    }
+    private var isWaiting: Bool {
+        isProblem && outbox.feedbackEntries(for: sessionID).contains { $0.state == .queued && $0.attempts > 0 }
+    }
     private var failed: OutboxEntry? {
         outbox.feedbackEntries(for: sessionID).first { $0.state == .failed }
     }
@@ -70,7 +79,14 @@ struct FeedbackSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             if let failed { failureBanner(failed) }
+            if isWaiting {
+                Text(FeedbackWords.waiting)
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.textSecondary)
+                    .padding(.horizontal, 16)
+            }
             Spacer(minLength: 0)
+            if isProblem { GuestSpaceChooser(title: "Filed in").frame(maxWidth: .infinity).padding(.bottom, 4) }
             ComposerBar(
                 sessionID: FeedbackWords.draftKey(sessionId: sessionID), feedbackSessionID: sessionID,
                 onSent: {
@@ -87,9 +103,9 @@ struct FeedbackSheet: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 6) {
-                Label(FeedbackWords.title, systemImage: "heart.text.square")
+                Label(title, systemImage: isProblem ? "exclamationmark.bubble" : "heart.text.square")
                     .font(PaiTypography.bodyEmphasized.font)
-                Text(FeedbackWords.explanation(isGuest: isGuest))
+                Text(explanation)
                     .font(PaiTypography.caption.font)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
             }

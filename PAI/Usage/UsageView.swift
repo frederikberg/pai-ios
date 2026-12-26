@@ -21,6 +21,7 @@ extension UsagePaceTone {
 /// reset. Swift port of `UsageApp.tsx`; the pace itself is the server's.
 struct UsageView: View {
     @Environment(UsageStore.self) private var store
+    @Environment(AppEnvironment.self) private var environment
 
     var body: some View {
         content(store)
@@ -28,6 +29,7 @@ struct UsageView: View {
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("usage-screen")
             .task { await store.load() }
+            .task { await environment.refreshOffer() }
     }
 
     @ViewBuilder
@@ -67,6 +69,14 @@ struct UsageView: View {
     /// A guest's page: their shared part of the week first, the plan's own windows underneath.
     private func guestList(_ guest: GuestUsageDisplay) -> some View {
         List {
+            if let credit = environment.offer.creditDisplay {
+                Section {
+                    GuestCreditCard(display: credit).padRowGround()
+                } footer: {
+                    Text(GuestCreditDisplay.note)
+                }
+                .listRowSeparator(.hidden)
+            }
             Section { GuestShareCard(display: guest).padRowGround() }
                 .listRowSeparator(.hidden)
             if store.rows.isEmpty {
@@ -89,6 +99,43 @@ struct UsageView: View {
         .listStyle(.plain)
         .refreshable { await store.load() }
         .fixtureFact("usageGuest", guest.percentText ?? "none")
+    }
+}
+
+/// A guest's month of ultra-fast: what is left of it, when it refills and what happens when it is
+/// used up. Never an amount of money.
+private struct GuestCreditCard: View {
+    let display: GuestCreditDisplay
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(GuestCreditDisplay.title).font(PaiTypography.bodyEmphasized.font)
+                Spacer()
+                Text("\(display.percentLeft)% left")
+                    .font(PaiTypography.panelTitle.font)
+                    .monospacedDigit()
+                    .foregroundStyle(display.tone.color)
+            }
+            bar
+            Text(display.sentence()).font(PaiTypography.body.font)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("usage-credit")
+    }
+
+    /// The fill is what is left, so it runs out as the month is used.
+    private var bar: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(PaiPalette.surface500.opacity(0.2))
+                Capsule()
+                    .fill(display.tone.color)
+                    .frame(width: geo.size.width * CGFloat(min(display.percentLeft, 100)) / 100)
+            }
+        }
+        .frame(height: 14)
     }
 }
 

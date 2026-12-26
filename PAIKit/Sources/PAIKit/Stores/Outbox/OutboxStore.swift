@@ -9,7 +9,7 @@ public protocol OutboxSending: Sendable {
         draftAttachmentIds: [String], supersededUploadIds: [String], sessionType: String?, workingDir: String?,
         agent: String?, model: String?,
         thinking: String?, clientMode: String?, heldTake: HeldTake?, noMemory: Bool?, draftVersion: Int?,
-        seenMessageId: Int?, fromReport: String?
+        seenMessageId: Int?, fromReport: String?, namespace: String?
     ) async throws -> PostMessageResponse
 }
 
@@ -150,6 +150,9 @@ public final class OutboxStore {
     /// ``entries``. The `Bool` is whether the server's own draft already holds the text; when it
     /// does not, the handler owns putting the text back (the files go through ``onFilesReturned``).
     public var onRefused: (@MainActor (OutboxEntry, Bool) -> Void)?
+    /// Called after a refusal gave an entry's words back (``OutboxEntry/returnsTextOnRefusal``),
+    /// with the server's sentence.
+    public var onRefusalReturned: (@MainActor (OutboxEntry, String) -> Void)?
     /// Entries an ``undoSend`` has asked the server about and not heard back on — the worker
     /// leaves them alone meanwhile, so no further request carrying one is issued while its fate
     /// is being decided.
@@ -465,7 +468,8 @@ public final class OutboxStore {
                 workingDir: entry.target.workingDir, agent: entry.target.agent, model: entry.target.model,
                 thinking: entry.target.thinking, clientMode: entry.clientMode, heldTake: entry.heldTake,
                 noMemory: entry.noMemory,
-                draftVersion: entry.draftVersion, seenMessageId: entry.seenMessageId, fromReport: entry.fromReport
+                draftVersion: entry.draftVersion, seenMessageId: entry.seenMessageId, fromReport: entry.fromReport,
+                namespace: entry.namespace
             )
             guard let current = entries.firstIndex(where: { $0.id == entry.id }) else { return }
             if response.withdrawn {
@@ -498,12 +502,24 @@ public final class OutboxStore {
                 backoffTasks[id] = sleepTask
                 await sleepTask.value
                 backoffTasks[id] = nil
+            } else if entries[current].returnsTextOnRefusal == true, Self.isRefusalOfTheRequest(error) {
+                let refused = entries[current]
+                returnFiles(of: refused)
+                discard(id: refused.id)
+                onRefused?(refused, false)
+                onRefusalReturned?(refused, Self.describe(error))
             } else {
                 entries[current].state = .failed
                 entries[current].lastError = Self.describe(error)
                 persist()
             }
         }
+    }
+
+    /// The server's own "no" to what was sent: the statuses a guest's refusal answers with.
+    private static func isRefusalOfTheRequest(_ error: Error) -> Bool {
+        guard case .detail(_, let statusCode)? = error as? PaiError else { return false }
+        return [400, 403, 409].contains(statusCode)
     }
 
     /// A feedback report: one post to the feedback route, whose answer carries nothing to hand over,
@@ -513,7 +529,8 @@ public final class OutboxStore {
         do {
             guard let sender = api as? any FeedbackSending else { throw PaiError.decoding("no feedback route") }
             _ = try await sender.postFeedback(
-                sessionId: sessionId, text: entry.text, clientMessageId: entry.clientMessageId, files: files)
+                sessionId: sessionId, text: entry.text, clientMessageId: entry.clientMessageId, files: files,
+                namespace: entry.namespace)
             guard let current = entries.firstIndex(where: { $0.id == entry.id }) else { return }
             entries[current].state = .sent
             storage.removeInlineFiles(localIds: entry.inlineFiles.map(\.localId))
@@ -523,7 +540,7 @@ public final class OutboxStore {
         } catch {
             guard let current = entries.firstIndex(where: { $0.id == entry.id }) else { return }
             entries[current].lastError = Self.describe(error)
-            guard Self.isRetryable(error) else {
+            guard Self.isRetryable(error) || Self.awaitsSessionlessReports(error, sessionId: sessionId) else {
                 entries[current].state = .failed
                 persist()
                 return
@@ -538,6 +555,13 @@ public final class OutboxStore {
             await sleepTask.value
             backoffTasks[id] = nil
         }
+    }
+
+    /// A server that takes a report only from a session refuses one without: the report is kept
+    /// and offered again until it takes it.
+    private static func awaitsSessionlessReports(_ error: Error, sessionId: String) -> Bool {
+        guard sessionId.isEmpty, case .detail(let text, 400)? = error as? PaiError else { return false }
+        return text.contains("'session_id'")
     }
 
     private static func isRetryable(_ error: Error) -> Bool {

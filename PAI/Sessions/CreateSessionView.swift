@@ -42,6 +42,15 @@ struct CreateSessionView: View {
     @Environment(VibeAccountStore.self) private var vibeAccount
     @Environment(OutboxStore.self) private var outbox
 
+    private var isGuest: Bool { environment.capabilities.isGuest }
+
+    /// A guest's ultra-fast chat among several spaces none of which is theirs alone waits for them
+    /// to say where it is kept.
+    private func awaitsSpace(_ createSession: CreateSessionStore) -> Bool {
+        isGuest && createSession.isUltrafastSelected && !environment.offer.spaces.isEmpty
+            && environment.offer.space == nil
+    }
+
     /// A guest's voice socket opens dictation only, never the call a hands-free start opens.
     private var canCall: Bool { environment.connection?.me.capabilities.canCall ?? false }
 
@@ -178,6 +187,9 @@ struct CreateSessionView: View {
         guard createSession == nil, let connection = environment.connection else { return }
         let store = CreateSessionStore(machines: machines, api: connection.apiClient)
         createSession = store
+        await connection.me.ensureKnown()
+        store.isGuest = isGuest
+        Task { await environment.refreshOffer() }
         if isEmbedded {
             // Starts where the New Session draft already stands; the one-shot requests below belong
             // to the screen itself and stay for it.
@@ -249,12 +261,26 @@ struct CreateSessionView: View {
     /// restoring it alone is enough; a plain type restores through its own setter.
     private func restoreLaunchChoice(_ store: CreateSessionStore) -> DraftEntry {
         let persisted = drafts.draft(for: DraftKey.newSession)
-        if let workingDir = persisted.workingDir {
+        if store.isGuest {
+            restoreGuestChoice(store, persisted)
+        } else if let workingDir = persisted.workingDir {
             store.selectWorkingDir(workingDir)
         } else if let sessionType = persisted.sessionType {
             store.selectSessionType(sessionType)
         }
         return persisted
+    }
+
+    /// A guest's folder sits beside their type, and a type they are not offered (ultra-fast
+    /// switched off since it was chosen) gives way to their own chat.
+    private func restoreGuestChoice(_ store: CreateSessionStore, _ persisted: DraftEntry) {
+        if let sessionType = persisted.sessionType { store.selectSessionType(sessionType) }
+        if let workingDir = persisted.workingDir { store.selectWorkingDir(workingDir) }
+        store.dropUnofferedType()
+        guard let id = store.selectedSessionTypeId, persisted.sessionType != nil, id != persisted.sessionType else {
+            return
+        }
+        drafts.selectSessionType(id)
     }
 
     #if DEBUG
@@ -307,7 +333,7 @@ struct CreateSessionView: View {
                     environments: createSession.environmentSessionTypes
                 ) { path in
                     createSession.selectWorkingDir(path)
-                    drafts.selectWorkingDir(path)
+                    drafts.selectWorkingDir(path, keepingType: createSession.isGuest)
                 } onSelectEnvironment: { typeID in
                     createSession.selectWorkingDir(nil)
                     drafts.selectWorkingDir(nil)
@@ -384,7 +410,7 @@ struct CreateSessionView: View {
     private func setupScroll(_ createSession: CreateSessionStore) -> some View {
         ScrollView {
             VStack(spacing: 28) {
-                welcomeHeader
+                welcomeHeader(createSession)
 
                 if MachineStore.hasMultipleAgents(machines.launchableMachines) {
                     machinePicker(createSession)
@@ -401,7 +427,9 @@ struct CreateSessionView: View {
                     sessionTypePicker(createSession)
                 }
 
-                if let dir = createSession.workingDir {
+                if createSession.isGuest, createSession.isUltrafastSelected {
+                    GuestSpaceChooser(title: "Saved in")
+                } else if let dir = createSession.workingDir {
                     workingDirRow(dir, createSession)
                 } else if let sunkType = selectedSunkType(createSession) {
                     sunkTypeRow(sunkType)
@@ -427,7 +455,7 @@ struct CreateSessionView: View {
     // MARK: - Secrets granted ahead of the session
 
     private func refreshPregrant() async {
-        guard let client = environment.connection?.apiClient,
+        guard environment.capabilities.canGrantSecrets, let client = environment.connection?.apiClient,
             let status = try? await client.getSecretPregrant()
         else { return }
         pregrantArmed = status.armed
@@ -476,17 +504,33 @@ struct CreateSessionView: View {
 
     // MARK: - Welcome header
 
-    private var welcomeHeader: some View {
-        VStack(spacing: 4) {
+    private func welcomeHeader(_ createSession: CreateSessionStore) -> some View {
+        let isGuestUltrafast: Bool = createSession.isGuest && createSession.isUltrafastSelected
+        let invitation: String = isGuestUltrafast ? "Quick answers, with web search" : "What would you like to work on?"
+        return VStack(spacing: 4) {
             Text("New Session")
                 .font(PaiTypography.screenTitle.font)
                 .foregroundStyle(PaiPalette.Semantic.textStrong)
-            Text("What would you like to work on?")
+            Text(invitation)
                 .font(PaiTypography.body.font)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
             // The same figures an open session shows, from the same store, so the plan's headroom
             // is known before the session starts. Tapping opens the Usage app, as in a session.
-            if let current = usage.usage {
+            // A guest's ultra-fast chat spends their month instead of the plan.
+            if isGuestUltrafast {
+                if let credit = environment.offer.creditDisplay {
+                    Button {
+                        environment.router.push(.usage)
+                        dismiss()
+                    } label: {
+                        CreditBadge(display: credit)
+                            .font(PaiTypography.caption.font)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 4)
+                    .fixtureFact("creditBadge", credit.label())
+                }
+            } else if let current = usage.usage {
                 Button {
                     environment.router.push(.usage)
                     dismiss()
@@ -557,17 +601,25 @@ struct CreateSessionView: View {
                 }
                 .accessibilityIdentifier("session-type-\(type.id)")
             }
-            SessionTypeCard(
-                type: SessionType(id: "custom", name: "Custom", icon: "📁"),
-                isSelected: createSession.selectedSessionTypeId == "custom"
-                    || createSession.environmentSessionTypes.contains { $0.id == createSession.selectedSessionTypeId }
-            ) {
-                isPresentingDirectoryBrowser = true
+            if !(createSession.isGuest && createSession.isUltrafastSelected) {
+                folderCard(createSession)
             }
-            .accessibilityIdentifier("session-type-custom")
         }
         // A card's width leaves room beside the few types there are: they stand in the middle.
         .frame(maxWidth: DeviceKind.isPad ? CGFloat(createSession.primarySessionTypes.count + 1) * 100 : nil)
+    }
+
+    /// "Custom" for the owner; a guest picks a folder inside their own space.
+    private func folderCard(_ createSession: CreateSessionStore) -> some View {
+        let isSelected: Bool =
+            createSession.selectedSessionTypeId == "custom"
+            || createSession.environmentSessionTypes.contains { $0.id == createSession.selectedSessionTypeId }
+            || (createSession.isGuest && createSession.workingDir != nil)
+        let type = SessionType(id: "custom", name: createSession.isGuest ? "Folder" : "Custom", icon: "📁")
+        return SessionTypeCard(type: type, isSelected: isSelected) {
+            isPresentingDirectoryBrowser = true
+        }
+        .accessibilityIdentifier("session-type-custom")
     }
 
     // MARK: - Model button
@@ -616,7 +668,7 @@ struct CreateSessionView: View {
                 .font(PaiTypography.caption.font)
             Button("Clear") {
                 createSession.selectWorkingDir(nil)
-                drafts.selectWorkingDir(nil)
+                drafts.selectWorkingDir(nil, keepingType: createSession.isGuest)
             }
             .buttonStyle(.borderless)
             .font(PaiTypography.caption.font)
@@ -730,7 +782,7 @@ struct CreateSessionView: View {
                     // An ultra-fast session has no process of its own to hand a grant to. `nil`
                     // (not `false`) is what hides the entry entirely; see
                     // `ComposerActionMenu.pregrantArmed`.
-                    pregrantArmed: createSession.isUltrafastSelected ? nil : pregrantArmed,
+                    pregrantArmed: createSession.isUltrafastSelected || isGuest ? nil : pregrantArmed,
                     onTogglePregrant: togglePregrant,
                     canRestorePreviousText: canRestorePreviousText,
                     offersFiles: !createSession.isUltrafastSelected,
@@ -824,9 +876,10 @@ struct CreateSessionView: View {
         } label: {
             Image(systemName: "arrow.up.circle.fill")
                 .font(.system(size: 32))
-                .foregroundStyle(canSend ? PaiPalette.primary500 : PaiPalette.Semantic.textFaint)
+                .foregroundStyle(
+                    canSend && !awaitsSpace(createSession) ? PaiPalette.primary500 : PaiPalette.Semantic.textFaint)
         }
-        .disabled(!canSend)
+        .disabled(!canSend || awaitsSpace(createSession))
         .accessibilityLabel("Send")
         .accessibilityIdentifier(isEmbedded ? "report-slot-send" : "create-session-send")
     }
@@ -890,7 +943,8 @@ struct CreateSessionView: View {
             createSession.enqueueSend(
                 message: messageText, files: files, draftAttachmentIds: uploadedAttachmentIds,
                 supersededUploadIds: supersededUploadIds, outbox: outbox,
-                drafts: drafts, clientMessageId: clientMessageId, heldTake: held?.heldTake)
+                drafts: drafts, clientMessageId: clientMessageId, heldTake: held?.heldTake,
+                namespace: environment.offer.space?.slug)
             staging.set([], for: DraftKey.newSession)
         }
     }

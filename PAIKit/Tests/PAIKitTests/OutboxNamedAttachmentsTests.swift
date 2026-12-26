@@ -56,7 +56,7 @@ private final class GatedSender: OutboxSending, @unchecked Sendable {
         draftAttachmentIds: [String], supersededUploadIds: [String], sessionType: String?, workingDir: String?,
         agent: String?, model: String?,
         thinking: String?, clientMode: String?, heldTake: HeldTake?, noMemory: Bool?,
-        draftVersion: Int?, seenMessageId: Int?, fromReport: String?
+        draftVersion: Int?, seenMessageId: Int?, fromReport: String?, namespace: String?
     ) async throws -> PostMessageResponse {
         lock.withLock { _superseded.append(supersededUploadIds) }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in

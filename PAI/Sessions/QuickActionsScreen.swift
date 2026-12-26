@@ -29,7 +29,7 @@ struct QuickActionsScreen: View {
     @State private var choosingPushPause = false
 
     private var store: QuickActionsStore { environment.quickActions }
-    private var capabilities: Capabilities { environment.connection?.me.capabilities ?? .unknown }
+    private var capabilities: Capabilities { environment.capabilities }
 
     /// Whether this person can use `item`: an action they may open, a shortcut that exists.
     private func isUsable(_ item: QuickActionItem) -> Bool {
@@ -81,6 +81,8 @@ struct QuickActionsScreen: View {
         .accessibilityIdentifier("quick-actions-screen")
         .fixtureFact("quickActionsGrid", gridSummary)
         .fixtureFact("quickActionsPutAway", putAwaySummary)
+        // What a guest may start is read again, so a tile switched off since leaves.
+        .task { await environment.refreshOffer() }
         #if DEBUG
             .task {
                 guard PaiFixtureLaunch.isEnabled() else { return }
@@ -209,7 +211,7 @@ struct QuickActionsScreen: View {
     private func tint(_ action: QuickAction) -> Color {
         switch action {
         case .selfReport, .fastSession, .fastCall: PaiPalette.amber500
-        case .me, .computer, .home, .homeCall: PaiPalette.primary500
+        case .me, .computer, .newChat, .home, .homeCall: PaiPalette.primary500
         case .ultrafast, .ultrafastCall, .ultrafastCamera: PaiPalette.green500
         case .pauseNotifications:
             pushPausedUntil == nil ? PaiPalette.Semantic.textSecondary : PaiPalette.amber500
@@ -224,6 +226,7 @@ struct QuickActionsScreen: View {
         case .selfReport: "quick-me"
         case .me: "quick-me-app"
         case .computer: "quick-computer"
+        case .newChat: "quick-chat"
         case .home: "quick-home"
         case .ultrafast: "quick-ultrafast"
         case .homeCall: "quick-home-call"
@@ -283,8 +286,8 @@ struct QuickActionsScreen: View {
         case .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage, .cameraImport:
             guard let entry = action.appEntry else { return }
             environment.open(entry)
-        case .home, .ultrafast, .homeCall, .ultrafastCall, .ultrafastCamera, .fastSession, .fastCall:
-            guard let type = action.sessionType else { return }
+        case .newChat, .home, .ultrafast, .homeCall, .ultrafastCall, .ultrafastCamera, .fastSession, .fastCall:
+            guard let type = action == .newChat ? capabilities.ownChatType : action.sessionType else { return }
             NewSessionLaunch.start(
                 type: type, call: action.startsCall, camera: action == .ultrafastCamera,
                 environment: environment, drafts: drafts)

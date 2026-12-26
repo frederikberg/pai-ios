@@ -204,6 +204,11 @@
             {
                 return Match(status: 200) { answer }
             }
+            if PaiFixtureLaunch.requestedRole(arguments: arguments) == "guest",
+                let answer = guestRoute(method: method, path: path, arguments: arguments)
+            {
+                return answer
+            }
             // One session's items in every state, for the cards inside its replies.
             if method == "GET", path == "/api/open-items", query.contains(where: { $0.name == "owner" }) {
                 return Match(status: 200) { PaiFixtures.data(PaiFixtures.sessionOpenItems) }
@@ -246,6 +251,29 @@
                 return Match(status: 404) { Data("{\"detail\":\"\(detail)\"}".utf8) }
             }
             return Match(status: 200, body: fixture.body)
+        }
+
+        /// What differs for a guest: what may be started, the month's allowance, and the refusal
+        /// and the ultra-fast chat a screenshot asks for.
+        private static func guestRoute(method: String, path: String, arguments: [String]) -> Match? {
+            let ultrafast = !PaiFixtureLaunch.ultrafastOff(arguments: arguments)
+            let body: String
+            switch (method, path) {
+            case ("GET", "/api/session-types"): body = PaiFixtures.guestSessionTypes(ultrafast: ultrafast)
+            case ("GET", "/api/agents"): body = PaiFixtures.guestAgents(ultrafast: ultrafast)
+            case ("GET", "/api/usage/credit"):
+                body = PaiFixtures.guestCredit(
+                    enabled: ultrafast, paused: PaiFixtureLaunch.creditPaused(arguments: arguments))
+            case ("GET", "/api/sessions") where PaiFixtureLaunch.ultrafastSession(arguments: arguments):
+                body = PaiFixtures.ultrafastSessions
+            case ("POST", "/api/messages") where PaiFixtureLaunch.refusesSend(arguments: arguments):
+                return Match(status: 409) {
+                    PaiFixtures.data(
+                        #"{ "detail": "Ultra-fast is paused until 1 September. Your other chats work as usual." }"#)
+                }
+            default: return nil
+            }
+            return Match(status: 200) { PaiFixtures.data(body) }
         }
 
         private static func exact(_ method: String, _ path: String, _ json: @escaping @Sendable () -> String)

@@ -443,6 +443,10 @@ public struct PaiApiClient: Sendable {
         try await send(path: "/api/health")
     }
 
+    public func getUsageCredit() async throws -> GuestCredit {
+        try await send(path: "/api/usage/credit")
+    }
+
     public func getSessionTypes() async throws -> [SessionType] {
         try await send(path: "/api/session-types")
     }
@@ -679,7 +683,8 @@ public struct PaiApiClient: Sendable {
         noMemory: Bool? = nil,
         draftVersion: Int? = nil,
         seenMessageId: Int? = nil,
-        fromReport: String? = nil
+        fromReport: String? = nil,
+        namespace: String? = nil
     ) async throws -> PostMessageResponse {
         let boundary = "PAIKit-\(UUID().uuidString)"
         var body = Data()
@@ -708,6 +713,8 @@ public struct PaiApiClient: Sendable {
             Self.appendFormField(&body, boundary: boundary, name: "session_type", value: sessionType)
         }
         if let workingDir { Self.appendFormField(&body, boundary: boundary, name: "working_dir", value: workingDir) }
+        // Which of a guest's namespaces a new ultra-fast chat is kept in.
+        if let namespace { Self.appendFormField(&body, boundary: boundary, name: "namespace", value: namespace) }
         // Which machine a brand new session launches on. Ignored server-side once `sessionId`
         // names an existing one.
         if let agent { Self.appendFormField(&body, boundary: boundary, name: "agent", value: agent) }

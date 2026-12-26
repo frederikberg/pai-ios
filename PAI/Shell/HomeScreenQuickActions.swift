@@ -10,13 +10,38 @@ enum HomeScreenQuickActions {
     /// `UIApplicationShortcutItemType` in `Config/Info.plist`.
     static let newTodoType = "com.frederikberg.pai.new-todo"
     static let describeTodoType = "com.frederikberg.pai.describe-todo"
+    /// The two a guest gets besides: set at run time, since what they may start is the server's.
+    static let ultrafastType = "com.frederikberg.pai.ultrafast"
+    static let quickActionsType = "com.frederikberg.pai.quick-actions"
 
     static func link(for item: UIApplicationShortcutItem) -> DeepLink? {
         switch item.type {
         case newTodoType: .newTodo
         case describeTodoType: .describeTodo
+        case ultrafastType: .ultrafast
+        case quickActionsType: .quickActions
         default: nil
         }
+    }
+
+    /// The items that depend on who is signed in, beside the ones `Config/Info.plist` declares.
+    @MainActor
+    static func update(for capabilities: Capabilities) {
+        var items: [UIApplicationShortcutItem] = []
+        if capabilities.isGuest {
+            if capabilities.canStartSession(CreateSessionStore.ultrafastSessionTypeId) {
+                items.append(item(ultrafastType, "Ultra-fast", "hare.fill"))
+            }
+            items.append(item(quickActionsType, "Quick actions", "square.grid.2x2.fill"))
+        }
+        UIApplication.shared.shortcutItems = items
+    }
+
+    @MainActor
+    private static func item(_ type: String, _ title: String, _ symbol: String) -> UIApplicationShortcutItem {
+        UIApplicationShortcutItem(
+            type: type, localizedTitle: title, localizedSubtitle: nil,
+            icon: UIApplicationShortcutIcon(systemImageName: symbol))
     }
 
     @MainActor

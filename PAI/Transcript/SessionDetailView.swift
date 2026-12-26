@@ -417,7 +417,20 @@ struct SessionDetailView: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
 
-            if let usage = usageStore.usage {
+            if environment.capabilities.isGuest, session.kind == .ultrafast {
+                // A guest's ultra-fast chat spends their month instead of the plan; read again when
+                // a reply ends.
+                Button {
+                    environment.router.push(.usage)
+                } label: {
+                    if let credit = environment.offer.creditDisplay {
+                        CreditBadge(display: credit)
+                    }
+                }
+                .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
+                .task(id: isWorking(session)) { await environment.refreshOffer() }
+            } else if let usage = usageStore.usage {
                 // Tapping the figure opens the Usage app, as the web's badge does.
                 Button {
                     environment.router.push(.usage)

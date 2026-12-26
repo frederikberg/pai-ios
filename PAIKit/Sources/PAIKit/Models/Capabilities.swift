@@ -11,9 +11,12 @@
 public struct Capabilities: Sendable, Equatable {
     /// `nil` until `/api/me` has answered.
     public let role: UserRole?
+    /// The session types the server offers a guest; `nil` while unread and for anyone else.
+    public let offeredTypes: [SessionType]?
 
-    public init(role: UserRole?) {
+    public init(role: UserRole?, offeredTypes: [SessionType]? = nil) {
         self.role = role
+        self.offeredTypes = role == .guest ? offeredTypes : nil
     }
 
     public init(me: MeResponse?) {
@@ -95,4 +98,22 @@ public struct Capabilities: Sendable, Equatable {
 
     /// The Administration side of Settings: instance settings, keys and everyone's devices.
     public var canAdminister: Bool { isOwner }
+
+    public var isGuest: Bool { role == .guest }
+
+    /// Whether a session of `type` can be started. The owner's types are all their own; a guest
+    /// starts what the server lists for them, so a type switched off there leaves every screen.
+    public func canStartSession(_ type: String) -> Bool {
+        guard isGuest else { return true }
+        return offeredTypes?.contains { $0.id == type } == true
+    }
+
+    /// The type of a guest's own ordinary chat, which the tile and the new-session screen open on;
+    /// `nil` for anyone else.
+    public var ownChatType: String? {
+        offeredTypes?.first { GuestSpace.isSpaceType($0.id) }?.id
+    }
+
+    /// Secret grants are the owner's (`/api/secret-pregrant`). Kept while the role is unread.
+    public var canGrantSecrets: Bool { !isGuest }
 }

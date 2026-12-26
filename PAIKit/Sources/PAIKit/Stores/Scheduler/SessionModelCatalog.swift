@@ -8,13 +8,17 @@ public struct SessionModelCatalog: Sendable, Equatable {
     /// The name a new session starts on when none is picked; `nil` when the server does not say.
     public var defaultModel: String?
 
-    public init(models: [SessionModelInfo] = [], defaultModel: String? = nil) {
+    /// What an ultra-fast session picks from; `nil` when the server does not say.
+    public var ultrafast: UltraFastCatalog?
+
+    public init(models: [SessionModelInfo] = [], defaultModel: String? = nil, ultrafast: UltraFastCatalog? = nil) {
         self.models = models
         self.defaultModel = defaultModel
+        self.ultrafast = ultrafast
     }
 
     public init(_ response: SessionModelsResponse) {
-        self.init(models: response.models, defaultModel: response.defaultModel)
+        self.init(models: response.models, defaultModel: response.defaultModel, ultrafast: response.ultrafast)
     }
 
     /// What a new session's "Default" row reads: the default name with its version, as the

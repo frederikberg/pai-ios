@@ -9,6 +9,7 @@ import WidgetKit
 struct PAIControls: WidgetBundle {
     var body: some Widget {
         QuickActionsControl()
+        UltrafastControl()
         AlarmControl()
         NewTodoControl()
         TrainerControl()
@@ -25,6 +26,19 @@ struct QuickActionsControl: ControlWidget {
         }
         .displayName("Quick actions")
         .description("Open PAI's quick actions menu.")
+    }
+}
+
+/// Opens a new ultra-fast chat with the keyboard up.
+struct UltrafastControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.frederikberg.pai.controls.ultrafast") {
+            ControlWidgetButton(action: OpenUltrafastIntent()) {
+                Label("Ultra-fast", systemImage: "hare.fill")
+            }
+        }
+        .displayName("Ultra-fast")
+        .description("Start a quick chat with web search.")
     }
 }
 

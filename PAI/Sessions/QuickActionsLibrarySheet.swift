@@ -19,9 +19,17 @@ struct QuickActionsLibrarySheet: View {
     @State private var addingTodosPage = false
     @State private var confirmingReset = false
 
+    /// The rows of one section: what this person cannot use is not listed at all.
+    private func shown(in placement: QuickActionPlacement) -> [QuickActionItem] {
+        store.items(in: placement).filter { item in
+            if case .action(let action) = item { return action.isAvailable(to: capabilities) }
+            return true
+        }
+    }
+
     private var librarySummary: String {
         QuickActionPlacement.allCases.map { placement in
-            let names = store.items(in: placement).map(\.summaryName).joined(separator: ",")
+            let names = shown(in: placement).map(\.summaryName).joined(separator: ",")
             return "\(placement.rawValue):\(names)"
         }.joined(separator: "|")
     }
@@ -91,7 +99,7 @@ struct QuickActionsLibrarySheet: View {
     }
 
     private func section(_ placement: QuickActionPlacement, footer: String?) -> some View {
-        let items = store.items(in: placement)
+        let items = shown(in: placement)
         return Section {
             if items.isEmpty {
                 Text("Nothing here")
@@ -104,7 +112,7 @@ struct QuickActionsLibrarySheet: View {
                     .moveDisabled(placement == .hidden)
             }
             .onMove { source, destination in
-                store.move(in: placement, fromOffsets: source, toOffset: destination)
+                store.move(in: placement, showing: items, fromOffsets: source, toOffset: destination)
             }
             .onDelete { offsets in
                 for offset in offsets {
@@ -138,12 +146,7 @@ struct QuickActionsLibrarySheet: View {
     private func row(_ item: QuickActionItem) -> some View {
         switch item {
         case .action(let action):
-            let available = action.isAvailable(to: capabilities)
-            rowLabel(
-                title: action.title, subtitle: available ? action.subtitle : "Not on this account",
-                systemImage: action.systemImage, item: item
-            )
-            .opacity(available ? 1 : 0.45)
+            rowLabel(title: action.title, subtitle: action.subtitle, systemImage: action.systemImage, item: item)
         case .shortcut(let id):
             if let shortcut = store.shortcut(id) {
                 rowLabel(
