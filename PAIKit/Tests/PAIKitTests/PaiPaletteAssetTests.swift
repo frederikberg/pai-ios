@@ -87,7 +87,7 @@ final class PaiPaletteAssetTests: XCTestCase {
     /// those layers — no `colorScheme` branching at the call site — silently stops holding.
     /// The asset families whose values genuinely differ between light and dark. Everything else
     /// is a fixed swatch and a per-appearance variant there would be a duplicate, not a fix.
-    private static let appearanceVaryingFamilies: Set<String> = ["Semantic", "Notes", "Vault4"]
+    private static let appearanceVaryingFamilies: Set<String> = ["Semantic", "Notes", "Vault4", "Hue"]
 
     func testEveryReferencedAssetHasAWellFormedColorSet() throws {
         for name in Self.referencedNames {
