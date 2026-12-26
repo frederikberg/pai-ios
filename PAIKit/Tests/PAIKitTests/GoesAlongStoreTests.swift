@@ -14,6 +14,7 @@ final class GoesAlongStoreTests: XCTestCase {
         /// A report's move waits here until released.
         var hold = false
         var held: CheckedContinuation<Void, Never>?
+        var parked: [DynamicReport] = []
 
         private func move(to target: TransferTarget, where mine: (OpenItem) -> Bool) throws {
             if refuses { throw PaiError.transport("offline") }
@@ -43,7 +44,7 @@ final class GoesAlongStoreTests: XCTestCase {
             return items.first { $0.id == id }!
         }
 
-        func listSlotReports() async throws -> DynamicReportsResponse { DynamicReportsResponse(reports: []) }
+        func listSlotReports() async throws -> DynamicReportsResponse { DynamicReportsResponse(reports: parked) }
         func getOpenItems() async throws -> OpenItemsResponse { OpenItemsResponse(items: items) }
         func reopenOpenItem(id: String) async throws -> OpenItem { throw PaiError.transport("unused") }
         func pickOpenItem(id: String, pick: String?) async throws -> OpenItem { throw PaiError.transport("unused") }
@@ -102,6 +103,21 @@ final class GoesAlongStoreTests: XCTestCase {
             api: server, openItems: openItems, drafts: drafts, toasts: toasts,
             offer: SessionOfferStore(storage: nil), capabilities: { Capabilities(role: .owner) }, awaitKnown: {},
             session: { _ in session }, settleTimeout: settleTimeout)
+    }
+
+    func testTheBlockListsEachReportOnceWithWhatItBringsAndOnlyTheQuestionsOfNoReport() async {
+        let store = await makeStore()
+        server.parked = [
+            DynamicReport(
+                id: "r", title: "Plan", sessionId: nil, sessionTitle: nil, url: "", createdAt: "", updatedAt: "",
+                owner: OpenItemOwner(kind: .new))
+        ]
+        await store.refresh()
+
+        XCTAssertEqual(store.things, [.report("r"), .item("i3")])
+        XCTAssertEqual(
+            GoesAlongStore.reportLine(store.items(inReport: "r"), draft: "D2: Yes"),
+            "Report · 1 of 2 questions answered")
     }
 
     func testTakingOffTakesTheLinesAndUndoBringsThemBackUnderTheNumbersTheyHaveNow() async {
