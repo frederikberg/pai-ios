@@ -2,8 +2,6 @@ import PAIKit
 import SwiftUI
 
 extension AppEnvironment {
-    private var capabilities: Capabilities { connection?.me.capabilities ?? .unknown }
-
     /// The person's order of apps as their settings hold it.
     var appOrder: [String] { connection?.settings.registry.appOrder ?? [] }
 
