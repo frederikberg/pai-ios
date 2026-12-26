@@ -235,7 +235,7 @@ struct PauseRow: View {
                     .accessibilityIdentifier("push-resume")
             }
         } else {
-            Menu("Pause push…") {
+            Menu("Pause notifications…") {
                 ForEach(PushPausePreset.presets(now: Date(), zone: .current)) { preset in
                     Button(preset.label) { Task { await store.pause(device, until: preset.until) } }
                 }

@@ -658,7 +658,7 @@
     },
     {
       "id": "pause-push",
-      "name": "Pause push",
+      "name": "Pause notifications",
       "short": null,
       "web": "bell-off",
       "ios": "bell.slash",
