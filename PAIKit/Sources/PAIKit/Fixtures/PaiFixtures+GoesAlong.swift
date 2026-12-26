@@ -15,8 +15,9 @@ extension PaiFixtures {
     private static func owner(_ kind: String) -> [String: Any] {
         switch kind {
         case "closed":
+            // A session no route serves, so the report's own word on it counts.
             [
-                "kind": "session", "session_id": "305df4d3-1554-4fc3-be04-39a354a9e619",
+                "kind": "session", "session_id": "305df4d3-0000-4fc3-be04-39a354a9e000",
                 "session_title": "Launch planning", "session_state": "closed",
             ]
         case "slot": ["kind": "new"]
