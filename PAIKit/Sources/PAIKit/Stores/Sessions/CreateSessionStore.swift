@@ -115,6 +115,11 @@ public final class CreateSessionStore {
     public private(set) var fastDefaultThinking = "low"
     /// What an ultra-fast session may pick, from the same response; `nil` before it lands.
     public private(set) var ultrafastCatalog: UltraFastCatalog?
+    /// The picker's groups in the server's order, whether the Mistral plan is on offer and what a new
+    /// session starts on for this person, from the same response; `nil` from a server that predates them.
+    public private(set) var modelGroups: [SessionModelGroup]?
+    public private(set) var mistralOffer: MistralOffer?
+    public private(set) var startChoice: SessionStartChoice?
 
     /// Whether `selectedSessionTypeId` is the fast sandbox — the one type whose launch defaults
     /// to a model and thinking level of its own rather than the plan's.
@@ -147,6 +152,12 @@ public final class CreateSessionStore {
             ?? (SessionModelInfo.engine(forId: selectedModel) == SessionModelInfo.claudeEngine)
     }
 
+    /// Which plan's figures the screen's badge shows: the chosen model's own. Default and an
+    /// ultra-fast choice read as the Claude plan.
+    public var planBadgeKind: PlanBadgeKind {
+        PlanBadgeKind(billing: isUltrafastSelected ? nil : selectedEntry?.billing)
+    }
+
     /// What will actually launch if nothing more is chosen — an explicit selection always wins;
     /// unset falls back to the fast sandbox's own default on a fast session, and to the plan's
     /// own default (`nil`) everywhere else. For display only: leaving this untouched still sends
@@ -177,8 +188,57 @@ public final class CreateSessionStore {
     }
 
     /// An entry that keeps its own history stays listed while no memory is on but cannot be chosen:
-    /// it is out of reach of the delete.
-    public func isModelDisabled(_ model: SessionModelInfo) -> Bool { noMemory && !model.allowsNoMemory }
+    /// it is out of reach of the delete. A Mistral plan model stays listed while the plan is not on
+    /// offer (signed out, the guests' share used up), with the group saying why.
+    public func isModelDisabled(_ model: SessionModelInfo) -> Bool {
+        (noMemory && !model.allowsNoMemory) || !ModelPickerSections.isOffered(model, offer: mistralOffer)
+    }
+
+    /// The picker's models under the server's group headers; an ultra-fast pick is laid out by
+    /// payer instead (``ultrafastSections``).
+    public var pickerSections: [ModelPickerSection] {
+        ModelPickerSections.make(models: pickerModels, groups: modelGroups, offer: mistralOffer)
+    }
+
+    /// The ultra-fast models grouped by who pays, in the server's order.
+    public var ultrafastSections: [UltraFastSection] { ultrafastCatalog?.sections ?? [] }
+
+    /// The entry of the chosen model, as a single line names the choice (`Kimi K2.6 · INF`): what the
+    /// New Session button and the explanation under the picker read.
+    public var selectedEntryForDisplay: SessionModelInfo? { isUltrafastSelected ? nil : selectedEntry }
+
+    /// The model and thinking level this person's new sessions open on, when the server says it can
+    /// start right now and this screen's own type and machine offer it.
+    public struct StartSelection: Equatable, Sendable {
+        public let model: String
+        public let thinking: String?
+    }
+
+    /// What ``applyStartChoice()`` would select now.
+    public var startSelection: StartSelection? {
+        guard let start = startChoice, start.available, let model = start.model, !isUltrafastSelected,
+            let entry = pickerModels.first(where: { $0.id == model }), !isModelDisabled(entry)
+        else { return nil }
+        let thinking = start.thinking.flatMap { entry.effortLevels.contains($0) ? $0 : nil }
+        return StartSelection(model: model, thinking: thinking)
+    }
+
+    /// Selects the start model for a fresh opening and answers what it selected, so the caller can
+    /// mirror it into the draft. Nothing is selected when something already is.
+    @discardableResult
+    public func applyStartChoice() -> StartSelection? {
+        guard selectedModel == nil, let selection = startSelection else { return nil }
+        selectModel(selection.model)
+        selectThinking(selection.thinking)
+        return selection
+    }
+
+    /// The line beside the picker when the person's start model cannot start right now and nothing
+    /// else was chosen: the server's words (`… is not available right now, starting on Default.`).
+    public var startNote: String? {
+        guard selectedModel == nil, !isUltrafastSelected, let start = startChoice, !start.available else { return nil }
+        return start.note
+    }
 
     public func modelLabel(_ id: String) -> String {
         if isUltrafastSelected {
@@ -186,6 +246,13 @@ public final class CreateSessionStore {
         }
         let entry = sessionModels.first { $0.id == id }
         return entry?.pickerLabel ?? Self.modelDisplayLabels[id] ?? id
+    }
+
+    /// What the New Session button reads for a model: the server's badge words for another engine's
+    /// route (`Kimi K2.6 · INF`), which name what the plain label leaves out; the row's label otherwise.
+    public func chosenModelLabel(_ id: String) -> String {
+        if !isUltrafastSelected, let chosen = sessionModels.first(where: { $0.id == id })?.chosenLabel { return chosen }
+        return modelLabel(id)
     }
 
     /// The "Default" row of a Claude session's picker: with the version it starts on once the
@@ -268,6 +335,9 @@ public final class CreateSessionStore {
             fastDefaultModel = response.fastDefaultModel
             fastDefaultThinking = response.fastDefaultThinking
             ultrafastCatalog = response.ultrafast
+            modelGroups = response.groups
+            mistralOffer = response.mistralOffer
+            startChoice = response.start
         }
     }
 

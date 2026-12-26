@@ -25,11 +25,11 @@ struct ModelPickerSheet: View {
             List {
                 Section("Model") {
                     modelRow(id: nil, label: createSession.defaultRowLabel)
-                    ForEach(createSession.pickerModels) { model in
-                        modelRow(
-                            id: model.id, label: createSession.modelLabel(model.id),
-                            isDisabled: createSession.isModelDisabled(model))
-                    }
+                }
+                modelRows
+
+                if let explanation = chosenExplanation, explanation.text != nil {
+                    Section { explanation }
                 }
 
                 VibeSignInPickerSection()
@@ -90,6 +90,33 @@ struct ModelPickerSheet: View {
             }
             .sheet(isPresented: $showingNoMemoryInfo) { NoMemoryInfoSheet() }
         }
+    }
+
+    /// The models under the server's group headers (an ultra-fast session's under who pays).
+    @ViewBuilder
+    private var modelRows: some View {
+        if createSession.isUltrafastSelected {
+            GroupedUltraFastRows(
+                sections: createSession.ultrafastSections,
+                isSelected: { (model: UltraFastModelInfo) in createSession.resolvedModel == model.id },
+                isDisabled: false,
+                identifier: { (model: UltraFastModelInfo) in "model-picker-model-\(model.id)" },
+                onSelect: { (model: UltraFastModelInfo) in onSelectModel(model.id) })
+        } else {
+            GroupedModelRows(
+                sections: createSession.pickerSections,
+                title: { (model: SessionModelInfo) in createSession.modelLabel(model.id) },
+                isSelected: { (model: SessionModelInfo) in createSession.resolvedModel == model.id },
+                isDisabled: { (model: SessionModelInfo) in createSession.isModelDisabled(model) },
+                identifier: { (model: SessionModelInfo) in "model-picker-model-\(model.id)" },
+                onSelect: { (model: SessionModelInfo) in onSelectModel(model.id) })
+        }
+    }
+
+    /// Where the chosen model runs and who pays, in words, since a phone has no hover.
+    private var chosenExplanation: ChosenModelExplanation? {
+        guard !createSession.isUltrafastSelected, let entry = createSession.selectedEntryForDisplay else { return nil }
+        return ChosenModelExplanation(entry: entry, groups: createSession.modelGroups)
     }
 
     /// Built outside the view builder on purpose: the concatenation and its two

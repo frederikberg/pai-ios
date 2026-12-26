@@ -218,6 +218,17 @@ public enum VibeAccountPresenter {
         return "Signed in · \(plan)"
     }
 
+    /// When the sign-in first worked, `26 Dec`; `nil` while there is none and from an agent that does
+    /// not say.
+    public static func signedInSinceText(_ account: VibeAccount) -> String? {
+        guard let at = account.signedInAt, let date = IsoTimestamp.date(from: at) else { return nil }
+        return stamp(date, format: "d MMM")
+    }
+
+    /// Under the sign-in's age: why an age is all there is to show.
+    public static let signedInSinceNote =
+        "Mistral does not say when a sign-in ends; PAI checks it daily and asks you to sign in again when it lapses."
+
     /// When a session last read the plan, `Plan read 25 Dec, 14:03`; says so when none has.
     public static func planReadNote(_ account: VibeAccount) -> String {
         guard let at = account.reportedAt, let date = IsoTimestamp.date(from: at) else {
@@ -230,7 +241,7 @@ public enum VibeAccountPresenter {
     /// is never 0%.
     public static func usageText(pct: Double?, resetsAt: String?) -> String {
         guard let pct else { return "Not read yet" }
-        let used = "\(Int(pct.rounded()))% used"
+        let used = "\(MistralUsageDisplay.percentText(pct)) used"
         guard let resetsAt, let date = IsoTimestamp.date(from: resetsAt) else { return used }
         return "\(used) · resets \(stamp(date, format: "EEE HH:mm"))"
     }

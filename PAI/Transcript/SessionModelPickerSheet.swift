@@ -21,15 +21,11 @@ struct SessionModelPickerSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    ForEach(SessionModelSwitch.switchableModels(store.catalog.models, for: session)) { model in
-                        modelRow(model)
-                    }
-                } header: {
-                    Text("Model")
-                } footer: {
-                    footer
+                modelRows
+                if let explanation = currentExplanation, explanation.text != nil {
+                    Section { explanation }
                 }
+                Section { footer }
 
                 VibeSignInPickerSection()
 
@@ -54,6 +50,12 @@ struct SessionModelPickerSheet: View {
         .task(id: vibeAccount.signInRevision) { await store.load() }
     }
 
+    /// Where the session's model runs and who pays, in words, since a phone has no hover.
+    private var currentExplanation: ChosenModelExplanation? {
+        guard let entry = store.catalog.entry(current) else { return nil }
+        return ChosenModelExplanation(entry: entry, groups: store.catalog.groups)
+    }
+
     private var footer: some View {
         let applies = "Applies to this session only, from its next reply, and stays when it is resumed."
         let note: String? = staleness.map { $0.staleness.note(name: ownLabel($0.name)) }
@@ -63,6 +65,8 @@ struct SessionModelPickerSheet: View {
             }
             Text(applies)
         }
+        .font(PaiTypography.caption.font)
+        .foregroundStyle(PaiPalette.Semantic.textMuted)
     }
 
     private func ownLabel(_ name: String) -> String {
@@ -79,23 +83,17 @@ struct SessionModelPickerSheet: View {
         return model.pickerLabel ?? SessionModelSwitch.aliasLabel(model.id)
     }
 
-    private func modelRow(_ model: SessionModelInfo) -> some View {
-        let id = model.id
-        let isSelected = current == id
-        return Button {
-            Task { await choose(id) }
-        } label: {
-            HStack {
-                Text(rowLabel(model)).foregroundStyle(PaiPalette.Semantic.textPrimary)
-                Spacer()
-                if isSelected {
-                    Image(systemName: "checkmark").foregroundStyle(PaiPalette.primary500)
-                }
-            }
-        }
-        .disabled(store.isBusy)
-        .accessibilityIdentifier("session-model-picker-\(id)")
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    /// The entries this session may move to, under the server's group headers; a Mistral plan model
+    /// that is not on offer stays listed, greyed, with its group saying why.
+    private var modelRows: some View {
+        let entries = SessionModelSwitch.switchableModels(store.catalog.models, for: session)
+        return GroupedModelRows(
+            sections: store.catalog.sections(of: entries),
+            title: { (model: SessionModelInfo) in rowLabel(model) },
+            isSelected: { (model: SessionModelInfo) in current == model.id },
+            isDisabled: { (model: SessionModelInfo) in store.isBusy || !store.catalog.isOffered(model) },
+            identifier: { (model: SessionModelInfo) in "session-model-picker-\(model.id)" },
+            onSelect: { (model: SessionModelInfo) in Task { await choose(model.id) } })
     }
 
     private func choose(_ id: String) async {
@@ -144,25 +142,16 @@ struct UltraFastSessionModelPickerSheet: View {
                         Text(economyNote).font(PaiTypography.caption.font)
                     }
                 }
+                GroupedUltraFastRows(
+                    sections: catalog?.sections ?? [],
+                    isSelected: { (option: UltraFastModelInfo) in option.id == model },
+                    isDisabled: store.isBusy,
+                    identifier: { (option: UltraFastModelInfo) in "ultrafast-picker-model-\(option.id)" },
+                    onSelect: { (option: UltraFastModelInfo) in chooseUltrafast(option) })
                 Section {
-                    ForEach(catalog?.models ?? []) { option in
-                        row(
-                            label: option.pickerLabel, isSelected: option.id == model,
-                            identifier: "ultrafast-picker-model-\(option.id)"
-                        ) {
-                            guard option.id != model else { return }
-                            Task {
-                                if await store.chooseUltrafast(model: option.id, thinking: nil) {
-                                    pickedModel = option.id
-                                    pickedThinking = nil
-                                }
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Model")
-                } footer: {
                     Text("Applies to this session only, from its next reply, and stays when it is resumed.")
+                        .font(PaiTypography.caption.font)
+                        .foregroundStyle(PaiPalette.Semantic.textMuted)
                 }
 
                 if let model, let levels = catalog?.levels(for: model), !levels.isEmpty {
@@ -201,6 +190,16 @@ struct UltraFastSessionModelPickerSheet: View {
             }
         }
         .task { await store.load() }
+    }
+
+    private func chooseUltrafast(_ option: UltraFastModelInfo) {
+        guard option.id != model else { return }
+        Task {
+            if await store.chooseUltrafast(model: option.id, thinking: nil) {
+                pickedModel = option.id
+                pickedThinking = nil
+            }
+        }
     }
 
     private func row(

@@ -65,6 +65,7 @@ struct SessionDetailView: View {
             if let connection = environment.connection {
                 VStack(spacing: 0) {
                     headerStrip
+                    linksStrip
                     movedBanner
                     SessionBlockerBanner(
                         sessionID: sessionID, sessionList: sessions, api: connection.apiClient,
@@ -90,6 +91,7 @@ struct SessionDetailView: View {
                     .overlay(alignment: .bottom) { TranscriptStreamStallBanner(sessionID: sessionID) }
                     OutboxBubbleStack(sessionID: sessionID).readableColumn()
                     if showsVibeSignIn { VibeSessionSignInBanner() }
+                    guestMistralBanner
                     Divider()
                     if searchState.isActive {
                         TranscriptSearchBar(state: searchState)
@@ -317,6 +319,31 @@ struct SessionDetailView: View {
         }
     }
 
+    /// Who started this session, that it is hidden, and the workers it started; nothing for an
+    /// ordinary session.
+    @ViewBuilder
+    private var linksStrip: some View {
+        if let session = currentSession {
+            SessionLinksStrip(session: session, catalog: modelCatalog)
+        }
+    }
+
+    /// A guest's Mistral session once the guests' share of the week is used up.
+    @ViewBuilder
+    private var guestMistralBanner: some View {
+        if let session = currentSession {
+            GuestMistralBannerView(
+                session: session, live: transcript.liveStatus[sessionID], catalog: modelCatalog,
+                startModel: settings.registry.startModel, refresh: { await loadModelCatalog() })
+        }
+    }
+
+    /// Which plan's figures the header shows: the one the session's model draws on.
+    private func planBadgeKind(_ session: Session) -> PlanBadgeKind {
+        PlanBadgeKind(
+            billing: SessionModelSwitch.billing(session, live: transcript.liveStatus[sessionID], catalog: modelCatalog))
+    }
+
     /// One line above the transcript on a conversation that moved to another machine, with the
     /// way to its new copy.
     @ViewBuilder
@@ -435,12 +462,13 @@ struct SessionDetailView: View {
                 .buttonStyle(.plain)
                 .fixedSize(horizontal: true, vertical: false)
                 .task(id: isWorking(session)) { await environment.refreshOffer() }
-            } else if let usage = usageStore.usage {
-                // Tapping the figure opens the Usage app, as the web's badge does.
+            } else if let usage = usageStore.usage, planBadgeKind(session).shows(usage) {
+                // Tapping the figure opens the Usage app, as the web's badge does. Which plan it
+                // reads follows the session's model.
                 Button {
                     environment.router.push(.usage)
                 } label: {
-                    PlanUsageBadge(usage: usage)
+                    PlanUsageBadge(usage: usage, kind: planBadgeKind(session))
                 }
                 .buttonStyle(.plain)
                 .fixedSize(horizontal: true, vertical: false)

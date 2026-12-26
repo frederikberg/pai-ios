@@ -178,6 +178,28 @@ public final class SettingsRegistryStore {
 
     static let appOrderKey = "app_order"
 
+    /// Whether this server keeps a start model per person; an older one has no such key, and the
+    /// "Start with" page then has nothing to write.
+    public var hasStartModel: Bool { schema[Self.startModelKey] != nil }
+
+    /// The model id this person's new sessions start on; `nil` starts on the instance's default.
+    public var startModel: String? { person[Self.startModelKey]?.stringValue }
+    /// The thinking level those sessions start with; `nil` is the model's own default.
+    public var startThinking: String? { person[Self.startThinkingKey]?.stringValue }
+
+    static let startModelKey = "start_model"
+    static let startThinkingKey = "start_thinking"
+
+    /// Stores the model new sessions start on (`nil` for Default) and its thinking level. Picking a
+    /// model clears the level, as a level belongs to one model. Returns whether the server took it.
+    @discardableResult
+    public func setStart(model: String?, thinking: String?) async -> Bool {
+        await updatePerson([
+            Self.startModelKey: model.map(SettingValue.string) ?? .null,
+            Self.startThinkingKey: thinking.map(SettingValue.string) ?? .null,
+        ])
+    }
+
     /// Stores the apps as the person arranged them on this phone: `sequence` is the ids on
     /// screen with the line among them. Returns whether the server took it.
     @discardableResult

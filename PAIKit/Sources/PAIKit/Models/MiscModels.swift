@@ -544,7 +544,8 @@ public struct GuestShare: Codable, Sendable, Equatable {
     /// Where the use is heading by the reset; `nil` early in the week.
     public let forecastPercent: Double?
     public let level: UsagePaceLevel
-    public let resetsAt: String
+    /// `nil` for a Mistral share whose week has run out with no new reset named yet.
+    public let resetsAt: String?
     public let source: String?
 
     enum CodingKeys: String, CodingKey {
@@ -557,7 +558,7 @@ public struct GuestShare: Codable, Sendable, Equatable {
 
     public init(
         percent: Double, usedPercent: Double, limitPercent: Double, forecastPercent: Double?,
-        level: UsagePaceLevel, resetsAt: String, source: String? = nil
+        level: UsagePaceLevel, resetsAt: String?, source: String? = nil
     ) {
         self.percent = percent
         self.usedPercent = usedPercent
@@ -586,6 +587,143 @@ public struct GuestUsage: Codable, Sendable, Equatable {
     }
 }
 
+/// One window of the Mistral plan as `/api/usage` serves it. A figure not read yet is `nil`, never
+/// zero, and a window the plan has no line for carries no pace.
+public struct MistralUsageWindow: Codable, Sendable, Equatable {
+    /// Percent (0-100, with decimals) of the window consumed; `nil` until a reading has it.
+    public let utilization: Double?
+    public let resetsAt: String?
+    public let pace: UsagePace?
+
+    enum CodingKeys: String, CodingKey {
+        case utilization, pace
+        case resetsAt = "resets_at"
+    }
+
+    public init(utilization: Double?, resetsAt: String?, pace: UsagePace? = nil) {
+        self.utilization = utilization
+        self.resetsAt = resetsAt
+        self.pace = pace
+    }
+
+    /// A pace line that fails to decode is no line, never a failed usage answer.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        utilization = try? container.decodeIfPresent(Double.self, forKey: .utilization)
+        resetsAt = try? container.decodeIfPresent(String.self, forKey: .resetsAt)
+        pace = try? container.decodeIfPresent(UsagePace.self, forKey: .pace)
+    }
+
+    /// The window as the Claude windows are drawn, when its figure is known.
+    public var paced: UsageWindow? {
+        utilization.map { UsageWindow(utilization: $0, resetsAt: resetsAt, pace: pace) }
+    }
+}
+
+/// The Mistral plan as the server last read it, for the owner (`usage.mistral`): `nil` there while
+/// Vibe is not installed, and absent for a guest and from an older backend.
+public struct MistralUsage: Codable, Sendable, Equatable {
+    /// The plan's name as a person reads it (`Pro`); `nil` until a reading names it.
+    public let plan: String?
+    /// The Vibe allowance's week, which starts with the week's first request, and its month.
+    public let week: MistralUsageWindow?
+    public let month: MistralUsageWindow?
+    /// The plan's separate monthly API allowance; `nil` while no reading carries it.
+    public let apiMonth: MistralUsageWindow?
+    /// Pay-as-you-go: usage past the allowance costs money; `nil` while unknown.
+    public let payg: Bool?
+    /// When the reading was taken; `nil` before any.
+    public let reportedAt: String?
+    /// The reading is older than fifteen minutes.
+    public let stale: Bool?
+    /// `billing` (Mistral's billing API) or `session` (a Vibe session's own read).
+    public let source: String?
+    /// The guests' common share of the week; `nil` while unknown.
+    public let guestShare: GuestShare?
+
+    enum CodingKeys: String, CodingKey {
+        case plan, week, month, payg, stale, source, guests
+        case apiMonth = "api_month"
+        case reportedAt = "reported_at"
+    }
+
+    private struct Guests: Decodable { let share: GuestShare? }
+
+    public init(
+        plan: String?, week: MistralUsageWindow?, month: MistralUsageWindow?, apiMonth: MistralUsageWindow? = nil,
+        payg: Bool? = nil, reportedAt: String? = nil, stale: Bool? = nil, source: String? = nil,
+        guestShare: GuestShare? = nil
+    ) {
+        self.plan = plan
+        self.week = week
+        self.month = month
+        self.apiMonth = apiMonth
+        self.payg = payg
+        self.reportedAt = reportedAt
+        self.stale = stale
+        self.source = source
+        self.guestShare = guestShare
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        plan = try? container.decodeIfPresent(String.self, forKey: .plan)
+        week = try? container.decodeIfPresent(MistralUsageWindow.self, forKey: .week)
+        month = try? container.decodeIfPresent(MistralUsageWindow.self, forKey: .month)
+        apiMonth = try? container.decodeIfPresent(MistralUsageWindow.self, forKey: .apiMonth)
+        payg = try? container.decodeIfPresent(Bool.self, forKey: .payg)
+        reportedAt = try? container.decodeIfPresent(String.self, forKey: .reportedAt)
+        stale = try? container.decodeIfPresent(Bool.self, forKey: .stale)
+        source = try? container.decodeIfPresent(String.self, forKey: .source)
+        guestShare = (try? container.decodeIfPresent(Guests.self, forKey: .guests))?.share
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(plan, forKey: .plan)
+        try container.encodeIfPresent(week, forKey: .week)
+        try container.encodeIfPresent(month, forKey: .month)
+        try container.encodeIfPresent(apiMonth, forKey: .apiMonth)
+        try container.encodeIfPresent(payg, forKey: .payg)
+        try container.encodeIfPresent(reportedAt, forKey: .reportedAt)
+        try container.encodeIfPresent(stale, forKey: .stale)
+        try container.encodeIfPresent(source, forKey: .source)
+    }
+}
+
+/// A guest's view of the Mistral plan (`usage.guest_mistral`): the guests' common share of its week,
+/// which, unlike Claude's, STOPS their Mistral chats at the limit until the week resets.
+public struct GuestMistralUsage: Codable, Sendable, Equatable {
+    /// `nil` while the week or its pricing is unknown: the guests are let through meanwhile.
+    public let share: GuestShare?
+    /// The plan's windows nearly full for everybody (`week`, `month`).
+    public let planAlert: [String]
+    /// Whether Mistral is on offer to this guest now; `nil` is read as on offer.
+    public let available: Bool?
+    /// When it comes back, where that is known.
+    public let until: String?
+
+    enum CodingKeys: String, CodingKey {
+        case share, available, until
+        case planAlert = "plan_alert"
+    }
+
+    public init(share: GuestShare?, planAlert: [String] = [], available: Bool? = nil, until: String? = nil) {
+        self.share = share
+        self.planAlert = planAlert
+        self.available = available
+        self.until = until
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        share = try? container.decodeIfPresent(GuestShare.self, forKey: .share)
+        planAlert = (try? container.decodeIfPresent([String].self, forKey: .planAlert)) ?? []
+        available = try? container.decodeIfPresent(Bool.self, forKey: .available)
+        until = try? container.decodeIfPresent(String.self, forKey: .until)
+    }
+}
+
 /// Windows are absent when the agent has not reported recently.
 public struct Usage: Codable, Sendable, Equatable {
     public let fiveHour: UsageWindow?
@@ -595,24 +733,43 @@ public struct Usage: Codable, Sendable, Equatable {
     public let reportedAt: String?
     /// Present only in a guest's answer.
     public let guest: GuestUsage?
+    /// The Mistral plan, for the owner; absent while Vibe is not installed and from an older
+    /// backend. A malformed one decodes as absent: it never costs the Claude windows.
+    public let mistral: MistralUsage?
+    /// The guests' share of the Mistral week, in a guest's answer only.
+    public let guestMistral: GuestMistralUsage?
 
     enum CodingKeys: String, CodingKey {
-        case guest
+        case guest, mistral
         case fiveHour = "five_hour"
         case sevenDay = "seven_day"
         case sevenDayModels = "seven_day_models"
         case reportedAt = "reported_at"
+        case guestMistral = "guest_mistral"
     }
 
     public init(
         fiveHour: UsageWindow?, sevenDay: UsageWindow?, sevenDayModels: [ScopedUsageWindow]?, reportedAt: String?,
-        guest: GuestUsage? = nil
+        guest: GuestUsage? = nil, mistral: MistralUsage? = nil, guestMistral: GuestMistralUsage? = nil
     ) {
         self.guest = guest
         self.fiveHour = fiveHour
         self.sevenDay = sevenDay
         self.sevenDayModels = sevenDayModels
         self.reportedAt = reportedAt
+        self.mistral = mistral
+        self.guestMistral = guestMistral
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        fiveHour = try container.decodeIfPresent(UsageWindow.self, forKey: .fiveHour)
+        sevenDay = try container.decodeIfPresent(UsageWindow.self, forKey: .sevenDay)
+        sevenDayModels = try container.decodeIfPresent([ScopedUsageWindow].self, forKey: .sevenDayModels)
+        reportedAt = try container.decodeIfPresent(String.self, forKey: .reportedAt)
+        guest = try container.decodeIfPresent(GuestUsage.self, forKey: .guest)
+        mistral = try? container.decodeIfPresent(MistralUsage.self, forKey: .mistral)
+        guestMistral = try? container.decodeIfPresent(GuestMistralUsage.self, forKey: .guestMistral)
     }
 }
 

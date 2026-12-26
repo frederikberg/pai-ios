@@ -223,9 +223,12 @@ struct CreateSessionView: View {
             // Like the model, a creation starts ordinary: a switch left on would silently
             // delete the next session on close. A default of this screen's, never written:
             // another device's choice for the same draft stays on the server.
+            // The model this person's new sessions start with, when the server says it can start
+            // now: selected like a default, so it is never an edit another device would receive.
+            let start = store.applyStartChoice()
             drafts.applyDefaults {
-                $0.model = nil
-                $0.thinking = nil
+                $0.model = start?.model
+                $0.thinking = start?.thinking
                 if $0.noMemory == true { $0.noMemory = false }
             }
         }
@@ -443,6 +446,7 @@ struct CreateSessionView: View {
 
                 if !createSession.availableSessionTypes.isEmpty {
                     modelButton(createSession)
+                    startNoteLine(createSession)
                 }
 
                 if let errorMessage { errorLabel(errorMessage) }
@@ -536,12 +540,12 @@ struct CreateSessionView: View {
                     .padding(.top, 4)
                     .fixtureFact("creditBadge", credit.label())
                 }
-            } else if let current = usage.usage {
+            } else if let current = usage.usage, createSession.planBadgeKind.shows(current) {
                 Button {
                     environment.router.push(.usage)
                     dismiss()
                 } label: {
-                    PlanUsageBadge(usage: current)
+                    PlanUsageBadge(usage: current, kind: createSession.planBadgeKind)
                         .font(PaiTypography.caption.font)
                 }
                 .buttonStyle(.plain)
@@ -637,7 +641,7 @@ struct CreateSessionView: View {
     /// sheet itself.
     private func modelButton(_ createSession: CreateSessionStore) -> some View {
         let modelLabel =
-            createSession.resolvedModel.map { createSession.modelLabel($0) }
+            createSession.resolvedModel.map { createSession.chosenModelLabel($0) }
             ?? createSession.defaultRowLabel
         let thinkingLabel = createSession.resolvedThinking.map { CreateSessionStore.effortLevelLabels[$0] ?? $0 }
         return HStack(spacing: 8) {
@@ -658,6 +662,20 @@ struct CreateSessionView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("create-session-model-button")
             if createSession.noMemory { NoMemoryPill() }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    /// The server's words when the model this person's new sessions start with cannot start right
+    /// now, while nothing else was chosen.
+    @ViewBuilder
+    private func startNoteLine(_ createSession: CreateSessionStore) -> some View {
+        if let note = createSession.startNote {
+            Text(note)
+                .font(PaiTypography.caption.font)
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+                .fixtureFact("startNote", note)
+                .accessibilityIdentifier("create-session-start-note")
         }
     }
 

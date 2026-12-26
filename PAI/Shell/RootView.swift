@@ -238,6 +238,14 @@ struct RootView: View {
                         ) {
                             environment.router.surface(.computerCall)
                         }
+                        // A take that records into a session while the reader is elsewhere: the way
+                        // back to that session.
+                        RecordingReturnBar(
+                            voice: connection.voice, sessions: connection.sessions,
+                            top: environment.router.path.last, callIsLive: connection.computerCall.isLive
+                        ) { destination in
+                            openRecording(destination)
+                        }
                         if DeviceKind.isPad { padNavigation } else { stackNavigation }
                     }
                     ToastOverlay(toasts: connection.toasts, clearsBottomBars: true)
@@ -784,6 +792,16 @@ struct RootView: View {
             if PaiFixtureLaunch.isEnabled(), !PaiFixtureLaunch.showsWelcomeGuide() { return }
         #endif
         await connection.help.offerGuide(to: identity) { deepLinks.hasReceived }
+    }
+
+    /// The strip above the screens, tapped: the session a take dictates into, or the new-session
+    /// screen whose draft it writes to.
+    private func openRecording(_ destination: RecordingReturn.Destination) {
+        switch destination {
+        case let .session(id): environment.router.openSession(id: id, messageID: nil)
+        case .newSession: environment.router.surface(.createSession)
+        case .recordings: environment.router.surface(.recordings)
+        }
     }
 
     /// A start of the app that nothing else steers stays on the start screen, the apps as tiles

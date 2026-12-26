@@ -39,6 +39,7 @@ struct SettingsCategoryScreen: View {
                 await settings.sessionModels.load()
             }
             if category == .notifications { await settings.pushDevices.load() }
+            if category == .newSessions { await settings.modelCatalog.load() }
             await loadSignIns()
         }
         .accessibilityIdentifier("settings-category-\(category.rawValue)")
@@ -51,6 +52,7 @@ struct SettingsCategoryScreen: View {
         case .microphone: MicrophoneSections(settings: settings)
         case .notifications: NotificationsSections(settings: settings)
         case .voices: VoicesSections(settings: settings)
+        case .newSessions: NewSessionsSections(settings: settings)
         case .appearance: AppearanceSections(settings: settings)
         case .location: LocationSection()
         case .devices:

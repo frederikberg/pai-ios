@@ -226,6 +226,22 @@ private struct RootActionsList: View {
                                 session.pinnedAt == nil ? "Pin" : "Unpin",
                                 systemImage: session.pinnedAt == nil ? Sign.pin.symbol : "pin.slash")
                         }
+                        // Hidden takes a session out of the list, never out of reach: search, links
+                        // and notifications still open it.
+                        Button {
+                            if session.isHidden {
+                                sessionList.unhide(id: session.id, toasts: toasts)
+                            } else {
+                                sessionList.hide(id: session.id, toasts: toasts)
+                            }
+                            // The toast is under a sheet, so the sheet leaves first.
+                            dismiss()
+                        } label: {
+                            Label(
+                                session.isHidden ? "Unhide" : "Hide from list",
+                                systemImage: session.isHidden ? "eye" : "eye.slash")
+                        }
+                        .accessibilityIdentifier("session-hide-toggle")
                     }
                 }
 

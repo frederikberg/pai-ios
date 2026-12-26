@@ -72,6 +72,8 @@ public final class SettingsStore {
     public let sessionModels: SessionModelDefinitionsStore
     /// The Mistral account Vibe sessions draw on (owner only).
     public let vibeAccount: VibeAccountStore
+    /// The model catalogue the "New sessions" page draws its choice from.
+    public let modelCatalog: ModelCatalogStore
     public let statusMessage: StatusMessageStore
     /// The settings the server declares once: the person's own (recording mode, mail switch,
     /// playback and call voices, dictation) and, for the owner, the instance's.
@@ -106,6 +108,7 @@ public final class SettingsStore {
         self.modelRoutes = ModelRoutesStore(api: apiClient)
         self.sessionModels = SessionModelDefinitionsStore(api: apiClient)
         self.vibeAccount = VibeAccountStore(api: apiClient)
+        self.modelCatalog = ModelCatalogStore(api: apiClient)
         self.statusMessage = StatusMessageStore(api: apiClient)
         self.registry = SettingsRegistryStore(api: apiClient, cache: storage)
         self.playbackVoices = PlaybackVoicesStore(api: apiClient)
