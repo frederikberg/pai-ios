@@ -17,7 +17,7 @@ public enum FeedbackWords {
     public static let problemTitle = "Report a problem"
     public static let problemPlaceholder = "What went wrong?"
     public static let whereGuestProblem =
-        "Something that did not work, or anything you liked or did not like about PAI. A small model sends it where it helps: your own memory, the guest issues the admin works through so it gets fixed, or, when it is about how well PAI works in general, the agent that improves PAI across all accounts."
+        "Say in your own words what went wrong or what you wish for. It goes to the person who looks after your PAI."
     public static let waiting = "A report is kept on this phone and goes out by itself once PAI can take it."
 
     /// Where a report can go, as the composer says it.

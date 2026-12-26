@@ -317,6 +317,12 @@ struct CreateSessionView: View {
                 // has no session to be listed under. Same bubbles, and the same Retry / Put back
                 // in composer / Discard, as a session's own composer.
                 OutboxBubbleStack(sessionID: nil)
+                if let refusal = environment.offer.newChatRefusal {
+                    errorLabel(refusal)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .fixtureFact("newChatRefusal", refusal)
+                }
                 // Ultra-fast and a model of another engine need no Claude credential at all — the ones that
                 // still work while the sign-in gate would otherwise block everything else.
                 if createSession.signInBlocksStart(claudeAuth.auth) {
@@ -921,6 +927,7 @@ struct CreateSessionView: View {
             if case .uploaded = attachment.uploadState { return false }
             return true
         }.map { PaiFileUpload(filename: $0.filename, mimeType: $0.mimeType, data: $0.data) }
+        environment.offer.newChatRefusal = nil
         Task {
             errorMessage = nil
             var held: VoiceRecorderController.HeldSend?

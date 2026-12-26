@@ -537,8 +537,13 @@ final class AppEnvironment {
         let toasts = ToastCenter()
         // A guest's refused ultra-fast message is back in its box; the server's sentence says why,
         // and what they are offered may have changed.
-        outbox.onRefusalReturned = { [weak self, weak toasts] _, message in
-            toasts?.show("\(message) Your message is back in the box.", kind: .error)
+        outbox.onRefusalReturned = { [weak self, weak toasts] refused, message in
+            let told = "\(message) Your message is back in the box."
+            if case .newSession = refused.target {
+                self?.offer.newChatRefusal = told
+            } else {
+                toasts?.show(told, kind: .error)
+            }
             Task { @MainActor [weak self] in await self?.refreshOffer() }
         }
         // In front a toast; otherwise (a retry that ran while the app was away) a local

@@ -722,6 +722,8 @@ if want guest-ultrafast; then
   guest_done
   guest_screen guest-refused -PaiFixtureRoute createSession -PaiFixtureNewSessionType ultrafast \
     -PaiFixtureAutoCreateSession -PaiFixtureRefuseSend
+  fact_assert guest-refused newChatRefusal \
+    "Ultra-fast is paused until 1 September. Your other chats work as usual. Your message is back in the box."
   guest_done
   guest_screen guest-usage-credit -PaiFixtureRoute usage -PaiFixtureCreditPaused
   guest_done
