@@ -194,9 +194,13 @@ struct ComposerBar: View {
             && environment.offer.space == nil
     }
 
-    /// A guest's ultra-fast refusal is about the whole feature, so the words go back in the box.
+    /// A guest's ultra-fast refusal is about the whole feature, and a guest's Mistral send is refused
+    /// once their share is used up, so the words go back in the box.
     private var returnsTextOnRefusal: Bool {
-        !isFeedback && environment.capabilities.isGuest && currentSession?.kind == .ultrafast
+        guard !isFeedback, environment.capabilities.isGuest else { return false }
+        return currentSession?.kind == .ultrafast
+            || SessionModelSwitch.isGuestMistralChat(
+                currentSession, live: transcript.liveStatus[sessionID], isGuest: true)
     }
 
     private var placeholder: String {
