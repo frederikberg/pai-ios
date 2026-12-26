@@ -139,6 +139,25 @@ final class MistralModelsAndUsageTests: XCTestCase {
         XCTAssertEqual(none.map(\.id), ["claude", "vibe"])
     }
 
+    func testThePlansOwnWeekUsedUpIsNamedInThePickerWithItsResetTime() async throws {
+        let decoded = try response()
+        let berlin = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
+        let now = try XCTUnwrap(IsoTimestamp.date(from: "2027-01-01T10:00:00+00:00"))
+        let locale = Locale(identifier: "en_GB")
+        let offer = MistralOffer(
+            available: false, reason: MistralOffer.planUsedUp, until: "2027-01-02T07:21:33+00:00")
+        XCTAssertEqual(
+            ModelPickerSections.offerSentence(offer, now: now, timeZone: berlin, locale: locale),
+            "The Mistral plan’s week is used up until Sat 08:21")
+        let undated = MistralOffer(available: false, reason: MistralOffer.planUsedUp, until: nil)
+        XCTAssertEqual(ModelPickerSections.offerSentence(undated), "The Mistral plan’s week is used up")
+        let plan = decoded.models.filter { $0.billing == "mistral_plan" }
+        XCTAssertTrue(plan.allSatisfy { !ModelPickerSections.isOffered($0, offer: offer) })
+        let sections = ModelPickerSections.make(models: plan, groups: decoded.groups, offer: undated)
+        XCTAssertEqual(
+            sections.first { $0.id == "vibe" }?.unavailableSentence, "The Mistral plan’s week is used up")
+    }
+
     // MARK: The new-session screen
 
     func testTheStartModelIsSelectedOnlyWhenTheServerSaysItCanStart() async throws {
@@ -288,5 +307,29 @@ final class MistralModelsAndUsageTests: XCTestCase {
             GuestMistralBanner.make(
                 isGuest: true, session: SessionFixture.make(model: "opus"), live: nil, catalog: catalog, startModel: nil
             ))
+    }
+
+    func testTheGuestBannerNamesAUsedUpPlanWithItsResetTime() async throws {
+        let planOffer = catalogue.replacingOccurrences(
+            of: #""mistral_offer":{"available":true,"reason":null,"until":null}"#,
+            with:
+                #""mistral_offer":{"available":false,"reason":"plan_used_up","until":"2027-01-02T07:21:33+00:00"}"#)
+        let catalog = SessionModelCatalog(try response(planOffer))
+        let session = SessionFixture.make(model: "vibe:large")
+        let berlin = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
+        let now = try XCTUnwrap(IsoTimestamp.date(from: "2027-01-01T10:00:00+00:00"))
+        let banner = try XCTUnwrap(
+            GuestMistralBanner.make(
+                isGuest: true, session: session, live: nil, catalog: catalog, startModel: nil, now: now,
+                timeZone: berlin, locale: Locale(identifier: "en_GB")))
+        XCTAssertEqual(
+            banner.message,
+            "The Mistral plan’s week is used up until Sat 08:21. Sending here is refused until then; what you type stays in the composer."
+        )
+        XCTAssertEqual(banner.switchTarget, "opus")
+        XCTAssertNil(
+            GuestMistralBanner.make(
+                isGuest: true, session: SessionFixture.make(model: "opus"), live: nil, catalog: catalog,
+                startModel: nil))
     }
 }

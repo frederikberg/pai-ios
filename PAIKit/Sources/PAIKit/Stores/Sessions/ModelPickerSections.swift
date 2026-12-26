@@ -83,7 +83,7 @@ public enum ModelPickerSections {
     }
 
     /// Whether `entry` can be picked right now: a Mistral plan model while the plan is not on offer
-    /// (signed out, the guests' share used up) cannot. A server that sends no offer offers it.
+    /// (signed out, the plan or the guests' share used up) cannot. A server that sends no offer offers it.
     public static func isOffered(_ entry: SessionModelInfo, offer: MistralOffer?) -> Bool {
         entry.billing != "mistral_plan" || offer?.available != false
     }
@@ -94,11 +94,13 @@ public enum ModelPickerSections {
     ) -> String? {
         guard let offer, !offer.available else { return nil }
         switch offer.reason {
-        case MistralOffer.guestShareUsedUp:
-            let until = offer.until.flatMap(IsoTimestamp.date(from:)).map {
+        case MistralOffer.guestShareUsedUp, MistralOffer.planUsedUp:
+            let until: String? = offer.until.flatMap(IsoTimestamp.date(from:)).map {
                 " until " + UsageMoment.text($0, now: now, timeZone: timeZone, locale: locale)
             }
-            return "The guests’ Mistral share is used up" + (until ?? "")
+            let subject =
+                offer.reason == MistralOffer.planUsedUp ? "The Mistral plan’s week" : "The guests’ Mistral share"
+            return subject + " is used up" + (until ?? "")
         case "signed_out": return "Mistral is signed out on the VM"
         case "not_installed": return "Mistral is not set up on the VM"
         default: return "Mistral is not available right now"
