@@ -40,7 +40,7 @@ struct GuestMistralBannerView: View {
 
     private func content(_ banner: GuestMistralBanner) -> some View {
         HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
+            Image(systemName: Sign.warning.symbol)
                 .foregroundStyle(PaiPalette.Semantic.warningText)
             Text(banner.message)
                 .font(PaiTypography.caption.font)

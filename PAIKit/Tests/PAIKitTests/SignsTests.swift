@@ -98,9 +98,11 @@ final class SignsTests: XCTestCase {
     ]
 
     /// Where a reserved symbol stands for something that is not in the vocabulary: the
-    /// administration's pages, and a shared list's people.
+    /// administration's pages, a shared list's people, and the mark of a hidden session (the same
+    /// crossed eye as the web's, which is not a kind of session).
     private static let allowed: Set<String> = [
         "SettingsCategory.swift person.2.fill", "TodoSettingsScreen.swift person.2",
+        "SessionActionsSheet.swift eye.slash", "SessionListView.swift eye.slash", "SessionLinksStrip.swift eye.slash",
     ]
 
     /// The glyphs a person picks for a list or a tag themselves are theirs, not the vocabulary's.
