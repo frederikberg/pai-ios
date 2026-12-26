@@ -882,13 +882,14 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         // Sends with no entry of their own yet ride along at the tail as ordinary rows — see
         // `Message.pendingBubble(sessionId:index:text:)` for why they are synthesised messages
         // rather than a row kind of their own.
-        let serverMessages = TranscriptStore.displayMessages(store.messages[sessionID] ?? [])
+        let serverMessages = TranscriptStore.displayMessages(loadedMessages)
         let displayMessages =
             serverMessages
-            + store.pendingBubbleTexts(sessionId: sessionID, excludingOutboxIds: excludedOutboxIds()).enumerated().map {
-                index, text in
-                Message.pendingBubble(sessionId: sessionID, index: index, text: text)
-            }
+            + asRead(
+                store.pendingBubbleTexts(sessionId: sessionID, excludingOutboxIds: excludedOutboxIds())
+                    .enumerated().map { index, text in
+                        Message.pendingBubble(sessionId: sessionID, index: index, text: text)
+                    })
         let width = measurementWidth()
         guard width > 0 else { return }
         let environment = MeasurementEnvironment(
@@ -1142,6 +1143,16 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
 
     // MARK: - Search: find / locate / reveal / mark
 
+    /// A guest reads their own answers without the labels.
+    var hidesAnswerLabels = false
+
+    /// The session's loaded messages, as this reader reads them.
+    private var loadedMessages: [Message] { asRead(store.messages[sessionID] ?? []) }
+
+    private func asRead(_ messages: [Message]) -> [Message] {
+        hidesAnswerLabels ? messages.map(MessageRouting.withoutAnswerLabels) : messages
+    }
+
     /// Every occurrence of the current query inside `messageId`'s own rendered text, computed
     /// on demand from whatever is already loaded — never a precomputed array over the whole
     /// window, which is exactly the cost this design avoids. `TranscriptSearchIndex` still does
@@ -1151,7 +1162,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// the message is not one `matchedIds` already says matches.
     private func searchHighlights(forMessageId messageId: Int) -> [TranscriptSearchHit] {
         guard searchState.isActive, !searchState.query.isEmpty, searchState.matchedIds.contains(messageId),
-            let message = store.messages[sessionID]?.first(where: { $0.id == messageId })
+            let message = loadedMessages.first(where: { $0.id == messageId })
         else { return [] }
         return TranscriptSearchIndex.hits(in: [message], query: searchState.query).hits
     }
@@ -1250,7 +1261,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             ? []
             : Set(
                 TranscriptSearchIndex.hits(
-                    in: TranscriptStore.displayMessages(store.messages[sessionID] ?? []), query: query
+                    in: TranscriptStore.displayMessages(loadedMessages), query: query
                 )
                 .hits.map(\.messageId))
         searchState.beginFind(instantMatchedIds: instant)
@@ -1309,7 +1320,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         }
 
         let query = searchState.query
-        if !query.isEmpty, let message = store.messages[sessionID]?.first(where: { $0.id == messageId }) {
+        if !query.isEmpty, let message = loadedMessages.first(where: { $0.id == messageId }) {
             let hits = TranscriptSearchIndex.hits(in: [message], query: query).hits
             if !hits.isEmpty {
                 let ordinal = direction == .backward ? hits.count - 1 : 0
@@ -1337,7 +1348,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             beginJump()
             searchState.stepInner(to: ordinal)
             guard let messageId = searchState.currentMessageId,
-                let message = store.messages[sessionID]?.first(where: { $0.id == messageId })
+                let message = loadedMessages.first(where: { $0.id == messageId })
             else { return }
             let hits = TranscriptSearchIndex.hits(in: [message], query: searchState.query).hits
             guard hits.indices.contains(ordinal) else { return }
@@ -2197,6 +2208,8 @@ struct TranscriptCollectionView: UIViewControllerRepresentable {
     var onPullBackIntoComposer: () -> Void = {}
     /// See ``TranscriptCollectionViewController/onForkMessage``.
     var onForkMessage: ((Int) -> Void)? = nil
+    /// See ``TranscriptCollectionViewController/hidesAnswerLabels``.
+    var hidesAnswerLabels = false
 
     func makeUIViewController(context: Context) -> TranscriptCollectionViewController {
         let controller = TranscriptCollectionViewController(
@@ -2207,6 +2220,7 @@ struct TranscriptCollectionView: UIViewControllerRepresentable {
             onPullBackIntoComposer: onPullBackIntoComposer
         )
         controller.onForkMessage = onForkMessage
+        controller.hidesAnswerLabels = hidesAnswerLabels
         return controller
     }
 

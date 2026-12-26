@@ -84,7 +84,8 @@ struct SessionDetailView: View {
                                 savedAt: $0.readPositionSavedAt.flatMap(IsoTimestamp.date(from:)))
                         },
                         onPullBackIntoComposer: { Task { await pullPendingBackIntoComposer() } },
-                        onForkMessage: forkOpener
+                        onForkMessage: forkOpener,
+                        hidesAnswerLabels: environment.capabilities.isGuest
                     )
                     .overlay { TranscriptLoadState(sessionID: sessionID) }
                     .overlay(alignment: .top) { TranscriptOlderPageState(sessionID: sessionID) }
@@ -455,7 +456,8 @@ struct SessionDetailView: View {
                 Button {
                     environment.router.push(.usage)
                 } label: {
-                    if let credit = environment.offer.creditDisplay {
+                    // Silent while there is plenty left: the Usage app has the number.
+                    if let credit = environment.offer.creditDisplay, credit.allowance.isRunningLow {
                         CreditBadge(display: credit)
                     }
                 }

@@ -693,7 +693,7 @@ if want usage-guest; then
   # A guest's Usage app (the guests' share with its explanation, the plan's windows underneath, the
   # warning for a nearly full plan) and the new-session screen's badge with the number and the sign.
   screenshot usage-guest -PaiFixtureRoute usage -PaiFixtureRole guest
-  fact_assert usage-guest usageGuest "62%"
+  fact_assert usage-guest usageGuest "Claude: 38% left this week"
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot usage-guest-badge -PaiFixtureRoute createSession -PaiFixtureRole guest
   fact_assert usage-guest-badge planUsageBadge shown
@@ -712,7 +712,7 @@ if want guest-ultrafast; then
   guest_done() { xcrun simctl terminate "$udid" "$bundle" || true; }
 
   guest_screen guest-new-ultrafast -PaiFixtureRoute createSession -PaiFixtureNewSessionType ultrafast
-  fact_assert guest-new-ultrafast creditBadge "17% left"
+  fact_assert guest-new-ultrafast creditBadge "Ultra-fast: 17% left this month"
   fact_assert guest-new-ultrafast newSessionType ultrafast
   guest_done
   guest_screen guest-new-chat -PaiFixtureRoute createSession -PaiFixtureNewSessionType ultrafast -PaiFixtureUltrafastOff

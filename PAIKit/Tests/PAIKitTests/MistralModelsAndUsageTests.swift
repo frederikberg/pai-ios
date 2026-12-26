@@ -284,7 +284,7 @@ final class MistralModelsAndUsageTests: XCTestCase {
         let now = try XCTUnwrap(IsoTimestamp.date(from: "2027-01-01T10:00:00+00:00"))
         XCTAssertEqual(
             display.stoppedSentence(now: now, timeZone: berlin, locale: Locale(identifier: "en_GB")),
-            "The guests’ Mistral share is used up until Sat 08:21")
+            "Mistral: used up until Sat 08:21")
         XCTAssertTrue(display.alertNote.contains("its week and its month"))
         XCTAssertTrue(PlanBadgeKind.mistral.shows(usage))
         XCTAssertFalse(PlanBadgeKind.none.shows(usage))

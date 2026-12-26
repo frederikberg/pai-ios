@@ -16,6 +16,9 @@ final class ColdStartReadsTests: XCTestCase {
         func pickOpenItem(id: String, pick: String?) async throws -> OpenItem { throw PaiError.transport("unused") }
         func dismissOpenItem(id: String) async throws -> OpenItem { throw PaiError.transport("unused") }
         func todoOpenItem(id: String) async throws -> OpenItem { throw PaiError.transport("unused") }
+        func answerDecision(
+            sessionId: String, number: Int, answer: String, updatedAt: String, clientMessageId: String
+        ) async throws {}
         func reopenOpenItem(id: String) async throws -> OpenItem { throw PaiError.transport("unused") }
         func transferOpenItem(id: String, to target: TransferTarget) async throws -> OpenItem {
             throw PaiError.transport("unused")

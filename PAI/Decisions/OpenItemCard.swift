@@ -44,6 +44,22 @@ struct OpenItemCard: View {
 
     private var store: OpenItemsStore? { environment.connection?.openItems }
 
+    /// A guest with one single answer to give has nothing to mark first: the answer is the button
+    /// and sends itself. The owner batches his answers with what he types.
+    private var sendsOnTap: Bool { environment.capabilities.isGuest && item.singleAnswer != nil }
+
+    private func send(_ answer: String) {
+        guard let store else { return }
+        let item = item
+        let drafts = environment.connection?.drafts
+        Task {
+            guard await store.send(answer, for: item) else { return }
+            if let key = item.owner.draftKey, let label = item.label, let drafts {
+                drafts.setDraftText(key: key, text: AnswerLines.removing([label], from: drafts.draftText(for: key)))
+            }
+        }
+    }
+
     private var draftState: OpenItemDraftState {
         if let measuredDraftState { return measuredDraftState }
         guard let key = item.owner.draftKey, let drafts = environment.connection?.drafts else { return .none }
@@ -164,7 +180,7 @@ struct OpenItemCard: View {
     }
 
     private func answerButton(_ answer: InlineItemLayout.Answer) -> some View {
-        let look = AnswerLook(answer, of: item)
+        let look = AnswerLook(answer, of: item, sendsOnTap: sendsOnTap)
         return Button {
             act(answer)
         } label: {
@@ -224,7 +240,11 @@ struct OpenItemCard: View {
         let item = item
         switch answer {
         case .option(let option):
-            Task { await store.choose(option, for: item) }
+            if sendsOnTap {
+                send(option)
+            } else {
+                Task { await store.choose(option, for: item) }
+            }
         case .ownWords:
             OwnWordsSheet.present(for: item, current: item.ownWords) { (words: String?) in
                 Task { await store.pick(item, words) }
@@ -256,10 +276,11 @@ private struct AnswerLook {
     let muted: Bool
     let identifier: String
 
-    init(_ answer: InlineItemLayout.Answer, of item: OpenItem) {
+    init(_ answer: InlineItemLayout.Answer, of item: OpenItem, sendsOnTap: Bool) {
         switch answer {
         case .option(let option):
-            selected = item.isPicked(option)
+            // The one that sends itself is drawn as a button to press, not as a choice.
+            selected = sendsOnTap || item.isPicked(option)
             dashed = false
             muted = false
             identifier = "option-\(option)"

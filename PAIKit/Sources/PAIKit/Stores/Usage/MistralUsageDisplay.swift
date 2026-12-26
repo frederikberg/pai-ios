@@ -152,9 +152,9 @@ public struct MistralUsageDisplay: Equatable, Sendable {
     }
 }
 
-/// What a guest's screens say of the guests' share of the Mistral week: one number in the colour of
-/// its forecast, a warning sign when the plan itself is nearly full, and the panel's sentences. Unlike
-/// Claude's, Mistral stops at the limit.
+/// What a guest's screens say of the guests' share of the Mistral week: what is left of it in the
+/// colour of its forecast, a warning sign when the plan itself is nearly full, and the panel's
+/// sentences. Unlike Claude's, Mistral stops at the limit.
 public struct GuestMistralDisplay: Equatable, Sendable {
     public let guest: GuestMistralUsage
 
@@ -168,9 +168,9 @@ public struct GuestMistralDisplay: Equatable, Sendable {
     /// Neither a number, a warning nor a stop: the badge draws nothing.
     public var isEmpty: Bool { guest.share == nil && !showsPlanAlert && !isStopped }
 
-    public var percentText: String? { guest.share.map { "\(Int($0.percent.rounded()))%" } }
+    public var allowance: Allowance? { Allowance.mistral(guest) }
 
-    public var tone: UsagePaceTone { guest.share?.level.tone ?? .neutral }
+    public var tone: UsagePaceTone { allowance?.level?.tone ?? .neutral }
 
     private static func word(_ key: String) -> String {
         switch key {
@@ -182,24 +182,19 @@ public struct GuestMistralDisplay: Equatable, Sendable {
 
     private var alertWords: String { guest.planAlert.map(Self.word).joined(separator: " and ") }
 
-    /// `The guests’ Mistral share is used up until Fri 08:21`, the one wording of the picker and the
-    /// usage screen; `nil` while Mistral is on offer.
+    /// `Mistral: used up until Fri 08:21`, the sentence of every place; `nil` while Mistral is on offer.
     public func stoppedSentence(now: Date = Date(), timeZone: TimeZone = .current, locale: Locale = .current)
         -> String?
     {
-        guard isStopped else { return nil }
-        let until = guest.until.flatMap(IsoTimestamp.date(from:)).map {
-            " until " + UsageMoment.text($0, now: now, timeZone: timeZone, locale: locale)
-        }
-        return "The guests’ Mistral share is used up" + (until ?? "")
+        isStopped ? allowance?.sentence(now: now, timeZone: timeZone, locale: locale) : nil
     }
 
     /// The badge's spoken form and what a long press says.
     public func summary(now: Date = Date(), timeZone: TimeZone = .current, locale: Locale = .current) -> String {
         var parts: [String] = []
-        if let stopped = stoppedSentence(now: now, timeZone: timeZone, locale: locale) { parts.append(stopped) }
-        if let share = guest.share {
-            parts.append("Guests have used \(Int(share.percent.rounded()))% of their shared part of the Mistral week")
+        if let allowance { parts.append(allowance.sentence(now: now, timeZone: timeZone, locale: locale)) }
+        if !isStopped, let share = guest.share, let forecast = Allowance.forecastLine(of: share) {
+            parts.append(String(forecast.dropLast()))
         }
         if showsPlanAlert { parts.append("The Mistral plan itself is nearly full: \(alertWords)") }
         return parts.joined(separator: ". ")
@@ -213,12 +208,7 @@ public struct GuestMistralDisplay: Equatable, Sendable {
         "The number’s colour is that forecast: green is on track, yellow and orange are heading for the limit, red is over it."
 
     public func explanation(of share: GuestShare) -> String {
-        "All guests together may use \(Int(share.limitPercent.rounded()))% of the Mistral plan’s week. This bar is how much of that is used, by every guest together, you included. When it is full, Mistral chats stop for the guests until it refills; Claude chats are not affected."
-    }
-
-    public func forecastLine(of share: GuestShare) -> String {
-        guard let forecast = share.forecastPercent else { return "Too early in the week to say where it is heading." }
-        return "At this pace the guests will have used about \(Int(forecast.rounded()))% of it by the reset."
+        "All guests together may use \(Int(share.limitPercent.rounded()))% of the Mistral plan’s week. This bar is how much of that is left for every guest together, you included. When it is used up, Mistral chats stop for the guests until it refills; Claude chats are not affected."
     }
 
     public var alertNote: String {

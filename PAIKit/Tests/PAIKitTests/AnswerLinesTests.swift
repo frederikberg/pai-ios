@@ -33,4 +33,22 @@ final class AnswerLinesTests: XCTestCase {
         XCTAssertEqual(
             AnswerLines.itemAnswers(in: "D4:\n  D5 (x): ok"), ["D5": "ok"], "an empty line answers nothing")
     }
+
+    func testASentMessageOfAnswersAloneIsReadWithoutTheirLabels() {
+        XCTAssertEqual(AnswerLines.withoutLabels("D1 (Which train): ICE 685\n\nS2: Do it"), "ICE 685\nDo it")
+        for kept in ["D1: yes\nAnd a window seat, please", "D1:", "Meet at 9: track 3", ""] {
+            XCTAssertEqual(AnswerLines.withoutLabels(kept), kept)
+        }
+    }
+
+    /// The labels go from the typed words only; the files sent with them stay.
+    func testAnswersSentWithAFileKeepTheFile() {
+        let sent = Message.pendingBubble(
+            sessionId: "s", index: 0, text: "D1: yes\n\n/var/lib/app/.claude/attachments/s/ticket.pdf")
+        let read = MessageRouting.withoutAnswerLabels(sent)
+        let parts = MessageRouting.extractAttachmentPaths(read.content ?? "")
+        XCTAssertEqual(parts.text, "yes")
+        XCTAssertEqual(parts.paths, MessageRouting.extractAttachmentPaths(sent.content ?? "").paths)
+        XCTAssertEqual(parts.paths.count, 1)
+    }
 }

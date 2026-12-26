@@ -566,7 +566,7 @@ struct CreateSessionView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 4)
-                    .fixtureFact("creditBadge", credit.label())
+                    .fixtureFact("creditBadge", credit.label)
                 }
             } else if let current = usage.usage, createSession.planBadgeKind.shows(current) {
                 Button {

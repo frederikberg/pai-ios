@@ -96,50 +96,157 @@ struct UsageView: View {
         .refreshable { await store.load() }
     }
 
-    /// A guest's page: their shared part of the week first, the plan's own windows underneath.
+    /// A guest's page: their own budgets first, the one with the least left ahead and headed by its
+    /// sentence, the plan's own windows underneath.
     private func guestList(_ guest: GuestUsageDisplay?, mistral: GuestMistralDisplay?) -> some View {
-        List {
-            if let credit = environment.offer.creditDisplay {
-                Section {
-                    GuestCreditCard(display: credit).padRowGround()
-                } footer: {
-                    Text(GuestCreditDisplay.note)
-                }
-                .listRowSeparator(.hidden)
-            }
-            if let guest {
-                Section {
-                    GuestShareCard(
-                        display: guest,
-                        title: mistral == nil ? GuestUsageDisplay.shareTitle : GuestUsageDisplay.claudeShareTitle
-                    ).padRowGround()
-                }
-                .listRowSeparator(.hidden)
-            }
-            if let mistral {
-                Section { GuestMistralShareCard(display: mistral).padRowGround() }
-                    .listRowSeparator(.hidden)
+        let credit: GuestCreditDisplay? = environment.offer.creditDisplay
+        let least: Allowance? = Allowance.tightest(Allowance.ofGuest(usage: store.usage, credit: credit?.share))
+        return List {
+            ForEach(guestBudgets(first: least?.budget), id: \.self) { (budget: Allowance.Budget) in
+                budgetSection(budget, least: least?.budget, guest: guest, mistral: mistral, credit: credit)
             }
             if store.rows.isEmpty {
                 Text("Plan usage unknown — no agent has reported recently.")
                     .font(PaiTypography.body.font)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
             } else {
-                Section {
-                    ForEach(store.rows) { row in
-                        UsageRowView(row: row).listRowSeparator(.hidden).padRowGround()
-                    }
-                } header: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(GuestUsageDisplay.underneathTitle)
-                        Text(GuestUsageDisplay.underneathNote).font(.caption).textCase(nil)
-                    }
-                }
+                underneath(least: least)
             }
         }
         .listStyle(.plain)
         .refreshable { await store.load() }
-        .fixtureFact("usageGuest", guest?.percentText ?? "none")
+        .fixtureFact("usageGuest", guest?.allowance?.sentence() ?? "none")
+    }
+
+    private func guestBudgets(first: Allowance.Budget?) -> [Allowance.Budget] {
+        let all: [Allowance.Budget] = [.ultrafast, .claude, .mistral]
+        return all.filter { $0 == first } + all.filter { $0 != first }
+    }
+
+    @ViewBuilder
+    private func budgetSection(
+        _ budget: Allowance.Budget, least: Allowance.Budget?, guest: GuestUsageDisplay?, mistral: GuestMistralDisplay?,
+        credit: GuestCreditDisplay?
+    ) -> some View {
+        let headline: Bool = budget == least
+        if budget == .ultrafast, let credit {
+            Section {
+                GuestCreditCard(display: credit, headline: headline).padRowGround()
+            } footer: {
+                Text(GuestCreditDisplay.note)
+            }
+            .listRowSeparator(.hidden)
+        } else if budget == .claude, let guest {
+            Section {
+                GuestShareCard(
+                    display: guest,
+                    title: mistral == nil ? GuestUsageDisplay.shareTitle : GuestUsageDisplay.claudeShareTitle,
+                    headline: headline
+                ).padRowGround()
+            }
+            .listRowSeparator(.hidden)
+        } else if budget == .mistral, let mistral {
+            Section { GuestMistralShareCard(display: mistral, headline: headline).padRowGround() }
+                .listRowSeparator(.hidden)
+        }
+    }
+
+    private func underneath(least: Allowance?) -> some View {
+        Section {
+            ForEach(store.rows) { (row: UsageRow) in
+                GuestUsageRowView(row: row, headline: Allowance.window(row) == least)
+                    .listRowSeparator(.hidden)
+                    .padRowGround()
+            }
+        } header: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(GuestUsageDisplay.underneathTitle)
+                Text(GuestUsageDisplay.underneathNote).font(.caption).textCase(nil)
+            }
+        }
+    }
+}
+
+/// A guest's budget card heading: the one sentence about it where it has the least left, else its
+/// name and what is left.
+private struct GuestHeading: View {
+    let title: String
+    let allowance: Allowance
+    let headline: Bool
+    let tint: Color
+
+    var body: some View {
+        if headline {
+            Text(allowance.sentence())
+                .font(PaiTypography.panelTitle.font)
+                .monospacedDigit()
+                .foregroundStyle(tint)
+                .accessibilityIdentifier("usage-headline")
+        } else {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(PaiTypography.bodyEmphasized.font)
+                Spacer()
+                Text("\(allowance.percentLeft)% left")
+                    .font(PaiTypography.panelTitle.font)
+                    .monospacedDigit()
+                    .foregroundStyle(tint)
+            }
+        }
+    }
+}
+
+/// A guest's bar is what is left, so it runs out as the budget is used; the tick is what a steady
+/// pace would have left.
+private struct LeftBar: View {
+    let left: Double
+    let tint: Color
+    var tick: Double? = nil
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(PaiPalette.surface500.opacity(0.2))
+                Capsule()
+                    .fill(tint)
+                    .frame(width: geo.size.width * CGFloat(min(max(left, 0), 100) / 100))
+                if let tick {
+                    Rectangle()
+                        .fill(PaiPalette.Semantic.textMuted)
+                        .frame(width: 2, height: 14)
+                        .offset(x: geo.size.width * CGFloat(min(max(tick, 0), 100) / 100) - 1)
+                }
+            }
+        }
+        .frame(height: 14)
+        .accessibilityElement()
+        .accessibilityLabel("\(Int(left.rounded()))% left")
+    }
+}
+
+/// One of the plan's own windows as a guest reads it: what is left of it.
+private struct GuestUsageRowView: View {
+    let row: UsageRow
+    let headline: Bool
+
+    var body: some View {
+        let allowance: Allowance = .window(row)
+        return VStack(alignment: .leading, spacing: 8) {
+            GuestHeading(title: row.guestName, allowance: allowance, headline: headline, tint: row.tone.color)
+            LeftBar(
+                left: Double(allowance.percentLeft),
+                tint: row.tone == .neutral ? PaiPalette.primary500 : row.tone.color, tick: row.steadyLeft)
+            Text(resetLine)
+                .font(PaiTypography.body.font)
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("usage-row-\(row.id)")
+    }
+
+    private var resetLine: String {
+        guard let iso = row.resetsAt, let date = IsoTimestamp.date(from: iso) else { return "Not started" }
+        return "Resets \(date.formatted(date: .abbreviated, time: .shortened))"
     }
 }
 
@@ -147,36 +254,19 @@ struct UsageView: View {
 /// used up. Never an amount of money.
 private struct GuestCreditCard: View {
     let display: GuestCreditDisplay
+    let headline: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(GuestCreditDisplay.title).font(PaiTypography.bodyEmphasized.font)
-                Spacer()
-                Text("\(display.percentLeft)% left")
-                    .font(PaiTypography.panelTitle.font)
-                    .monospacedDigit()
-                    .foregroundStyle(display.tone.color)
-            }
-            bar
-            Text(display.sentence()).font(PaiTypography.body.font)
+            GuestHeading(
+                title: GuestCreditDisplay.title, allowance: display.allowance, headline: headline,
+                tint: display.tone.color)
+            LeftBar(left: Double(display.allowance.percentLeft), tint: display.tone.color)
+            Text(display.cardNote).font(PaiTypography.body.font)
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("usage-credit")
-    }
-
-    /// The fill is what is left, so it runs out as the month is used.
-    private var bar: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(PaiPalette.surface500.opacity(0.2))
-                Capsule()
-                    .fill(display.tone.color)
-                    .frame(width: geo.size.width * CGFloat(min(display.percentLeft, 100)) / 100)
-            }
-        }
-        .frame(height: 14)
     }
 }
 
@@ -185,23 +275,21 @@ private struct GuestCreditCard: View {
 private struct GuestShareCard: View {
     let display: GuestUsageDisplay
     let title: String
+    let headline: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let share = display.guest.share {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(PaiTypography.bodyEmphasized.font)
-                    Spacer()
-                    Text(display.percentText ?? "")
-                        .font(PaiTypography.panelTitle.font)
-                        .monospacedDigit()
+                if let allowance = display.allowance {
+                    GuestHeading(title: title, allowance: allowance, headline: headline, tint: display.tone.color)
+                    LeftBar(left: Double(allowance.percentLeft), tint: display.tone.color)
+                }
+                Text(display.explanation(of: share)).font(PaiTypography.body.font)
+                if let forecast = Allowance.forecastLine(of: share) {
+                    Text(forecast)
+                        .font(PaiTypography.body.font)
                         .foregroundStyle(display.tone.color)
                 }
-                bar(share)
-                Text(display.explanation(of: share)).font(PaiTypography.body.font)
-                Text(display.forecastLine(of: share))
-                    .font(PaiTypography.body.font)
-                    .foregroundStyle(display.tone.color)
                 Text("\(GuestUsageDisplay.colourLegend) \(resetLine(share))")
                     .font(.caption)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
@@ -222,20 +310,6 @@ private struct GuestShareCard: View {
         }
         .padding(.vertical, 6)
         .accessibilityIdentifier("usage-guest-share")
-    }
-
-    private func bar(_ share: GuestShare) -> some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(PaiPalette.surface500.opacity(0.2))
-                Capsule()
-                    .fill(display.tone.color)
-                    .frame(width: geo.size.width * CGFloat(min(max(share.percent, 0), 100) / 100))
-            }
-        }
-        .frame(height: 14)
-        .accessibilityElement()
-        .accessibilityLabel("\(Int(share.percent.rounded()))% of the guests' share used")
     }
 
     private func resetLine(_ share: GuestShare) -> String {
@@ -310,23 +384,23 @@ private struct UsageRowView: View {
 /// card says so, with when it refills.
 private struct GuestMistralShareCard: View {
     let display: GuestMistralDisplay
+    let headline: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let share = display.guest.share {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(GuestMistralDisplay.shareTitle).font(PaiTypography.bodyEmphasized.font)
-                    Spacer()
-                    Text(display.percentText ?? "")
-                        .font(PaiTypography.panelTitle.font)
-                        .monospacedDigit()
+                if let allowance = display.allowance {
+                    GuestHeading(
+                        title: GuestMistralDisplay.shareTitle, allowance: allowance, headline: headline,
+                        tint: display.tone.color)
+                    LeftBar(left: Double(allowance.percentLeft), tint: display.tone.color)
+                }
+                Text(display.explanation(of: share)).font(PaiTypography.body.font)
+                if let forecast = Allowance.forecastLine(of: share) {
+                    Text(forecast)
+                        .font(PaiTypography.body.font)
                         .foregroundStyle(display.tone.color)
                 }
-                bar(share)
-                Text(display.explanation(of: share)).font(PaiTypography.body.font)
-                Text(display.forecastLine(of: share))
-                    .font(PaiTypography.body.font)
-                    .foregroundStyle(display.tone.color)
                 Text("\(GuestMistralDisplay.colourLegend) \(resetLine(share))")
                     .font(.caption)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
@@ -335,7 +409,7 @@ private struct GuestMistralShareCard: View {
                     .font(PaiTypography.body.font)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
             }
-            if let stopped = display.stoppedSentence() {
+            if !headline || display.guest.share == nil, let stopped = display.stoppedSentence() {
                 Label(stopped, systemImage: Sign.warning.symbol)
                     .font(PaiTypography.body.font)
                     .foregroundStyle(PaiPalette.red500)
@@ -352,20 +426,6 @@ private struct GuestMistralShareCard: View {
         }
         .padding(.vertical, 6)
         .accessibilityIdentifier("usage-guest-mistral-share")
-    }
-
-    private func bar(_ share: GuestShare) -> some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(PaiPalette.surface500.opacity(0.2))
-                Capsule()
-                    .fill(display.tone.color)
-                    .frame(width: geo.size.width * CGFloat(min(max(share.percent, 0), 100) / 100))
-            }
-        }
-        .frame(height: 14)
-        .accessibilityElement()
-        .accessibilityLabel("\(Int(share.percent.rounded()))% of the guests' Mistral share used")
     }
 
     private func resetLine(_ share: GuestShare) -> String {
