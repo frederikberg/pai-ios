@@ -19,6 +19,16 @@ public enum SessionModelSwitch {
         pendingAlias(session, live: live) ?? live?.model ?? session.model
     }
 
+    /// Whether a send into `session` is a guest's on a Mistral route, which a guest only ever holds on
+    /// the plan: the server refuses it once the guests' share is used up, so the words go back to the
+    /// composer. Read off the id, since the composer holds no catalogue.
+    public static func isGuestMistralChat(
+        _ session: Session?, live: TranscriptStore.LiveSessionStatus?, isGuest: Bool
+    ) -> Bool {
+        guard isGuest, let session, let alias = currentAlias(session, live: live) else { return false }
+        return SessionModelInfo.engine(forId: alias) == SessionModelInfo.vibeEngine
+    }
+
     /// The session's own name and how it compares with the model the session runs. A switch in
     /// flight has nothing to catch up to yet; the name is the stored one, else the catalogue's
     /// default.

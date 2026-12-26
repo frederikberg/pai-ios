@@ -159,6 +159,33 @@ final class GuestAccessTests: XCTestCase {
         XCTAssertTrue(outbox.entries.isEmpty)
     }
 
+    func testAGuestsMistralChatIsOneWhoseRefusedSendReturnsToTheComposer() {
+        let mistral = SessionFixture.make(model: "vibe:large")
+        let claude = SessionFixture.make(model: "opus")
+        XCTAssertTrue(SessionModelSwitch.isGuestMistralChat(mistral, live: nil, isGuest: true))
+        XCTAssertFalse(SessionModelSwitch.isGuestMistralChat(mistral, live: nil, isGuest: false))
+        XCTAssertFalse(SessionModelSwitch.isGuestMistralChat(claude, live: nil, isGuest: true))
+        XCTAssertFalse(SessionModelSwitch.isGuestMistralChat(nil, live: nil, isGuest: true))
+    }
+
+    func testAGuestsRefusedMistralSendReturnsItsTextAndOtherRefusalsKeepTheirRules() async {
+        let used = PaiError.detail("The guests' Mistral share for this week is used up.", statusCode: 409)
+        let outbox = OutboxStore(api: GuestSender(refusing: used), storage: OutboxInMemoryStorage())
+        var returned: [String] = []
+        outbox.onRefused = { entry, _ in returned.append(entry.text) }
+        outbox.enqueue(OutboxEntry(target: .session(sessionId: "s1"), text: "hello", returnsTextOnRefusal: true))
+        await drain { !returned.isEmpty }
+        XCTAssertEqual(returned, ["hello"])
+        XCTAssertTrue(outbox.entries.isEmpty)
+
+        // An entry that does not ask for it (an owner's, a Claude chat) stays as a failed message.
+        let plain = OutboxStore(api: GuestSender(refusing: used), storage: OutboxInMemoryStorage())
+        plain.enqueue(OutboxEntry(target: .session(sessionId: "s2"), text: "kept"))
+        await drain { plain.entries.first?.state == .failed }
+        XCTAssertEqual(plain.entries.first?.state, .failed)
+        XCTAssertEqual(plain.entries.first?.text, "kept")
+    }
+
     /// A server that does not yet take a report without a session must not lose it.
     func testAReportTheServerCannotTakeYetIsKept() async {
         let sender = GuestSender(
