@@ -71,6 +71,27 @@ final class MistralModelsAndUsageTests: XCTestCase {
         XCTAssertEqual(decoded.ultrafast?.sections.last?.models.first?.payerTag, "MIS")
     }
 
+    func testARouteOptionNamesItsModelWithWhoPays() async throws {
+        let ultrafast = try XCTUnwrap(try response().ultrafast)
+        XCTAssertEqual(ultrafast.optionLabel(provider: "mistral", model: "mistral-large-4-0"), "Mistral Large 4 · MIS")
+        XCTAssertEqual(ultrafast.optionLabel(provider: "anthropic", model: "claude-haiku-5-5"), "Haiku 5.5 · ANT")
+        XCTAssertEqual(ultrafast.optionLabel(provider: "infomaniak", model: "vendor/unlisted"), "unlisted")
+    }
+
+    func testTheMistralApiKeyRowReadsTheConnectionsAndHidesWithoutOne() {
+        let held = ServiceConnection(
+            id: "mistral", label: "Mistral", kind: .model,
+            credential: ConnectionCredential(secret: "mistral_api_key", set: true))
+        let missing = ServiceConnection(
+            id: "mistral", label: "Mistral", kind: .model,
+            credential: ConnectionCredential(secret: "mistral_api_key", set: false))
+        XCTAssertEqual(VibeAccountPresenter.apiKeyText([held]), "Set")
+        XCTAssertEqual(VibeAccountPresenter.apiKeyText([missing]), "Not set")
+        XCTAssertNil(VibeAccountPresenter.apiKeyText(nil))
+        XCTAssertNil(
+            VibeAccountPresenter.apiKeyText([ServiceConnection(id: "mistral", label: "Mistral", kind: .model)]))
+    }
+
     func testAnAnswerFromAnOlderServerStillDecodesAndDrawsOneFlatList() async throws {
         let old =
             #"{"models":[{"id":"opus","effort_levels":["low"]},{"id":"hermes:kimi","effort_levels":[]}],"#

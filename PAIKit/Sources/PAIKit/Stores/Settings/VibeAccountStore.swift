@@ -225,6 +225,16 @@ public enum VibeAccountPresenter {
         return stamp(date, format: "d MMM")
     }
 
+    /// Whether the server holds a key for Mistral's API (ultra-fast sessions and the plan's API
+    /// allowance use it), read from the connections; `nil` while they are unread or list no Mistral key.
+    public static func apiKeyText(_ connections: [ServiceConnection]?) -> String? {
+        guard let credential = connections?.first(where: { $0.id == "mistral" })?.credential else { return nil }
+        return credential.set ? "Set" : "Not set"
+    }
+
+    public static let apiKeyNote =
+        "Ultra-fast sessions on Mistral and the plan's API allowance use it; the Mistral service card holds it."
+
     /// Under the sign-in's age: why an age is all there is to show.
     public static let signedInSinceNote =
         "Mistral does not say when a sign-in ends; PAI checks it daily and asks you to sign in again when it lapses."

@@ -29,6 +29,7 @@ struct NewSessionsSections: View {
         }
     }
 
+    @ViewBuilder
     private var startWith: some View {
         Section {
             ModelChoiceRow(

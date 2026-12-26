@@ -114,6 +114,21 @@ public struct UltraFastSection: Equatable, Sendable, Identifiable {
 }
 
 extension UltraFastCatalog {
+    /// An option of a route's model list: the server's name for it with who pays ("Mistral Small 4 · MIS"),
+    /// so one model at two providers is told apart; the id without its vendor prefix for a model the
+    /// catalogue does not list.
+    public func optionLabel(provider: String, model: String) -> String {
+        let bare: String = Self.lastComponent(model)
+        let entry: UltraFastModelInfo? = models.first { $0.provider == provider && Self.lastComponent($0.id) == bare }
+        guard let entry else { return bare }
+        guard let tag = entry.payerTag else { return entry.displayName }
+        return entry.displayName + " · " + tag
+    }
+
+    private static func lastComponent(_ id: String) -> String {
+        id.split(separator: "/").last.map(String.init) ?? id
+    }
+
     /// The models grouped by payer in the server's order; a model of a payer no group names follows
     /// without a header. A server that sends no groups: one section without a header.
     public var sections: [UltraFastSection] {
