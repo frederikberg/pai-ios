@@ -43,7 +43,7 @@ struct GoesAlongBlock: View {
             }
             .frame(height: min(rowsHeight, Self.maxRowsHeight))
             .scrollBounceBehavior(.basedOnSize)
-            addToMessage
+            addToMessage(store)
         }
         .background(PaiPalette.Semantic.raisedSurface, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PaiPalette.Semantic.borderDefault))
@@ -130,14 +130,12 @@ struct GoesAlongBlock: View {
         }
     }
 
-    @ViewBuilder
-    private var addToMessage: some View {
-        if let items = environment.connection?.openItems.slotItems {
-            HStack {
-                Spacer()
-                AddToMessageButton(items: items, owner: OpenItemOwner(kind: .new), canWrite: true, quiet: true)
-            }
-            .padding(.horizontal, 12)
+    private func addToMessage(_ store: GoesAlongStore) -> some View {
+        let shown = store.reports.flatMap { store.items(inReport: $0.id) } + store.items
+        return HStack {
+            Spacer()
+            AddToMessageButton(items: shown, owner: OpenItemOwner(kind: .new), canWrite: true, quiet: true)
         }
+        .padding(.horizontal, 12)
     }
 }
