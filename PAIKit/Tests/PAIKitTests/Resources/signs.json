@@ -1,0 +1,870 @@
+{
+  "hues": {
+    "blue": {
+      "light": "#2563EB",
+      "dark": "#60A5FA"
+    },
+    "blue-400": {
+      "light": "#60A5FA",
+      "dark": "#60A5FA"
+    },
+    "green": {
+      "light": "#16A34A",
+      "dark": "#22C55E"
+    },
+    "amber": {
+      "light": "#F59E0B",
+      "dark": "#F59E0B"
+    },
+    "red": {
+      "light": "#DC2626",
+      "dark": "#EF4444"
+    },
+    "sky": {
+      "light": "#0EA5E9",
+      "dark": "#38BDF8"
+    },
+    "rose": {
+      "light": "#F43F5E",
+      "dark": "#FB7185"
+    },
+    "violet": {
+      "light": "#6D28D9",
+      "dark": "#C4B5FD"
+    },
+    "teal": {
+      "light": "#0F766E",
+      "dark": "#5EEAD4"
+    },
+    "indigo": {
+      "light": "#4338CA",
+      "dark": "#A5B4FC"
+    },
+    "fuchsia": {
+      "light": "#A21CAF",
+      "dark": "#F0ABFC"
+    },
+    "grey": {
+      "light": "#94A3B8",
+      "dark": "#64748B"
+    }
+  },
+  "signs": [
+    {
+      "id": "app:sessions",
+      "name": "Session",
+      "short": null,
+      "web": "messages-square",
+      "ios": "bubble.left.and.bubble.right",
+      "android": "forum",
+      "hue": "blue"
+    },
+    {
+      "id": "kind:ultrafast",
+      "name": "Ultra-fast",
+      "short": null,
+      "web": "rabbit",
+      "ios": "hare",
+      "android": "ic_hare",
+      "hue": "green"
+    },
+    {
+      "id": "kind:fast",
+      "name": "Fast",
+      "short": null,
+      "web": "zap",
+      "ios": "bolt",
+      "android": null,
+      "hue": "amber"
+    },
+    {
+      "id": "kind:home",
+      "name": "Home",
+      "short": null,
+      "web": "house",
+      "ios": "house",
+      "android": null,
+      "hue": "blue"
+    },
+    {
+      "id": "folder",
+      "name": "Folder",
+      "short": null,
+      "web": "folder",
+      "ios": "folder",
+      "android": "folder",
+      "hue": "neutral"
+    },
+    {
+      "id": "app:computer",
+      "name": "Computer",
+      "short": null,
+      "web": "audio-lines",
+      "ios": "waveform.circle",
+      "android": null,
+      "hue": "blue"
+    },
+    {
+      "id": "app:trainer",
+      "name": "Trainer",
+      "short": null,
+      "web": "graduation-cap",
+      "ios": "graduationcap",
+      "android": null,
+      "hue": "neutral"
+    },
+    {
+      "id": "kind:supervisor",
+      "name": "Supervisor",
+      "short": null,
+      "web": "shield-check",
+      "ios": "checkmark.shield",
+      "android": null,
+      "hue": "neutral"
+    },
+    {
+      "id": "no-memory",
+      "name": "No memory",
+      "short": null,
+      "web": "eye-off",
+      "ios": "eye.slash",
+      "android": "visibility_off",
+      "hue": "neutral"
+    },
+    {
+      "id": "subagents",
+      "name": "Subagents",
+      "short": null,
+      "web": "users",
+      "ios": "person.2",
+      "android": "group",
+      "hue": "neutral"
+    },
+    {
+      "id": "terminal",
+      "name": "Terminal",
+      "short": null,
+      "web": "square-terminal",
+      "ios": "terminal",
+      "android": "terminal",
+      "hue": "neutral"
+    },
+    {
+      "id": "app:scheduler",
+      "name": "Scheduled",
+      "short": null,
+      "web": "calendar-clock",
+      "ios": "calendar.badge.clock",
+      "android": "calendar_clock",
+      "hue": "neutral"
+    },
+    {
+      "id": "transfer",
+      "name": "Transfer",
+      "short": null,
+      "web": "send",
+      "ios": "paperplane",
+      "android": null,
+      "hue": "neutral"
+    },
+    {
+      "id": "apps",
+      "name": "Apps",
+      "short": null,
+      "web": "layout-grid",
+      "ios": "square.grid.2x2",
+      "android": "grid_view",
+      "hue": "neutral"
+    },
+    {
+      "id": "app:quick-actions",
+      "name": "Quick Actions",
+      "short": null,
+      "web": "pointer",
+      "ios": "hand.tap",
+      "android": "touch_app",
+      "hue": "violet"
+    },
+    {
+      "id": "app:todos",
+      "name": "Todos",
+      "short": null,
+      "web": "list-checks",
+      "ios": "checklist",
+      "android": "checklist",
+      "hue": "green"
+    },
+    {
+      "id": "new-todo",
+      "name": "New todo",
+      "short": null,
+      "web": "list-plus",
+      "ios": "text.badge.plus",
+      "android": "playlist_add",
+      "hue": "green"
+    },
+    {
+      "id": "bell",
+      "name": "Notifications",
+      "short": null,
+      "web": "bell",
+      "ios": "bell",
+      "android": "notifications",
+      "hue": "rose",
+      "family": "bell"
+    },
+    {
+      "id": "app:reports",
+      "name": "Reports",
+      "short": null,
+      "web": "file-text",
+      "ios": "doc.text",
+      "android": "description",
+      "hue": "indigo"
+    },
+    {
+      "id": "open-items",
+      "name": "Open items",
+      "short": null,
+      "web": "inbox",
+      "ios": "tray.full",
+      "android": "inbox",
+      "hue": "indigo"
+    },
+    {
+      "id": "app:alarm",
+      "name": "Alarm",
+      "short": null,
+      "web": "alarm-clock",
+      "ios": "alarm",
+      "android": "alarm",
+      "hue": "amber"
+    },
+    {
+      "id": "app:weather",
+      "name": "Weather",
+      "short": null,
+      "web": "cloud-rain",
+      "ios": "cloud.rain",
+      "android": "rainy",
+      "hue": "sky"
+    },
+    {
+      "id": "app:usage",
+      "name": "Usage",
+      "short": null,
+      "web": "gauge",
+      "ios": "gauge.with.dots.needle.33percent",
+      "android": "speed",
+      "hue": "teal"
+    },
+    {
+      "id": "app:magic",
+      "name": "Magic",
+      "short": null,
+      "web": "swords",
+      "ios": null,
+      "android": null,
+      "hue": "fuchsia"
+    },
+    {
+      "id": "app:me",
+      "name": "Me",
+      "short": null,
+      "web": "leaf",
+      "ios": "leaf",
+      "android": null,
+      "hue": "neutral"
+    },
+    {
+      "id": "self-report",
+      "name": "Self-report",
+      "short": null,
+      "web": "pen-line",
+      "ios": "pencil.line",
+      "android": null,
+      "hue": "amber"
+    },
+    {
+      "id": "app:footprint",
+      "name": "Footprint",
+      "short": null,
+      "web": "footprints",
+      "ios": null,
+      "android": null,
+      "hue": "neutral"
+    },
+    {
+      "id": "app:notes",
+      "name": "Notes",
+      "short": null,
+      "web": "sticky-note",
+      "ios": "note.text",
+      "android": null,
+      "hue": "neutral"
+    },
+    {
+      "id": "app:memory",
+      "name": "Memory",
+      "short": null,
+      "web": "brain",
+      "ios": null,
+      "android": null,
+      "hue": "neutral"
+    },
+    {
+      "id": "app:arc",
+      "name": "ARC",
+      "short": null,
+      "web": "workflow",
+      "ios": "point.3.connected.trianglepath.dotted",
+      "android": null,
+      "hue": "neutral"
+    },
+    {
+      "id": "app:canteen",
+      "name": "Canteen",
+      "short": null,
+      "web": "utensils-crossed",
+      "ios": "fork.knife",
+      "android": null,
+      "hue": "neutral"
+    },
+    {
+      "id": "app:browser",
+      "name": "Browser",
+      "short": null,
+      "web": "globe",
+      "ios": "globe",
+      "android": null,
+      "hue": "neutral"
+    },
+    {
+      "id": "app:map",
+      "name": "Map",
+      "short": null,
+      "web": "map",
+      "ios": null,
+      "android": null,
+      "hue": "neutral"
+    },
+    {
+      "id": "settings",
+      "name": "Settings",
+      "short": null,
+      "web": "settings",
+      "ios": "gearshape",
+      "android": "settings",
+      "hue": "neutral"
+    },
+    {
+      "id": "help",
+      "name": "Help",
+      "short": null,
+      "web": "life-buoy",
+      "ios": "lifepreserver",
+      "android": "support",
+      "hue": "neutral"
+    },
+    {
+      "id": "state:starting",
+      "name": "Starting…",
+      "short": "Starting",
+      "web": "dot",
+      "ios": "dot",
+      "android": "dot",
+      "hue": "blue-400"
+    },
+    {
+      "id": "state:working",
+      "name": "Working",
+      "short": null,
+      "web": "ring",
+      "ios": "ring",
+      "android": "ring",
+      "hue": "green"
+    },
+    {
+      "id": "state:done",
+      "name": "Done",
+      "short": null,
+      "web": "dot",
+      "ios": "dot",
+      "android": "dot",
+      "hue": "green"
+    },
+    {
+      "id": "state:blocked",
+      "name": "Waiting on you",
+      "short": "Waiting",
+      "web": "dot+circle-question-mark",
+      "ios": "dot+questionmark.circle.fill",
+      "android": "dot+help",
+      "hue": "amber"
+    },
+    {
+      "id": "state:error",
+      "name": "Needs attention",
+      "short": "Attention",
+      "web": "dot+circle-alert",
+      "ios": "dot+exclamationmark.circle.fill",
+      "android": "dot+error",
+      "hue": "red"
+    },
+    {
+      "id": "state:closed",
+      "name": "Closed",
+      "short": null,
+      "web": "dot",
+      "ios": "dot",
+      "android": "dot",
+      "hue": "grey"
+    },
+    {
+      "id": "pin",
+      "name": "Pinned",
+      "short": "Pin",
+      "web": "pin",
+      "ios": "pin",
+      "android": "keep",
+      "hue": "neutral",
+      "family": "pin"
+    },
+    {
+      "id": "new-session",
+      "name": "Add",
+      "short": "+",
+      "web": "plus",
+      "ios": "plus",
+      "android": "add",
+      "hue": "neutral",
+      "family": "plus"
+    },
+    {
+      "id": "send",
+      "name": "Send",
+      "short": null,
+      "web": "arrow-up",
+      "ios": "arrow.up.circle.fill",
+      "android": "arrow_upward",
+      "hue": "blue"
+    },
+    {
+      "id": "send-now",
+      "name": "Send now",
+      "short": null,
+      "web": "arrow-up-to-line",
+      "ios": "arrow.up.to.line",
+      "android": "vertical_align_top",
+      "hue": "neutral"
+    },
+    {
+      "id": "move-to-background",
+      "name": "Move to background",
+      "short": "Background",
+      "web": "arrow-down-to-line",
+      "ios": "arrow.down.to.line",
+      "android": "vertical_align_bottom",
+      "hue": "neutral"
+    },
+    {
+      "id": "stop",
+      "name": "Stop",
+      "short": null,
+      "web": "square",
+      "ios": "stop.fill",
+      "android": "stop",
+      "hue": "neutral"
+    },
+    {
+      "id": "undo-send",
+      "name": "Undo send",
+      "short": null,
+      "web": "corner-up-left",
+      "ios": "arrow.uturn.backward",
+      "android": "undo",
+      "hue": "neutral"
+    },
+    {
+      "id": "microphone",
+      "name": "Dictate",
+      "short": null,
+      "web": "mic",
+      "ios": "mic",
+      "android": "mic",
+      "hue": "neutral"
+    },
+    {
+      "id": "mute",
+      "name": "Mute",
+      "short": null,
+      "web": "mic-off",
+      "ios": "mic.slash",
+      "android": "mic_off",
+      "hue": "neutral"
+    },
+    {
+      "id": "call",
+      "name": "Call",
+      "short": null,
+      "web": "phone",
+      "ios": "phone",
+      "android": "call",
+      "hue": "neutral"
+    },
+    {
+      "id": "listen",
+      "name": "Listen",
+      "short": null,
+      "web": "play",
+      "ios": "play.fill",
+      "android": "play_arrow",
+      "hue": "neutral"
+    },
+    {
+      "id": "read-replies-aloud",
+      "name": "Read replies aloud",
+      "short": "Read aloud",
+      "web": "headphones",
+      "ios": "headphones",
+      "android": "headphones",
+      "hue": "neutral"
+    },
+    {
+      "id": "take-photo",
+      "name": "Take photo",
+      "short": "Camera",
+      "web": "camera",
+      "ios": "camera",
+      "android": "photo_camera",
+      "hue": "neutral"
+    },
+    {
+      "id": "add-photo",
+      "name": "Add photo",
+      "short": "Photo",
+      "web": "images",
+      "ios": "photo.on.rectangle",
+      "android": "photo_library",
+      "hue": "neutral"
+    },
+    {
+      "id": "add-file",
+      "name": "Add file",
+      "short": "File",
+      "web": "paperclip",
+      "ios": "paperclip",
+      "android": "attach_file",
+      "hue": "neutral"
+    },
+    {
+      "id": "decision",
+      "name": "Question",
+      "short": null,
+      "web": "circle-question-mark",
+      "ios": "questionmark.circle",
+      "android": "help",
+      "hue": "amber"
+    },
+    {
+      "id": "feedback",
+      "name": "Report a problem",
+      "short": null,
+      "web": "message-square-warning",
+      "ios": "exclamationmark.bubble",
+      "android": "feedback",
+      "hue": "amber"
+    },
+    {
+      "id": "plan-alert",
+      "name": "Warning",
+      "short": null,
+      "web": "triangle-alert",
+      "ios": "exclamationmark.triangle.fill",
+      "android": "warning",
+      "hue": "red"
+    },
+    {
+      "id": "lock",
+      "name": "Lock",
+      "short": null,
+      "web": "lock",
+      "ios": "lock",
+      "android": "lock",
+      "hue": "neutral"
+    },
+    {
+      "id": "guest-usage",
+      "name": "Guests' share",
+      "short": "Share",
+      "web": "hourglass",
+      "ios": "hourglass",
+      "android": "hourglass_top",
+      "hue": "neutral"
+    },
+    {
+      "id": "model",
+      "name": "Model",
+      "short": null,
+      "web": "cpu",
+      "ios": "cpu",
+      "android": "memory",
+      "hue": "neutral"
+    },
+    {
+      "id": "close-session",
+      "name": "Close session",
+      "short": "Close",
+      "web": "power",
+      "ios": "power",
+      "android": "power_settings_new",
+      "hue": "neutral"
+    },
+    {
+      "id": "summarise-and-close",
+      "name": "Summarise and close",
+      "short": "Summarise",
+      "web": "minimize-2",
+      "ios": "arrow.down.right.and.arrow.up.left",
+      "android": "close_fullscreen",
+      "hue": "neutral"
+    },
+    {
+      "id": "export-transcript",
+      "name": "Export transcript",
+      "short": "Export",
+      "web": "download",
+      "ios": "square.and.arrow.down",
+      "android": "download",
+      "hue": "neutral"
+    },
+    {
+      "id": "from-here",
+      "name": "Clone or reset from here",
+      "short": "From here",
+      "web": "git-branch",
+      "ios": "arrow.triangle.branch",
+      "android": "call_split",
+      "hue": "neutral"
+    },
+    {
+      "id": "find-by-meaning",
+      "name": "Find by meaning, Describe it",
+      "short": null,
+      "web": "sparkles",
+      "ios": "sparkles",
+      "android": "auto_awesome",
+      "hue": "violet"
+    },
+    {
+      "id": "pause-push",
+      "name": "Pause push",
+      "short": null,
+      "web": "bell-off",
+      "ios": "bell.slash",
+      "android": "notifications_off",
+      "hue": "rose"
+    },
+    {
+      "id": "link",
+      "name": "Link",
+      "short": null,
+      "web": "link",
+      "ios": "link",
+      "android": "link",
+      "hue": "neutral"
+    },
+    {
+      "id": "app:notifications",
+      "name": "Notifications",
+      "short": null,
+      "web": "bell",
+      "ios": "bell",
+      "android": "notifications",
+      "hue": "rose",
+      "family": "bell"
+    },
+    {
+      "id": "desk",
+      "name": "Desk",
+      "short": null,
+      "web": "pin",
+      "ios": "pin",
+      "android": "keep",
+      "hue": "neutral",
+      "family": "pin"
+    },
+    {
+      "id": "welcome",
+      "name": "Welcome",
+      "short": null,
+      "web": "hand",
+      "ios": "hand.wave",
+      "android": "waving_hand",
+      "hue": "neutral"
+    },
+    {
+      "id": "attach",
+      "name": "Add to the message",
+      "short": null,
+      "web": "plus",
+      "ios": "plus",
+      "android": "add",
+      "hue": "neutral",
+      "family": "plus"
+    },
+    {
+      "id": "reminder",
+      "name": "Reminder",
+      "short": null,
+      "web": "bell-ring",
+      "ios": "bell.badge",
+      "android": "notifications_active",
+      "hue": "sky"
+    },
+    {
+      "id": "read",
+      "name": "Read",
+      "short": null,
+      "web": "circle-check",
+      "ios": "checkmark.circle",
+      "android": "check_circle",
+      "hue": "neutral"
+    },
+    {
+      "id": "unread",
+      "name": "Unread",
+      "short": null,
+      "web": "circle",
+      "ios": "circle",
+      "android": "radio_button_unchecked",
+      "hue": "neutral"
+    },
+    {
+      "id": "temporary-note",
+      "name": "Temporary note",
+      "short": null,
+      "web": "notebook-pen",
+      "ios": "note.text.badge.plus",
+      "android": "edit_note",
+      "hue": "neutral"
+    },
+    {
+      "id": "past-messages",
+      "name": "Past messages",
+      "short": null,
+      "web": "message-square",
+      "ios": "text.bubble",
+      "android": "chat",
+      "hue": "neutral"
+    },
+    {
+      "id": "past-recordings",
+      "name": "Past recordings",
+      "short": null,
+      "web": "voicemail",
+      "ios": "recordingtape",
+      "android": "voicemail",
+      "hue": "neutral"
+    },
+    {
+      "id": "grant-secrets",
+      "name": "Grant secrets",
+      "short": null,
+      "web": "key-round",
+      "ios": "key",
+      "android": "key",
+      "hue": "neutral"
+    },
+    {
+      "id": "restore",
+      "name": "Restore earlier version",
+      "short": null,
+      "web": "rotate-ccw",
+      "ios": "arrow.counterclockwise",
+      "android": "replay",
+      "hue": "neutral"
+    },
+    {
+      "id": "end-call",
+      "name": "End call",
+      "short": null,
+      "web": "phone-off",
+      "ios": "phone.down",
+      "android": "call_end",
+      "hue": "neutral"
+    },
+    {
+      "id": "pictures-as-text",
+      "name": "Send pictures as text",
+      "short": null,
+      "web": "scan-text",
+      "ios": "text.viewfinder",
+      "android": "document_scanner",
+      "hue": "neutral"
+    },
+    {
+      "id": "unarchive",
+      "name": "Unarchive",
+      "short": null,
+      "web": "archive-restore",
+      "ios": "tray.and.arrow.up",
+      "android": "unarchive",
+      "hue": "neutral"
+    },
+    {
+      "id": "filter",
+      "name": "Filter",
+      "short": null,
+      "web": "sliders-horizontal",
+      "ios": "slider.horizontal.3",
+      "android": "tune",
+      "hue": "neutral"
+    },
+    {
+      "id": "go-to",
+      "name": "Go to",
+      "short": null,
+      "web": null,
+      "ios": "arrow.right.circle",
+      "android": "arrow_circle_right",
+      "hue": "neutral"
+    },
+    {
+      "id": "voices",
+      "name": "Voices",
+      "short": null,
+      "web": "speech",
+      "ios": "person.wave.2",
+      "android": "record_voice_over",
+      "hue": "neutral"
+    },
+    {
+      "id": "location",
+      "name": "Location",
+      "short": null,
+      "web": "navigation",
+      "ios": "location",
+      "android": "near_me",
+      "hue": "neutral"
+    },
+    {
+      "id": "todo:horizon",
+      "name": "Horizon",
+      "short": null,
+      "web": "circle-dashed",
+      "ios": "circle.dashed",
+      "android": null,
+      "hue": "neutral"
+    },
+    {
+      "id": "skill",
+      "name": "Skill",
+      "short": null,
+      "web": "book-open",
+      "ios": "book",
+      "android": "menu_book",
+      "hue": "neutral"
+    }
+  ]
+}

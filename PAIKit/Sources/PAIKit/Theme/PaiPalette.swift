@@ -284,6 +284,22 @@
             public static let warningBorder = Color("warningBorder")
         }
 
+        /// The hues a session kind, an app or a state wears (``SignHue``), each a light and dark pair.
+        public enum Hue {
+            public static let blue = Color("hueBlue")
+            public static let blue400 = Color("hueBlue400")
+            public static let green = Color("hueGreen")
+            public static let amber = Color("hueAmber")
+            public static let red = Color("hueRed")
+            public static let sky = Color("hueSky")
+            public static let rose = Color("hueRose")
+            public static let violet = Color("hueViolet")
+            public static let teal = Color("hueTeal")
+            public static let indigo = Color("hueIndigo")
+            public static let fuchsia = Color("hueFuchsia")
+            public static let grey = Color("hueGrey")
+        }
+
         /// Vault 4, the compartment of the gated store a grant-all never carries along, mirroring
         /// `index.css`'s `--color-vault4-*` tokens: a name held there is drawn in magenta, so it
         /// cannot be mistaken for an ordinary gated name. Like `Notes`, each pair carries its dark
