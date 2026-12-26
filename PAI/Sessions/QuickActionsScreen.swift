@@ -96,7 +96,9 @@ struct QuickActionsScreen: View {
             guard store.placement(of: .action(.pauseNotifications)) != .hidden else { return }
             await pushDevices?.load()
         }
-        .confirmationDialog("Pause push to this iPhone", isPresented: $choosingPushPause, titleVisibility: .visible) {
+        .confirmationDialog(
+            "Pause notifications on this iPhone", isPresented: $choosingPushPause, titleVisibility: .visible
+        ) {
             ForEach(PushPausePreset.presets(now: Date(), zone: .current)) { preset in
                 Button(preset.label) { Task { await pausePush(until: preset.until) } }
             }

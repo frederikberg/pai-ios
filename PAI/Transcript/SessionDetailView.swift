@@ -354,10 +354,13 @@ struct SessionDetailView: View {
                 Text(reason)
                     .font(PaiTypography.caption.font)
                     .foregroundStyle(PaiPalette.Semantic.errorText)
-                Button("Open terminal") { environment.router.push(.terminal(sessionID: sessionID)) }
-                    .font(PaiTypography.captionEmphasized.font)
-                    .foregroundStyle(PaiPalette.Semantic.errorBannerText)
-                    .accessibilityIdentifier("delivery-failure-open-terminal")
+                // A guest is not steered to the terminal: nothing there helps with a refused send.
+                if !environment.capabilities.isGuest {
+                    Button("Open terminal") { environment.router.push(.terminal(sessionID: sessionID)) }
+                        .font(PaiTypography.captionEmphasized.font)
+                        .foregroundStyle(PaiPalette.Semantic.errorBannerText)
+                        .accessibilityIdentifier("delivery-failure-open-terminal")
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)

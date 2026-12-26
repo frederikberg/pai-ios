@@ -76,7 +76,7 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .searchTodos: "Search todos"
         case .todosSwitcher: "Go to"
         case .todosDesk: "Desk"
-        case .pauseNotifications: "Pause push"
+        case .pauseNotifications: Sign.pausePush.name
         case .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage, .cameraImport:
             appEntry?.title ?? rawValue
         }
@@ -137,9 +137,10 @@ public enum QuickAction: String, CaseIterable, Sendable {
         case .home, .homeCall: .home
         case .ultrafast, .ultrafastCall, .ultrafastCamera: .ultrafast
         case .fastSession, .fastCall: .fast
-        case .me, .findNote, .newNote, .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage,
-            .cameraImport, .todos, .newTodo, .searchTodos, .todosSwitcher, .todosDesk, .pauseNotifications:
-            nil
+        case .todos, .searchTodos: .todos
+        case .newTodo: .newTodo
+        case .notes, .alarm, .weather, .canteen, .scheduler, .openItems, .usage, .cameraImport: appEntry?.sign
+        case .me, .findNote, .newNote, .todosSwitcher, .todosDesk, .pauseNotifications: nil
         }
     }
 

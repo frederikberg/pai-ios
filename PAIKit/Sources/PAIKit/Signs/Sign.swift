@@ -177,7 +177,7 @@ public enum Sign: String, CaseIterable, Sendable {
         case .exportTranscript: Entry("Export transcript", "Export", "square.and.arrow.down", .neutral)
         case .fromHere: Entry("Clone or reset from here", "From here", "arrow.triangle.branch", .neutral)
         case .findByMeaning: Entry("Find by meaning, Describe it", nil, "sparkles", .violet)
-        case .pausePush: Entry("Pause push", nil, "bell.slash", .rose)
+        case .pausePush: Entry("Pause notifications", nil, "bell.slash", .rose)
         case .link: Entry("Link", nil, "link", .neutral)
         case .notificationsApp: Entry("Notifications", nil, "bell", .rose)
         case .desk: Entry("Desk", nil, "pin", .neutral)
