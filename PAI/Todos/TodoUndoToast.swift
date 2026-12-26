@@ -10,10 +10,16 @@ enum TodoUndoToast {
     /// closed.
     static let lifetimeNanos: UInt64 = 8_000_000_000
 
-    /// Returns the toast's id, for a screen that replaces it with its next one.
+    /// Returns the toast's id, for a screen that replaces it with its next one. `undone` runs
+    /// once a change has been taken back.
     @discardableResult
-    static func show(_ text: String, changeId: String, store: TodosStore, toasts: ToastCenter) -> UUID {
-        let action = ToastMessage.Action(label: "Undo") { undo(changeId, store: store, toasts: toasts) }
+    static func show(
+        _ text: String, changeId: String, store: TodosStore, toasts: ToastCenter,
+        undone: (@Sendable @MainActor () async -> Void)? = nil
+    ) -> UUID {
+        let action = ToastMessage.Action(label: "Undo") {
+            undo(changeId, store: store, toasts: toasts, undone: undone)
+        }
         #if DEBUG
             FixtureFacts.shared.record("todosUndoToast", "shown")
         #endif
@@ -21,9 +27,13 @@ enum TodoUndoToast {
     }
 
     /// Takes a change back and says how that went.
-    static func undo(_ changeId: String, store: TodosStore, toasts: ToastCenter) {
+    static func undo(
+        _ changeId: String, store: TodosStore, toasts: ToastCenter,
+        undone: (@Sendable @MainActor () async -> Void)? = nil
+    ) {
         Task { @MainActor in
             let outcome = await store.undo(changeId: changeId)
+            if outcome == .undone { await undone?() }
             guard let message = outcome.message else { return }
             toasts.show(message, kind: outcome == .undone ? .info : .error)
         }
