@@ -37,6 +37,7 @@ struct SettingsCategoryScreen: View {
             if category == .models {
                 await settings.modelRoutes.load()
                 await settings.sessionModels.load()
+                await settings.modelCatalog.load()
             }
             if category == .notifications { await settings.pushDevices.load() }
             if category == .newSessions { await settings.modelCatalog.load() }

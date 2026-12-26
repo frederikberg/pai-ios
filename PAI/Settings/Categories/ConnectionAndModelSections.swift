@@ -10,7 +10,7 @@ struct ProvidersSections: View {
     var body: some View {
         ConnectionCards(
             settings: settings, kinds: [.model, .speech, .search, .subscription])
-        VibeAccountCard(store: settings.vibeAccount)
+        VibeAccountCard(store: settings.vibeAccount, connections: settings.connections)
         RegistryPlaceholder(store: settings.registry)
         ScopedSection(
             title: "Billing", registry: settings.registry, keys: ["anthropic_cycle_day"],
@@ -26,6 +26,7 @@ struct ProvidersSections: View {
 /// the server reports an account at all (the owner, with Vibe installed).
 struct VibeAccountCard: View {
     let store: VibeAccountStore
+    let connections: ConnectionsStore
     @Environment(UsageStore.self) private var usage
 
     var body: some View {
@@ -41,8 +42,22 @@ struct VibeAccountCard: View {
                 }
                 VibeSignInBlock(
                     store: store, accent: PaiPalette.primary500, textColor: PaiPalette.Semantic.textMuted)
+                apiKeyRow
             }
             .task { await usage.refresh() }
+        }
+    }
+
+    @ViewBuilder
+    private var apiKeyRow: some View {
+        if let text = VibeAccountPresenter.apiKeyText(connections.connections) {
+            LabeledContent("Mistral API key") {
+                Text(text).foregroundStyle(PaiPalette.Semantic.textMuted)
+            }
+            .accessibilityIdentifier("vibe-api-key")
+            Text(VibeAccountPresenter.apiKeyNote)
+                .font(PaiTypography.caption.font)
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
         }
     }
 
@@ -357,7 +372,8 @@ struct ModelsSections: View {
                     get: { editing?.id == feature.id ? editing : nil },
                     set: { if $0 == nil { editing = nil } })
             ) { feature in
-                ModelRouteSheet(feature: feature, store: store)
+                ModelRouteSheet(
+                    feature: feature, store: store, catalogue: settings.modelCatalog.catalog.ultrafast)
             }
         } else {
             content.accessibilityIdentifier("model-row-\(feature.id)")
@@ -371,13 +387,16 @@ struct ModelsSections: View {
 private struct ModelRouteSheet: View {
     let feature: ModelFeature
     let store: ModelRoutesStore
+    /// Names and payer tags for the options; absent until the catalogue has loaded.
+    let catalogue: UltraFastCatalog?
 
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ModelRouteDraft
 
-    init(feature: ModelFeature, store: ModelRoutesStore) {
+    init(feature: ModelFeature, store: ModelRoutesStore, catalogue: UltraFastCatalog?) {
         self.feature = feature
         self.store = store
+        self.catalogue = catalogue
         _draft = State(initialValue: ModelRouteDraft(feature: feature))
     }
 
@@ -426,6 +445,10 @@ private struct ModelRouteSheet: View {
         .sheetHeights([.large])
     }
 
+    private func optionLabel(provider: String, model: String) -> String {
+        catalogue?.optionLabel(provider: provider, model: model) ?? model
+    }
+
     @ViewBuilder
     private func stepSection(title: String, forFallback: Bool) -> some View {
         let step = forFallback ? draft.fallbackStep : draft.defaultStep
@@ -446,7 +469,8 @@ private struct ModelRouteSheet: View {
                         get: { step.model }, set: { draft.chooseModel($0, forFallback: forFallback) })
                 ) {
                     ForEach(draft.models(provider: step.provider, forFallback: forFallback), id: \.self) {
-                        Text($0).tag($0)
+                        (model: String) in
+                        Text(optionLabel(provider: step.provider, model: model)).tag(model)
                     }
                 }
                 let efforts = draft.efforts(provider: step.provider, model: step.model, forFallback: forFallback)
