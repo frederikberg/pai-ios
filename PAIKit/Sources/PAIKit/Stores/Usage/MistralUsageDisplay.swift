@@ -152,7 +152,7 @@ public struct MistralUsageDisplay: Equatable, Sendable {
     }
 }
 
-/// What a guest's screens say of the guests' share of the Mistral week: what is left of it in the
+/// What a guest's screens say of the guests' share of the Mistral week: what is used of it in the
 /// colour of its forecast, a warning sign when the plan itself is nearly full, and the panel's
 /// sentences. Unlike Claude's, Mistral stops at the limit.
 public struct GuestMistralDisplay: Equatable, Sendable {
@@ -208,10 +208,10 @@ public struct GuestMistralDisplay: Equatable, Sendable {
         "The number’s colour is that forecast: green is on track, yellow and orange are heading for the limit, red is over it."
 
     public func explanation(of share: GuestShare) -> String {
-        "All guests together may use \(Int(share.limitPercent.rounded()))% of the Mistral plan’s week. This bar is how much of that is left for every guest together, you included. When it is used up, Mistral chats stop for the guests until it refills; Claude chats are not affected."
+        "All guests together may use \(Int(share.limitPercent.rounded()))% of the Mistral plan’s week. This bar is how much of that all guests together have used, you included. When it is used up, Mistral chats stop for the guests until it refills; Claude chats are not affected."
     }
 
     public var alertNote: String {
-        "The Mistral plan itself is nearly full: \(alertWords). Even if the guests’ share has room left, work may slow down or stop for everybody until it resets."
+        "The Mistral plan itself is nearly full: \(alertWords). Even if the guests’ share is not used up, work may slow down or stop for everybody until it resets."
     }
 }

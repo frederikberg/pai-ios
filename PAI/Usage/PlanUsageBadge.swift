@@ -93,7 +93,7 @@ struct PlanUsageBadge: View {
     }
 }
 
-/// A guest's badge: what is left of the guests' share of the week, in the colour of its forecast,
+/// A guest's badge: what is used of the guests' share of the week, in the colour of its forecast,
 /// and a red triangle beside it when the plan itself is nearly full. Draws nothing when it has
 /// neither.
 struct GuestUsageBadge: View {
@@ -156,7 +156,7 @@ struct MistralUsageBadge: View {
     }
 }
 
-/// A guest's badge on a Mistral session: what is left of the guests' share of the Mistral week, and a
+/// A guest's badge on a Mistral session: what is used of the guests' share of the Mistral week, and a
 /// red triangle when the plan itself is nearly full. Mistral stops at the limit, and the sentence
 /// then says until when.
 struct GuestMistralUsageBadge: View {

@@ -1,8 +1,8 @@
 import Foundation
 
 /// What a guest may still use, computed once: every place that speaks of a guest's budget says it
-/// with ``sentence(now:timeZone:locale:)``, always by what is left of it. The web and Android
-/// clients say the same. The owner reads his plan windows as used, so none of this is his.
+/// with ``sentence(now:timeZone:locale:)``, always by what is used of it, as the owner reads his
+/// plan windows. The web and Android clients say the same.
 public struct Allowance: Equatable, Sendable {
     /// In the order in which the first of two equally full budgets is named.
     public enum Budget: Int, Sendable, Comparable {
@@ -14,35 +14,49 @@ public struct Allowance: Equatable, Sendable {
     /// What happens now that the month of ultra-fast is used up.
     public enum Spent: Equatable, Sendable { case economy, paused }
 
-    /// From this share left, in percent, on there is little left.
-    public static let littleLeft = 20
+    /// From this share used, in percent, on much of a budget is used.
+    public static let muchUsed = 80
 
     public let budget: Budget
-    public let percentLeft: Int
+    public let percentUsed: Int
     public let resetsAt: String?
     public let level: UsagePaceLevel?
     /// The model a scoped weekly cap is for.
     public let model: String?
     public let spent: Spent?
+    /// The server's own word that the month of ultra-fast is running out.
+    public let warned: Bool
 
     public init(
-        budget: Budget, percentLeft: Int, resetsAt: String? = nil, level: UsagePaceLevel? = nil,
-        model: String? = nil, spent: Spent? = nil
+        budget: Budget, percentUsed: Int, resetsAt: String? = nil, level: UsagePaceLevel? = nil,
+        model: String? = nil, spent: Spent? = nil, warned: Bool = false
     ) {
         self.budget = budget
-        self.percentLeft = percentLeft
+        self.percentUsed = percentUsed
         self.resetsAt = resetsAt
         self.level = level
         self.model = model
         self.spent = spent
+        self.warned = warned
     }
 
-    /// Rounded up, so "0% left" only ever means nothing is left.
-    public static func percentLeft(of used: Double) -> Int { max(0, Int((100 - used).rounded(.up))) }
+    /// A whole percent whose ends are honest: 0 only when nothing was used, 100 only when it is
+    /// used up.
+    public static func percentUsed(of used: Double) -> Int {
+        if used <= 0 { return 0 }
+        if used >= 100 { return 100 }
+        return min(max(Int(used.rounded()), 1), 99)
+    }
 
-    public var isUsedUp: Bool { percentLeft == 0 || spent != nil }
+    public var isUsedUp: Bool { percentUsed >= 100 || spent != nil }
 
-    public var isRunningLow: Bool { isUsedUp || percentLeft <= Self.littleLeft }
+    /// Whether a place that is quiet otherwise speaks of this budget, and in a warm colour. The
+    /// month of ultra-fast has the server's own verdict; the others go by the share and the pace.
+    public var isMuchUsed: Bool {
+        if isUsedUp { return true }
+        if budget == .ultrafast { return warned }
+        return percentUsed >= Self.muchUsed || level == .over || level == .farOver
+    }
 
     // MARK: The budgets
 
@@ -55,13 +69,13 @@ public struct Allowance: Equatable, Sendable {
             default: nil
             }
         return Allowance(
-            budget: .ultrafast, percentLeft: spent == nil ? percentLeft(of: share.percent) : 0,
-            resetsAt: share.resetsAt, level: share.level, spent: spent)
+            budget: .ultrafast, percentUsed: spent == nil ? percentUsed(of: share.percent) : 100,
+            resetsAt: share.resetsAt, level: share.level, spent: spent, warned: share.state != "ok")
     }
 
     public static func claude(_ share: GuestShare) -> Allowance {
         Allowance(
-            budget: .claude, percentLeft: percentLeft(of: share.percent), resetsAt: share.resetsAt,
+            budget: .claude, percentUsed: percentUsed(of: share.percent), resetsAt: share.resetsAt,
             level: share.level)
     }
 
@@ -70,7 +84,7 @@ public struct Allowance: Equatable, Sendable {
         let open = guest.available != false
         if guest.share == nil && open { return nil }
         return Allowance(
-            budget: .mistral, percentLeft: open ? percentLeft(of: guest.share?.percent ?? 0) : 0,
+            budget: .mistral, percentUsed: open ? percentUsed(of: guest.share?.percent ?? 0) : 100,
             resetsAt: guest.until ?? guest.share?.resetsAt, level: guest.share?.level ?? .farOver)
     }
 
@@ -83,7 +97,7 @@ public struct Allowance: Equatable, Sendable {
             default: .modelWeek
             }
         return Allowance(
-            budget: budget, percentLeft: percentLeft(of: row.utilization), resetsAt: row.resetsAt,
+            budget: budget, percentUsed: percentUsed(of: row.utilization), resetsAt: row.resetsAt,
             level: row.level, model: row.model)
     }
 
@@ -96,9 +110,9 @@ public struct Allowance: Equatable, Sendable {
         return shares.compactMap { $0 } + windows
     }
 
-    /// The one a single line names: the least left, the hard stops first among equals.
+    /// The one a single line names: the most used, the hard stops first among equals.
     public static func tightest(_ allowances: [Allowance]) -> Allowance? {
-        allowances.min { ($0.percentLeft, $0.budget) < ($1.percentLeft, $1.budget) }
+        allowances.min { (-$0.percentUsed, $0.budget) < (-$1.percentUsed, $1.budget) }
     }
 
     // MARK: The words
@@ -113,14 +127,14 @@ public struct Allowance: Equatable, Sendable {
         return formatter.string(from: date)
     }
 
-    /// The one sentence about a budget: what is left, and what happens once nothing is.
+    /// The one sentence about a budget: what is used, and what happens once all of it is.
     public func sentence(now: Date = Date(), timeZone: TimeZone = .current, locale: Locale = .current) -> String {
         if budget == .ultrafast && isUsedUp {
             let day = resetsAt.map { Self.refillDay($0) } ?? "the next month"
             return spent == .paused
                 ? "Ultra-fast: paused until \(day)" : "Ultra-fast: used up, a simpler model until \(day)"
         }
-        // The guests' Claude share stops nothing when it is full, so it only ever says what is left.
+        // The guests' Claude share stops nothing when it is full, so it only ever says what is used.
         if isUsedUp && budget != .claude {
             let name =
                 switch budget {
@@ -134,12 +148,12 @@ public struct Allowance: Equatable, Sendable {
                 + UsageMoment.text(date, now: now, timeZone: timeZone, locale: locale)
         }
         return switch budget {
-        case .ultrafast: "Ultra-fast: \(percentLeft)% left this month"
-        case .claude: "Claude: \(percentLeft)% left this week"
-        case .mistral: "Mistral: \(percentLeft)% left this week"
-        case .fiveHours: "\(percentLeft)% left in these 5 hours"
-        case .week: "\(percentLeft)% left this week"
-        case .modelWeek: "\(model ?? ""): \(percentLeft)% left this week"
+        case .ultrafast: "Ultra-fast: \(percentUsed)% used this month"
+        case .claude: "Claude: \(percentUsed)% used this week"
+        case .mistral: "Mistral: \(percentUsed)% used this week"
+        case .fiveHours: "\(percentUsed)% used in these 5 hours"
+        case .week: "\(percentUsed)% used this week"
+        case .modelWeek: "\(model ?? ""): \(percentUsed)% used this week"
         }
     }
 
@@ -148,6 +162,6 @@ public struct Allowance: Equatable, Sendable {
         if share.percent >= 100 { return nil }
         guard let forecast = share.forecastPercent else { return "Too early in the week to say where it is heading." }
         return forecast <= 100
-            ? "At this pace it lasts until the reset." : "At this pace it runs out before the reset."
+            ? "At this pace it lasts until the reset." : "At this pace it is used up before the reset."
     }
 }

@@ -4,7 +4,7 @@ import PAIKit
 /// tiles go through here.
 @MainActor
 enum NewSessionLaunch {
-    /// Records the launch choice where `CreateSessionView` already looks for one, arms hands-free
+    /// Records the launch choice where `CreateSessionView` looks for one, arms hands-free
     /// dictation or the camera if the caller asks for it, and opens the screen in the Sessions.
     ///
     /// The draft is written locally and pushed to the server without being waited on. A local
@@ -24,7 +24,14 @@ enum NewSessionLaunch {
         // session custom, and it outranks the type, so leaving one in place would launch the
         // wrong thing while the screen showed the right pill.
         drafts.selectWorkingDir(nil)
-        if let type { drafts.selectSessionType(type) }
+        // The screen starts on the default unless a kind is asked for; the draft write tells the
+        // other devices what is being started.
+        if let type {
+            drafts.selectSessionType(type)
+            NewSessionAsk.shared.ask(type)
+        } else {
+            NewSessionAsk.shared.cancel()
+        }
         if call {
             CallModeLaunchRequest.shared.arm()
         } else {

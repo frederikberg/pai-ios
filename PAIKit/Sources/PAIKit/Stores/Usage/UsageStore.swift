@@ -35,9 +35,6 @@ public struct UsageRow: Equatable, Sendable, Identifiable {
         default: "This week, large model (\(model ?? ""))"
         }
     }
-
-    /// Where a steady pace would have left the window now.
-    public var steadyLeft: Double? { linePercent.map { min(max(100 - $0, 0), 100) } }
 }
 
 public enum UsageDisplay {
@@ -64,7 +61,7 @@ public enum UsageDisplay {
     }
 }
 
-/// What a guest's usage screens say, in the words of the web's: what is left of the guests' share in
+/// What a guest's usage screens say, in the words of the web's: what is used of the guests' share in
 /// the colour of its forecast, a warning sign when the plan itself is nearly full, and the panel's
 /// sentences.
 public struct GuestUsageDisplay: Equatable, Sendable {
@@ -104,7 +101,7 @@ public struct GuestUsageDisplay: Equatable, Sendable {
         "A warning sign appears beside the number when the plan itself is nearly full, whatever the guests’ share says."
 
     public func explanation(of share: GuestShare) -> String {
-        "All guests together may use \(Int(share.limitPercent.rounded()))% of the plan’s week. This bar is how much of that is left for every guest together, you included. Nothing stops when it is used up; the bar turns red."
+        "All guests together may use \(Int(share.limitPercent.rounded()))% of the plan’s week. This bar is how much of that all guests together have used, you included. Nothing stops when it is used up; the bar turns red."
     }
 
     /// What the colour means; the reset time is put after it by the screen.
@@ -112,7 +109,7 @@ public struct GuestUsageDisplay: Equatable, Sendable {
         "The number’s colour is that forecast: green is on track, yellow and orange are heading for the limit, red is over it."
 
     public var alertNote: String {
-        "The plan itself is nearly full: \(warning). Even if the guests’ share has room left, work may slow down or stop for everybody until it resets."
+        "The plan itself is nearly full: \(warning). Even if the guests’ share is not used up, work may slow down or stop for everybody until it resets."
     }
 }
 

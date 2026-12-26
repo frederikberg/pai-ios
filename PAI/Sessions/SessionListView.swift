@@ -546,6 +546,47 @@ struct SessionRow: View {
         return SessionMoved.pillText(for: row.session, target: target, machines: machines.allMachines)
     }
 
+    /// The second line: the kind's mark ahead of the rest. At text sizes where the line cannot
+    /// hold both, the rest goes beneath the mark rather than being squeezed out.
+    @ViewBuilder
+    private var metaRow: some View {
+        if let sign = row.session.kindMark {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    KindPill(sign: sign)
+                    metaItems
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    KindPill(sign: sign)
+                    HStack(spacing: 6) { metaItems }
+                }
+            }
+        } else {
+            HStack(spacing: 6) { metaItems }
+        }
+    }
+
+    @ViewBuilder
+    private var metaItems: some View {
+        if row.session.isNoMemory { NoMemoryPill() }
+        if let movedPill {
+            Text(movedPill)
+                .font(PaiTypography.captionEmphasized.font)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(PaiPalette.Semantic.raisedSurface, in: Capsule())
+                .lineLimit(1)
+                .accessibilityIdentifier("session-moved-pill")
+        }
+        if let activity = SessionTimeFormat.text(for: row.lastActivityAt) {
+            Text(activity)
+                .lineLimit(1)
+        }
+        if let counts = row.activityCounts, counts.agents > 0 || counts.tasks > 0 {
+            ActivityBadges(counts: counts)
+        }
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             SessionStateIndicator(dotState: row.dotState, isWorking: row.isWorking)
@@ -583,27 +624,9 @@ struct SessionRow: View {
                     }
                 }
 
-                HStack(spacing: 6) {
-                    if row.session.isNoMemory { NoMemoryPill() }
-                    if let movedPill {
-                        Text(movedPill)
-                            .font(PaiTypography.captionEmphasized.font)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(PaiPalette.Semantic.raisedSurface, in: Capsule())
-                            .lineLimit(1)
-                            .accessibilityIdentifier("session-moved-pill")
-                    }
-                    if let activity = SessionTimeFormat.text(for: row.lastActivityAt) {
-                        Text(activity)
-                            .lineLimit(1)
-                    }
-                    if let counts = row.activityCounts, counts.agents > 0 || counts.tasks > 0 {
-                        ActivityBadges(counts: counts)
-                    }
-                }
-                .font(PaiTypography.caption.font)
-                .foregroundStyle(PaiPalette.Semantic.textMuted)
+                metaRow
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
             }
 
             Spacer()

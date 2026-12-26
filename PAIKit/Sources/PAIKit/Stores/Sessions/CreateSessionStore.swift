@@ -37,7 +37,7 @@ public final class CreateSessionStore {
     /// `preselectedSessionTypeId` so a future change to the default never silently breaks the
     /// fast-specific UI (`resolvedModel`/`resolvedThinking` below, the fast caption in
     /// `ModelPickerSheet`) that has nothing to do with what the screen shows first.
-    public static let fastSessionTypeId = "fast"
+    public nonisolated static let fastSessionTypeId = "fast"
 
     /// The pod-resident worker's own id — what `isUltrafastSelected` checks against. Unlike
     /// `fastSessionTypeId` it is never a ConfigMap entry: it is offered the same way `fast` is,
@@ -339,6 +339,65 @@ public final class CreateSessionStore {
             mistralOffer = response.mistralOffer
             startChoice = response.start
         }
+    }
+
+    // MARK: - What an opening starts on
+
+    /// Puts the kind and folder of one opening of the screen in place, after ``start()``.
+    ///
+    /// `asked` (a tile, a control, a shortcut, a link) wins and keeps whatever text is there. Else
+    /// the draft's choices come back only while the draft holds something: unsent text, an
+    /// attachment, or what `holdsMore` names (a staged file, a running take, things going along).
+    /// Otherwise the opening starts on the default kind with no folder, whatever an earlier one
+    /// left behind. That reset is this screen's own default and is never written to the server.
+    public func open(drafts: DraftStore, asked: String?, holdsMore: Bool) {
+        let persisted = drafts.draft(for: DraftKey.newSession)
+        if let asked {
+            selectWorkingDir(nil)
+            selectSessionType(asked)
+            dropUnofferedType()
+            drafts.selectWorkingDir(nil)
+            if let selectedSessionTypeId { drafts.selectSessionType(selectedSessionTypeId) }
+            return
+        }
+        let holdsSomething =
+            holdsMore || !persisted.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !persisted.attachments.isEmpty
+        if holdsSomething {
+            restore(persisted, drafts: drafts)
+            return
+        }
+        workingDir = nil
+        selectedSessionTypeId = nil
+        selectedModel = nil
+        selectedThinking = nil
+        applyPreselectionIfNeeded()
+        drafts.applyDefaults {
+            $0.sessionType = nil
+            $0.workingDir = nil
+        }
+    }
+
+    /// The draft's choices over the preselection. A directory implies the Custom type
+    /// (``selectWorkingDir(_:)`` sets both), so it is enough on its own.
+    private func restore(_ persisted: DraftEntry, drafts: DraftStore) {
+        guard isGuest else {
+            if let workingDir = persisted.workingDir {
+                selectWorkingDir(workingDir)
+            } else if let sessionType = persisted.sessionType {
+                selectSessionType(sessionType)
+            }
+            return
+        }
+        // A guest's folder sits beside their type, and a type they are not offered (ultra-fast
+        // switched off since it was chosen) gives way to their own chat.
+        if let sessionType = persisted.sessionType { selectSessionType(sessionType) }
+        if let workingDir = persisted.workingDir { selectWorkingDir(workingDir) }
+        dropUnofferedType()
+        guard let id = selectedSessionTypeId, persisted.sessionType != nil, id != persisted.sessionType else {
+            return
+        }
+        drafts.selectSessionType(id)
     }
 
     /// Call again whenever `MachineStore.machines` may have just changed. This store has no

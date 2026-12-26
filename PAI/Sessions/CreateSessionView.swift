@@ -104,6 +104,8 @@ struct CreateSessionView: View {
     /// An embedded composer reacts only to a session its own send created, never to one made on the
     /// New Session screen above it.
     @State private var awaitingCreated = false
+    /// A message has left from this opening, which emptied the draft's choices.
+    @State private var hasSent = false
 
     var body: some View {
         root
@@ -113,6 +115,7 @@ struct CreateSessionView: View {
                 handleCreated()
             }
             .task { await prepare() }
+            .onChange(of: NewSessionAsk.shared.requests) { answerAsk() }
             .onChange(of: vibeAccount.signInRevision) { Task { await createSession?.reloadModels() } }
             #if DEBUG
                 .task { await autoCreate() }
@@ -202,18 +205,21 @@ struct CreateSessionView: View {
         store.isGuest = isGuest
         Task { await environment.refreshOffer() }
         if isEmbedded {
-            // Starts where the New Session draft already stands; the one-shot requests below belong
-            // to the screen itself and stay for it.
+            // The New Session draft, on the same rule as the screen itself; the one-shot requests
+            // below belong to that screen and stay for it.
             await machines.refresh()
             await store.start()
             await drafts.syncFromServer()
-            _ = restoreLaunchChoice(store)
+            store.open(drafts: drafts, asked: nil, holdsMore: holdsMore)
             return
         }
         // Back on a take that kept recording: the same composition carries on, on the choices
         // it was started with. A take that ended meanwhile is an ordinary new opening.
         let kept = NewSessionReturn.shared.consume()
         let resumed = isRecordingHere(connection.voice) ? kept : nil
+        let asked = takeAsk()
+        // An asked kind stands at once rather than after the reads below.
+        if let asked { store.selectSessionType(asked) }
         // Freshest possible online/offline picture at the moment stakes are highest: a
         // session about to launch on whichever machine turns out to be reachable.
         await machines.refresh()
@@ -222,7 +228,8 @@ struct CreateSessionView: View {
         if let machine = resumed?.machine, machines.launchableMachines.contains(where: { $0.slug == machine }) {
             store.selectMachine(machine)
         }
-        let persisted = restoreLaunchChoice(store)
+        let persisted = drafts.draft(for: DraftKey.newSession)
+        store.open(drafts: drafts, asked: asked, holdsMore: holdsMore)
         // Model and effort belong to one creation: every opening starts on Default, and the
         // persisted pair is cleared (which also drops the effort) so the previous session's choice cannot come back.
         if resumed != nil {
@@ -269,32 +276,26 @@ struct CreateSessionView: View {
         }
     }
 
-    /// A persisted launch choice — restored after a relaunch, or set by a home-screen shortcut
-    /// ahead of navigating here — wins over the preselection `store.start()` just applied.
-    /// `workingDir` implies `sessionType == "custom"` already (`selectWorkingDir` sets both), so
-    /// restoring it alone is enough; a plain type restores through its own setter.
-    private func restoreLaunchChoice(_ store: CreateSessionStore) -> DraftEntry {
-        let persisted = drafts.draft(for: DraftKey.newSession)
-        if store.isGuest {
-            restoreGuestChoice(store, persisted)
-        } else if let workingDir = persisted.workingDir {
-            store.selectWorkingDir(workingDir)
-        } else if let sessionType = persisted.sessionType {
-            store.selectSessionType(sessionType)
-        }
-        return persisted
+    /// The kind a tile, control, shortcut or link named for this opening.
+    private func takeAsk() -> String? {
+        #if DEBUG
+            if PaiFixtureLaunch.isEnabled(), let type = PaiFixtureLaunch.requestedNewSessionType() { return type }
+        #endif
+        return NewSessionAsk.shared.consume()
     }
 
-    /// A guest's folder sits beside their type, and a type they are not offered (ultra-fast
-    /// switched off since it was chosen) gives way to their own chat.
-    private func restoreGuestChoice(_ store: CreateSessionStore, _ persisted: DraftEntry) {
-        if let sessionType = persisted.sessionType { store.selectSessionType(sessionType) }
-        if let workingDir = persisted.workingDir { store.selectWorkingDir(workingDir) }
-        store.dropUnofferedType()
-        guard let id = store.selectedSessionTypeId, persisted.sessionType != nil, id != persisted.sessionType else {
-            return
-        }
-        drafts.selectSessionType(id)
+    /// A tile or link used while this screen is already up.
+    private func answerAsk() {
+        guard !isEmbedded, let createSession, let type = NewSessionAsk.shared.consume() else { return }
+        createSession.open(drafts: drafts, asked: type, holdsMore: false)
+    }
+
+    /// What makes this a message being put together beyond the draft's own text and attachments.
+    private var holdsMore: Bool {
+        guard let connection = environment.connection else { return false }
+        if !stagedAttachments.isEmpty || connection.goesAlong.holdsSomething { return true }
+        return isRecordingHere(connection.voice)
+            || connection.voice.sendWaitsOnTake(draftKey: DraftKey.newSession)
     }
 
     #if DEBUG
@@ -440,6 +441,9 @@ struct CreateSessionView: View {
 
     private func adoptDraftChoice(_ createSession: CreateSessionStore) {
         let entry = drafts.draft(for: DraftKey.newSession)
+        // The draft a send emptied says nothing about the choices on screen: this opening keeps them,
+        // so nothing moves under a message still queued or one that comes back refused.
+        if hasSent, !isEmbedded, entry.sessionType == nil, entry.workingDir == nil { return }
         createSession.adopt(sessionType: entry.sessionType, workingDir: entry.workingDir)
     }
 
@@ -543,32 +547,19 @@ struct CreateSessionView: View {
     // MARK: - Welcome header
 
     private func welcomeHeader(_ createSession: CreateSessionStore) -> some View {
-        let isGuestUltrafast: Bool = createSession.isGuest && createSession.isUltrafastSelected
-        let invitation: String = isGuestUltrafast ? "Quick answers, with web search" : "What would you like to work on?"
+        let spendsMonth: Bool = createSession.isGuest && createSession.isUltrafastSelected
         return VStack(spacing: 4) {
             Text("New Session")
                 .font(PaiTypography.screenTitle.font)
                 .foregroundStyle(PaiPalette.Semantic.textStrong)
-            Text(invitation)
+            Text("What would you like to work on?")
                 .font(PaiTypography.body.font)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
             // The same figures an open session shows, from the same store, so the plan's headroom
             // is known before the session starts. Tapping opens the Usage app, as in a session.
-            // A guest's ultra-fast chat spends their month instead of the plan.
-            if isGuestUltrafast {
-                if let credit = environment.offer.creditDisplay {
-                    Button {
-                        environment.router.push(.usage)
-                        dismiss()
-                    } label: {
-                        CreditBadge(display: credit)
-                            .font(PaiTypography.caption.font)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 4)
-                    .fixtureFact("creditBadge", credit.label)
-                }
-            } else if let current = usage.usage, createSession.planBadgeKind.shows(current) {
+            // A guest's ultra-fast chat spends their month instead of the plan; the strip above
+            // the composer says how much of it is used.
+            if !spendsMonth, let current = usage.usage, createSession.planBadgeKind.shows(current) {
                 Button {
                     environment.router.push(.usage)
                     dismiss()
@@ -812,13 +803,19 @@ struct CreateSessionView: View {
                 builtinCommand: SkillComposer.builtinCommand(text: text, liveTake: liveTakeOwnsBox(voiceController)),
                 onFix: { item in fixSkillMention(item, createSession, voiceController) })
 
+            // Directly above the box, so what kind of chat is about to start stays in sight with the
+            // keyboard up. The default kind has none.
+            if createSession.isUltrafastSelected {
+                ultrafastStrip(createSession)
+            }
+
             // Same left-to-right order as `ComposerBar`: field, plus, mic, send. Two composers
             // that look alike and put their controls in different places is worse than either
             // arrangement on its own.
             HStack(alignment: .bottom, spacing: 8) {
                 ComposerTextEditor(
                     text: textBinding(voiceController: voiceController), height: $textHeight,
-                    placeholder: placeholder,
+                    placeholder: composerPlaceholder(createSession),
                     scrollToTailOnNextUpdate: $scrollToTailOnNextUpdate,
                     onPasteImages: { images in stagePastedImages(images, voiceController: voiceController) },
                     skillNames: skillNames(createSession),
@@ -928,6 +925,17 @@ struct CreateSessionView: View {
         .background(.bar)
     }
 
+    private func composerPlaceholder(_ createSession: CreateSessionStore) -> String {
+        createSession.isUltrafastSelected ? "Ask a quick question" : placeholder
+    }
+
+    private func ultrafastStrip(_ createSession: CreateSessionStore) -> some View {
+        UltrafastStrip(credit: createSession.isGuest ? environment.offer.creditDisplay : nil) {
+            environment.router.push(.usage)
+            dismiss()
+        }
+    }
+
     private func sendButton(_ createSession: CreateSessionStore, _ voiceController: VoiceRecorderController)
         -> some View
     {
@@ -1021,6 +1029,7 @@ struct CreateSessionView: View {
             settings.saveSentMessage(messageText)
         }
         awaitingCreated = isEmbedded
+        hasSent = true
         createSession.enqueueSend(
             message: messageText, files: files, draftAttachmentIds: uploadedAttachmentIds,
             supersededUploadIds: supersededUploadIds, outbox: outbox,
@@ -1272,6 +1281,16 @@ private struct SessionTypeCard: View {
     let isSelected: Bool
     let action: () -> Void
 
+    /// The kind's own hue for a kind that is marked wherever its chats appear.
+    private var hue: Color? {
+        guard let sign = type.kindSign, sign == .ultrafast || sign == .fast else { return nil }
+        return sign.color
+    }
+
+    private var selectedBackground: Color {
+        hue?.opacity(0.12) ?? PaiPalette.Semantic.accentBackground
+    }
+
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
@@ -1279,18 +1298,20 @@ private struct SessionTypeCard: View {
                     .frame(height: 34)
                 Text(type.name)
                     .font(PaiTypography.captionEmphasized.font)
-                    .foregroundStyle(PaiPalette.Semantic.textPrimary)
+                    .foregroundStyle(
+                        isSelected ? hue ?? PaiPalette.Semantic.textPrimary : PaiPalette.Semantic.textPrimary
+                    )
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, minHeight: 76)
             .padding(8)
             .background(
-                isSelected ? PaiPalette.Semantic.accentBackground : PaiPalette.Semantic.raisedSurface,
+                isSelected ? selectedBackground : PaiPalette.Semantic.raisedSurface,
                 in: RoundedRectangle(cornerRadius: 12)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(isSelected ? PaiPalette.primary500 : .clear, lineWidth: 1.5)
+                    .strokeBorder(isSelected ? hue ?? PaiPalette.primary500 : .clear, lineWidth: 1.5)
             )
         }
         .buttonStyle(.plain)

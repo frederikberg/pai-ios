@@ -141,6 +141,12 @@ public final class GoesAlongStore {
         return line
     }
 
+    /// Whether a message is being put together with these: something is on it, is on its way to it,
+    /// or the folder it brought is in the draft.
+    public var holdsSomething: Bool {
+        !things.isEmpty || !changes.isEmpty || (carried != nil && draft.workingDir == carried)
+    }
+
     /// Reads the slot again. Best-effort: a failed read keeps what was shown.
     public func refresh() async {
         await awaitKnown()

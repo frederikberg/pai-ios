@@ -104,7 +104,9 @@ The apps have one order, the person's `app_order` setting, shared with the web: 
 
 ## Guests
 
-A guest starts only what the server offers them, so a type the owner switches off leaves every screen. Their Quick Actions start on a layout of their own (Session, Ultra-fast, Camera, Todos, New todo, Weather, Alarm), Edit Quick Actions lists only what they can use, and a long press on the app icon adds Ultra-fast and Quick Actions. Where ultra-fast is kept among several spaces they say which, with who reads it named. The month's allowance shows as a percentage, never money, on the new-session screen, in the chat's header and in Usage; a refused message goes back into the box. Settings has Report a problem, which needs no session.
+An Ultra-fast or Fast session carries its sign and name on its row in the list and at the top of its chat, and New session says in a strip above the message box what an Ultra-fast chat is. Each opening of New session starts on the default kind; a chosen kind comes back only with a message that is still being written, or when a tile, control, shortcut or link names it.
+
+A guest starts only what the server offers them, so a type the owner switches off leaves every screen. Their Quick Actions start on a layout of their own (Session, Ultra-fast, Camera, Todos, New todo, Weather, Alarm), Edit Quick Actions lists only what they can use, and a long press on the app icon adds Ultra-fast and Quick Actions. Where ultra-fast is kept among several spaces they say which, with who reads it named. The month's allowance shows as a percentage, never money, above the message box of a new Ultra-fast chat, in Usage, and in the chat's header from the month's warning on. Every budget, the owner's too, is said as what is used of it. A refused message goes back into the box. Settings has Report a problem, which needs no session.
 
 ## Signs
 

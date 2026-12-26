@@ -34,7 +34,7 @@ public struct GuestCredit: Codable, Sendable, Equatable {
     }
 }
 
-/// A guest's allowance in words: how much of the month is left.
+/// A guest's allowance in words: how much of the month is used.
 public struct GuestCreditDisplay: Equatable, Sendable {
     public let share: GuestCreditShare
 
@@ -42,9 +42,7 @@ public struct GuestCreditDisplay: Equatable, Sendable {
 
     public var allowance: Allowance { .ultrafast(share) }
 
-    public var percentLeft: Int { Allowance.percentLeft(of: share.percent) }
-
-    public var tone: UsagePaceTone { share.state == "ok" ? .green : share.level.tone }
+    public var tone: UsagePaceTone { share.level.tone }
 
     /// The few words of the header and of the new-session screen.
     public var label: String { allowance.sentence() }
@@ -60,7 +58,7 @@ public struct GuestCreditDisplay: Equatable, Sendable {
         return switch share.state {
         case "paused": "Ultra-fast is paused until \(day). Your other chats work as usual."
         case "economy": "This month's Ultra-fast is used up. A simpler model answers until \(day)."
-        default: "\(percentLeft)% of this month's Ultra-fast is left. It refills on \(day)."
+        default: "\(allowance.percentUsed)% of this month's Ultra-fast is used. It refills on \(day)."
         }
     }
 

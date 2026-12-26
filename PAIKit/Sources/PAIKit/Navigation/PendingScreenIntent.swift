@@ -27,6 +27,45 @@ public final class CameraLaunchRequest {
     }
 }
 
+/// The kind of session a tile, a control, a shortcut or a link names for the next opening of the
+/// new-session screen. It wins over the default and over what the draft holds, for that one opening.
+///
+/// One-shot, for the reason ``CallModeLaunchRequest`` is, and short-lived: a request no screen
+/// answered must not choose the kind of a later visit.
+@MainActor
+@Observable
+public final class NewSessionAsk {
+    public static let shared = NewSessionAsk()
+
+    /// Long enough for a cold start and a sign-in's first answers.
+    public static let lifetime: TimeInterval = 60
+
+    /// Moves with every request, for a screen that is already showing to react to.
+    public private(set) var requests = 0
+    @ObservationIgnored private var asked: (type: String, until: Date)?
+    @ObservationIgnored private let now: () -> Date
+
+    public init(now: @escaping () -> Date = { Date() }) {
+        self.now = now
+    }
+
+    public func ask(_ type: String) {
+        asked = (type, now().addingTimeInterval(Self.lifetime))
+        requests += 1
+    }
+
+    /// The asked kind, at most once per ``ask(_:)`` and only while the request is fresh.
+    public func consume() -> String? {
+        defer { asked = nil }
+        guard let asked, now() <= asked.until else { return nil }
+        return asked.type
+    }
+
+    public func cancel() {
+        asked = nil
+    }
+}
+
 /// A new session that is meant to become a call the moment it exists.
 ///
 /// A one-shot side channel rather than a field on ``Route/createSession``, for the same reason

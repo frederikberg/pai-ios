@@ -237,8 +237,19 @@ public final class OutboxStore {
         }
         onRefused = { [weak drafts] entry, textInDraft in
             guard !textInDraft, let drafts else { return }
+            Self.restoreChoices(of: entry, into: drafts)
             Self.putBack([entry.text], into: drafts, key: entry.draftKey)
         }
+    }
+
+    /// A first message that comes back unsent brings the kind it was to start: sent again it must
+    /// not start another one. A message already being typed keeps its own choices.
+    private static func restoreChoices(of entry: OutboxEntry, into drafts: DraftStore) {
+        guard case .newSession(_, let sessionType, let workingDir, _, _) = entry.target,
+            drafts.draft(for: entry.draftKey).text.isEmpty
+        else { return }
+        if let sessionType { drafts.selectSessionType(sessionType) }
+        if let workingDir { drafts.selectWorkingDir(workingDir, keepingType: sessionType != nil) }
     }
 
     /// Writes pulled-back texts into a composer: newline-joined, ahead of whatever is already
@@ -267,6 +278,7 @@ public final class OutboxStore {
     /// files are staged again, and the entry is gone.
     public func putBackInComposer(id: String, drafts: DraftStore) {
         guard let entry = entries.first(where: { $0.id == id }) else { return }
+        Self.restoreChoices(of: entry, into: drafts)
         Self.putBack([entry.text], into: drafts, key: entry.draftKey)
         returnFiles(of: entry)
         discard(id: id)

@@ -479,6 +479,13 @@ public struct Session: Codable, Sendable, Equatable, Identifiable {
     public let noMemory: Bool?
     /// ``noMemory`` with the absent case read as an ordinary session.
     public var isNoMemory: Bool { noMemory ?? false }
+
+    /// The mark a list row and a chat's header carry for a session of a special kind; an ordinary
+    /// session has none.
+    public var kindMark: Sign? {
+        if kind == .ultrafast { return .ultrafast }
+        return sessionType == CreateSessionStore.fastSessionTypeId ? .fast : nil
+    }
     /// The conversation ended without anyone closing it (a crash, `/exit`, a VM that went down) and
     /// has not been resumed since. A no-memory session in this state keeps a grace period in
     /// which Resume still works. `nil` from a backend that predates the field, read as `false`.

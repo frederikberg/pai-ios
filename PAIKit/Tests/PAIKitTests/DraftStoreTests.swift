@@ -329,7 +329,7 @@ final class DraftStoreTests: XCTestCase {
         let other = listedDraftStore(api: fake, scheduler: InstantDraftScheduler())
         fake.remoteDrafts = [
             Draft(
-                key: DraftKey.newSession, text: "", sessionType: "home", workingDir: nil, noMemory: true,
+                key: DraftKey.newSession, text: "abc", sessionType: "home", workingDir: nil, noMemory: true,
                 updatedAt: nil, version: 3)
         ]
         await other.syncFromServer()

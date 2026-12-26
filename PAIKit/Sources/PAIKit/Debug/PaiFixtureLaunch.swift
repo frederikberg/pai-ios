@@ -106,7 +106,7 @@
         }
 
         /// The session type `-PaiFixtureNewSessionType <id>` chooses on the new-session screen, as
-        /// the draft a previous visit left would.
+        /// a tile that names it would.
         public static func requestedNewSessionType(arguments: [String] = ProcessInfo.processInfo.arguments)
             -> String?
         {
@@ -421,7 +421,17 @@
             arguments.contains("-PaiFixtureCreditPaused")
         }
 
-        /// `-PaiFixtureUltrafastSession`: the corpus session is a guest's ultra-fast chat.
+        /// `-PaiFixtureCreditFresh`: a guest has hardly used the month of ultra-fast.
+        public static func creditFresh(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains("-PaiFixtureCreditFresh")
+        }
+
+        /// `-PaiFixtureNewSessionEmpty`: nothing is typed or chosen in the new-session draft.
+        public static func newSessionEmpty(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains("-PaiFixtureNewSessionEmpty")
+        }
+
+        /// `-PaiFixtureUltrafastSession`: the corpus session is an ultra-fast chat.
         public static func ultrafastSession(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
             arguments.contains("-PaiFixtureUltrafastSession")
         }
