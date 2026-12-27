@@ -145,7 +145,7 @@ struct TodoDayRows: View {
     private static func entryLine(kind: String, by: String) -> String {
         let what: String =
             switch kind {
-            case "dropped": "Dropped"
+            case "dropped": "Won't do"
             case "skipped": "Skipped"
             default: "Done"
             }

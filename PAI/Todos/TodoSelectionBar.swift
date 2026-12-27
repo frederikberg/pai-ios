@@ -70,7 +70,7 @@ struct TodoSelectionBar: View {
                 action(reopens ? "Reopen" : "Complete", "checkmark.circle") { onAction(TodoBulk.Action.complete) }
                 action("Desk", "pin") { onAction(TodoBulk.Action.desk) }
                 pickerAction("Day", TodoPicker.when)
-                pickerAction("Horizon", TodoPicker.horizon)
+                pickerAction("How soon", TodoPicker.horizon)
                 pickerAction("Tag", TodoPicker.tags)
                 pickerAction("Move", TodoPicker.more)
                 action("Delete", "trash", tint: PaiPalette.Semantic.errorText) { onAction(TodoBulk.Action.delete) }

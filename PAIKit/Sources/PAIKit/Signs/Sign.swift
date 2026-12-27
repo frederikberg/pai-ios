@@ -205,7 +205,7 @@ public enum Sign: String, CaseIterable, Sendable {
         case .voices: Entry("Voices", nil, "person.wave.2", .neutral)
         case .location: Entry("Location", nil, "location", .neutral)
         case .skill: Entry("Skill", nil, "book", .neutral)
-        case .horizon: Entry("Horizon", nil, "circle.dashed", .neutral)
+        case .horizon: Entry("How soon", nil, "circle.dashed", .neutral)
         }
     }
 
