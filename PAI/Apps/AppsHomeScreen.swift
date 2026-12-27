@@ -53,6 +53,12 @@ struct AppsHomeScreen: View {
         .accessibilityIdentifier("apps-home")
         .fixtureFact("appsPinned", apps.pinned.map(\.id).joined(separator: ","))
         .fixtureFact("appsMore", apps.more.map(\.id).joined(separator: ","))
+        // What the tiles and the card show is read again on every appearance — a plain Task,
+        // so leaving the screen does not cancel the read. The app coming to the front over
+        // this screen re-reads from RootView; the gate in the environment merges the two.
+        .onAppear {
+            Task { await environment.refreshStartStatus() }
+        }
     }
 }
 

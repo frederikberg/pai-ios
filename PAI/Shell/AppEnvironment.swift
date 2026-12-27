@@ -42,6 +42,10 @@ final class AppEnvironment {
     /// window writes it.
     @ObservationIgnored var appsButtonTaps = AppsButtonTaps()
 
+    /// The gate over the start screen's re-reads, so two calls a moment apart make one set of
+    /// requests. Not observed: no view draws it.
+    @ObservationIgnored private var startStatusRefresh = StartStatusRefresh()
+
     /// Todos: the cached todos, lists and desk, and the queue of changes not yet sent. Belongs to
     /// the phone rather than the connection, so a todo captured while signed out, or while an
     /// expired sign-in is being renewed, waits instead of being lost; `connect` tells it where to
@@ -182,10 +186,10 @@ final class AppEnvironment {
         /// The words of the welcome guide and Settings → Help, and whether the guide is up.
         let help: HelpStore
         /// The armed alarms, shared with the Alarm screen so the start screen's line follows its
-        /// changes. Startup reads with `isAtApp` false; the screen sets it while it is open.
+        /// changes. The start screen's refresh reads them; the screen sets `isAtApp` while open.
         let alarm: AlarmStore
-        /// The weather answer, shared with the Weather screen and read once at startup for the
-        /// start screen's status line.
+        /// The weather answer, shared with the Weather screen and re-read by the start screen's
+        /// refresh while its answer is old enough to say something new.
         let weather: WeatherStore
     }
 
@@ -693,12 +697,6 @@ final class AppEnvironment {
         // not in the store's initializer because this runs only for the environment that is
         // installed in the view tree.
         connection.outbox.resume()
-        // Todos: everything read again (so a cold start without a network still had the cache),
-        // then whatever waits is sent. The Today page feeds the start screen's line, as on Android.
-        Task { [todos] in
-            await todos.refresh()
-            if let page = todos.todayPage { await todos.loadPage(page) }
-        }
         // Diary entries written offline go out the same way.
         Task { [selfReports = connection.selfReports] in await selfReports.flush() }
         // Edits left on disk by the last run go out too; not awaited, since they need nothing
@@ -707,7 +705,6 @@ final class AppEnvironment {
         // Who is signed in comes first: every call below that only the owner may make waits on
         // the answer, and a guest's request for one would be refused.
         await connection.me.refresh()
-        Task { await refreshOffer() }
         encryption.signedIn(as: connection.me.me?.userId)
         Task { [encryption] in await encryption.refresh() }
         if connection.me.capabilities.canReadSecrets {
@@ -725,18 +722,10 @@ final class AppEnvironment {
         await connection.machines.refresh()
         await connection.staging.loadPersisted()
         await connection.notifications.refreshSummary()
-        // The start screen's status lines read these once; a store that has not answered yet
-        // gives no line rather than a wrong one.
-        Task { await connection.usage.refresh() }
-        if connection.me.capabilities.canOpenReports {
-            Task { await connection.reports.load() }
-        }
-        if connection.me.capabilities.canOpenAlarm {
-            Task { await connection.alarm.load() }
-        }
-        if connection.me.capabilities.canOpenWeather {
-            Task { await connection.weather.load() }
-        }
+        // The start screen's status lines read what they show when the screen appears and when
+        // the app comes to the front over it — `refreshStartStatus()`, called from there, not
+        // from here: an iPhone keeps an app alive for days, and a line read once at launch
+        // would soon say yesterday's weather.
         // Synchronous and disk-only — no reason to make a take the user is trying to find wait on
         // anything above it. See `VoiceRecorderController.reconcileTakes()`.
         connection.voice.reconcileTakes()
@@ -759,6 +748,41 @@ final class AppEnvironment {
         await offer.refresh(role: connection.me.me?.role, api: connection.apiClient)
         quickActions.adopt(guest: capabilities.isGuest)
         HomeScreenQuickActions.update(for: capabilities)
+    }
+
+    /// What the start screen's tiles and card show, read again each time the screen appears and
+    /// each time the app comes to the front while it shows: an iPhone keeps an app alive for
+    /// days, and a line read once at launch would soon say yesterday's weather or miss an alarm
+    /// set elsewhere. One place decides what to read, capability checks included, so the view
+    /// only asks; the gate keeps two calls within a few seconds from doubling the requests, and
+    /// Weather is spared while its answer is young. Android's start route re-reads the same way.
+    /// Sessions are left to their app-wide polling and RootView's sync on foreground.
+    func refreshStartStatus() async {
+        guard let connection else { return }
+        guard startStatusRefresh.begin(now: Date()) else { return }
+        defer { startStatusRefresh.end() }
+        // The offer first: a guest's Usage line counts their credit share, and the quick
+        // actions follow what they are offered. RootView reads the offer on the screens that
+        // are not the start screen, so one foreground never reads it twice.
+        await refreshOffer()
+        // Todos: everything read again (so a cold start without a network still had the cache),
+        // then whatever waits is sent, then the Today page the tile's line counts.
+        await todos.refresh()
+        if let page = todos.todayPage { await todos.loadPage(page) }
+        await connection.usage.refresh()
+        let capabilities = self.capabilities
+        if capabilities.canOpenReports {
+            await connection.reports.load()
+            await connection.openItems.refresh()
+        }
+        if capabilities.canOpenAlarm {
+            await connection.alarm.load()
+        }
+        if capabilities.canOpenWeather,
+            StartStatusRefresh.weatherIsDue(arrivedAt: connection.weather.arrivedAt, now: Date())
+        {
+            await connection.weather.load()
+        }
     }
 
     /// The notes store over its two directories in Application Support. `NotesCache` holds only
