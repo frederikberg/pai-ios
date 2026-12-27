@@ -167,10 +167,34 @@ final class AppStatusLineTests: XCTestCase {
         let calendar = Calendar(identifier: .gregorian)
         let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 10))!
         let fire = calendar.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 9))!
-        let line = AppStatusLines.alarm(nextFireDate: fire, now: now, calendar: calendar)
-        XCTAssertNotNil(line)
-        XCTAssertFalse(line?.parts[0].text.hasPrefix("Today") == true)
-        XCTAssertFalse(line?.parts[0].text.hasPrefix("Tomorrow") == true)
+        let line = AppStatusLines.alarm(
+            nextFireDate: fire, now: now, calendar: calendar, locale: Locale(identifier: "en_GB"))
+        // The clock's own digits differ between platforms, so the day's words are what is held.
+        XCTAssertTrue(line?.parts[0].text.hasPrefix("Wed\u{00A0}") == true)
+    }
+
+    func testAlarmNamesTheDateBeyondTheComingWeek() {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 10))!
+        // Seven days out: a weekday would read as the coming one, so the date says which week.
+        let fire = calendar.date(from: DateComponents(year: 2027, month: 1, day: 3, hour: 7))!
+        let line = AppStatusLines.alarm(
+            nextFireDate: fire, now: now, calendar: calendar, locale: Locale(identifier: "en_GB"))
+        XCTAssertTrue(line?.parts[0].text.hasPrefix("3\u{00A0}Jan 2027 ") == true)
+    }
+
+    func testAlarmNamesTheDateWithoutTheYearWhenItIsThisOne() {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 27, hour: 10))!
+        let fire = calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 7))!
+        // Four days out is still within the week; three weeks out is not.
+        let near = AppStatusLines.alarm(
+            nextFireDate: fire, now: now, calendar: calendar, locale: Locale(identifier: "en_GB"))
+        XCTAssertTrue(near?.parts[0].text.hasPrefix("Thu\u{00A0}") == true)
+        let nowEarlier = calendar.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 10))!
+        let line = AppStatusLines.alarm(
+            nextFireDate: fire, now: nowEarlier, calendar: calendar, locale: Locale(identifier: "en_GB"))
+        XCTAssertTrue(line?.parts[0].text.hasPrefix("31\u{00A0}Dec ") == true)
     }
 
     func testAlarmGivesNoLineWhenNoneIsArmed() {
