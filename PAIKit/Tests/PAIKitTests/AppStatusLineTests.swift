@@ -44,6 +44,32 @@ final class AppStatusLineTests: XCTestCase {
         XCTAssertNil(AppStatusLines.sessions([], hasLoaded: true))
     }
 
+    func testSessionsLeavesHiddenOnesOutOfTheCount() {
+        let line = AppStatusLines.sessions(
+            [
+                makeSession(displayState: .blocked, hiddenAt: "2026-12-27T09:00:00Z"),
+                makeSession(displayState: .blocked),
+            ], hasLoaded: true)
+        XCTAssertEqual(line?.parts[0].text, "1\u{00A0}waiting on you")
+    }
+
+    func testSessionsLeavesAHiddenOneOutOfTheLatestTitle() {
+        let line = AppStatusLines.sessions(
+            [
+                makeSession(displayState: .working, title: "Visible", lastActivityAt: "2026-12-26T10:00:00Z"),
+                makeSession(
+                    displayState: .working, title: "Hidden", lastActivityAt: "2026-12-27T10:00:00Z",
+                    hiddenAt: "2026-12-27T09:00:00Z"),
+            ], hasLoaded: true)
+        XCTAssertEqual(line?.parts[0].text, "Visible")
+    }
+
+    func testSessionsGiveNoLineWhenOnlyAHiddenOneWaits() {
+        let line = AppStatusLines.sessions(
+            [makeSession(displayState: .blocked, hiddenAt: "2026-12-27T09:00:00Z")], hasLoaded: true)
+        XCTAssertNil(line)
+    }
+
     // MARK: Todos
 
     func testTodosSaysTodayAndLateCounts() {

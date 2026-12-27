@@ -49,15 +49,17 @@ public enum AppStatusLines {
     // MARK: Sessions
 
     /// "N waiting on you" (warn) when sessions wait for the person; else the title of the
-    /// latest one that is not closed. Nil while the list has not loaded.
+    /// latest one that is not closed. A hidden session is not in the list, so it counts neither
+    /// here nor on the card that opens one. Nil while the list has not loaded.
     public static func sessions(_ sessions: [Session], hasLoaded: Bool) -> AppStatusLine? {
         guard hasLoaded else { return nil }
-        let waiting = sessions.filter { $0.displayState == .blocked }.count
+        let listed = sessions.filter { !$0.isHidden }
+        let waiting = listed.filter { $0.displayState == .blocked }.count
         if waiting > 0 {
             return AppStatusLine([AppStatusPart(glued("\(waiting) waiting on you"), tone: .warn)])
         }
         let latestOpen =
-            sessions
+            listed
             .filter { $0.displayState != .closed }
             .max { ($0.lastActivityAt ?? "") < ($1.lastActivityAt ?? "") }?.title
         guard let latestOpen else { return nil }
