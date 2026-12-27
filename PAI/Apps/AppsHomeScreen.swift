@@ -24,14 +24,22 @@ struct AppsHomeScreen: View {
                 AppTileGrid(
                     apps: apps, identifierPrefix: "apps-tile", withoutBadge: AppRegistry.notificationsID
                 ) { environment.open($0) }
-                if let waiting = waitingConversation {
-                    WaitingConversationCard(conversation: waiting) {
-                        environment.router.openSession(id: waiting.sessionId, messageID: nil)
-                    }
-                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
+        }
+        // The conversation that waits is pinned above the bottom edge, as on Android: under
+        // fifteen tiles it would sit below the fold otherwise. The ground is opaque because
+        // the tiles scroll behind it, and the inset keeps the tile block's width on an iPad.
+        .safeAreaInset(edge: .bottom) {
+            if let waiting = waitingConversation {
+                WaitingConversationCard(conversation: waiting) {
+                    environment.router.openSession(id: waiting.sessionId, messageID: nil)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(PaiPalette.Semantic.screenBackground)
+            }
         }
         .paiScreenBackground()
         .navigationTitle("Start")
@@ -62,8 +70,9 @@ struct AppsHomeScreen: View {
     }
 }
 
-/// The conversation that waits for the person, as a card under the tiles: its question, a
-/// "Waiting on you" line with the session's title, and a tap that opens the session.
+/// The conversation that waits for the person, as a card pinned above the bottom edge: its
+/// question, a "Waiting on you" line with the session's title, and a tap that opens the session.
+/// The question mark sign in front is the one Android's card wears.
 struct WaitingConversationCard: View {
     let conversation: WaitingConversation
     let open: () -> Void
@@ -71,9 +80,9 @@ struct WaitingConversationCard: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
-                Image(systemName: Sign.session.filled)
+                Image(systemName: Sign.question.filled)
                     .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Sign.session.hue.color)
+                    .foregroundStyle(Sign.question.hue.color)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(conversation.question)
                         .font(PaiTypography.bodyEmphasized.font)
