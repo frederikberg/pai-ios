@@ -156,6 +156,10 @@
                     result.append(formula(run.text, style: style, category: category, environment: environment))
                     continue
                 }
+                if run.style.contains(.dictated) {
+                    result.append(microphone(style: style, category: category, environment: environment))
+                    continue
+                }
                 result.append(
                     NSAttributedString(
                         string: run.text, attributes: attributes(for: style, category: category, inlineStyle: run.style)
@@ -181,6 +185,19 @@
             }
             let attachment = NSTextAttachment()
             attachment.bounds = CGRect(x: 0, y: -formula.descent, width: formula.width, height: formula.height)
+            let attributed = NSMutableAttributedString(attributedString: NSAttributedString(attachment: attachment))
+            attributed.addAttributes(
+                attributes(for: style, category: category), range: NSRange(location: 0, length: attributed.length))
+            return attributed
+        }
+
+        /// A dictation marker as TextKit lays it out: an attachment exactly the size of the microphone
+        /// the bubble draws in its place, standing on the baseline.
+        private static func microphone(
+            style: PaiTypography.Style, category: UIContentSizeCategory, environment: MeasurementEnvironment
+        ) -> NSAttributedString {
+            let attachment = NSTextAttachment()
+            attachment.bounds = CGRect(origin: .zero, size: DictationMicrophone.image(for: environment).size)
             let attributed = NSMutableAttributedString(attributedString: NSAttributedString(attachment: attachment))
             attributed.addAttributes(
                 attributes(for: style, category: category), range: NSRange(location: 0, length: attributed.length))

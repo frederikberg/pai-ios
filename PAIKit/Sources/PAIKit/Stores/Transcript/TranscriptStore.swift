@@ -497,7 +497,7 @@ public final class TranscriptStore {
     /// The same answer as trimming whitespace and newlines and asking whether anything is left,
     /// without copying the string to find out — this runs over every loaded message on every
     /// arriving batch, and an assistant reply can run to tens of kilobytes.
-    private static func hasVisibleText(_ text: String?) -> Bool {
+    nonisolated static func hasVisibleText(_ text: String?) -> Bool {
         guard let text else { return false }
         return text.unicodeScalars.contains { !CharacterSet.whitespacesAndNewlines.contains($0) }
     }

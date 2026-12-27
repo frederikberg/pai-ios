@@ -179,13 +179,14 @@ struct PAIApp: App {
             // answers that for one markdown block; this answers it for the row around it, where
             // the register's chrome, the visual clamp and the trailer live. Empty when no
             // transcript screen is on top, which reads as nothing to report rather than an error.
-            router.register("GET", "/transcript/row-agreement") { _ in
-                DispatchQueue.main.sync {
+            router.register("GET", "/transcript/row-agreement") { request in
+                let limit = request.query["limit"].flatMap(Int.init) ?? 60
+                return DispatchQueue.main.sync {
                     MainActor.assumeIsolated {
                         guard let controller = TranscriptCollectionViewController.current else {
                             return .encoding([TranscriptCollectionViewController.RowAgreement]())
                         }
-                        return .encoding(controller.rowAgreementReport())
+                        return .encoding(controller.rowAgreementReport(limit: limit))
                     }
                 }
             }
@@ -226,6 +227,32 @@ struct PAIApp: App {
                         return .message("requested")
                     }
                 }
+            }
+
+            // The two views of a transcript, through the calls the screen makes: `to` changes the view,
+            // `there-and-back` changes it and back from several places, `read-back` scrolls to the start
+            // of the session, `receive` delivers messages, `bubbles` compares measured and drawn bubbles.
+            router.register("POST", "/transcript/views") { request in
+                let step = request.query["do"] ?? ""
+                let count = request.query["count"].flatMap(Int.init) ?? 8
+                let view = request.query["to"].flatMap(TranscriptView.init(rawValue:))
+                let atEnd = request.query["at"] != "middle"
+                let answer = awaitOnMain { () -> DebugRouter.Response in
+                    guard let controller = TranscriptCollectionViewController.current else {
+                        return .message("no transcript on screen", status: 409)
+                    }
+                    switch step {
+                    case "show":
+                        if let view { controller.show(view) }
+                        return .encoding(controller.place())
+                    case "there-and-back": return .encoding(await controller.thereAndBack(places: count))
+                    case "read-back": return .encoding(await controller.readBack())
+                    case "receive": return .encoding(await controller.receive(count, atEnd: atEnd))
+                    case "bubbles": return .encoding(controller.bubbleAgreement())
+                    default: return .message("unknown step \(step)", status: 400)
+                    }
+                }
+                return answer ?? .message("did not finish", status: 504)
             }
 
             // The scroll views on the app's window, chrome included: a thin one above a list is

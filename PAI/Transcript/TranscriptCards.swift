@@ -343,6 +343,20 @@ struct TranscriptCardKindView: View {
         }
     }
 
+    /// One symbol per kind of step, the one its rows draw.
+    static func icon(of kind: WorkKind) -> String {
+        switch kind {
+        case .thought: "brain"
+        case .command: toolIcon("bash")
+        case .read: toolIcon("read")
+        case .search: toolIcon("grep")
+        case .edit: toolIcon("edit")
+        case .web: toolIcon("websearch")
+        case .helper: toolIcon("agent")
+        case .other: toolIcon("mcp__other")
+        }
+    }
+
     fileprivate static func systemIcon(_ subtype: String?) -> String {
         switch subtype {
         case "skill": return Sign.skill.symbol
@@ -961,7 +975,7 @@ struct UserBubbleView: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: TranscriptRowMetrics.attachmentChipSpacing) {
             if !text.isEmpty {
-                TranscriptTextHighlighting.plainText(text, font: PaiTypography.body.font, highlights: highlights)
+                SentText(text: text, highlights: highlights)
                     .foregroundStyle(.white)
                     .padding(.horizontal, TranscriptRowMetrics.bubbleHorizontalPadding)
                     .padding(.vertical, TranscriptRowMetrics.bubbleVerticalPadding / 2)
@@ -974,6 +988,47 @@ struct UserBubbleView: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, TranscriptRowMetrics.bubbleGutter)
         .modifier(OptionalCopyAndExpand(text: text, pullBackAction: pullBackAction, forkAction: forkAction))
+    }
+}
+
+/// The words of a bubble, each dictation marker drawn as a microphone where the measurer placed an
+/// attachment of the same size (``DictationMicrophone``).
+private struct SentText: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
+    let text: String
+    let highlights: [TranscriptHighlightSpan]
+
+    var body: some View { words }
+
+    private var words: Text {
+        let inline: InlineText = DictationMarkers.inline(text)
+        let source: String = inline.plainText
+        var attributed = AttributedString(source)
+        attributed.font = PaiTypography.body.font
+        TranscriptTextHighlighting.apply(highlights, to: &attributed, source: source)
+        guard inline.runs.contains(where: { $0.style.contains(.dictated) }) else { return Text(attributed) }
+
+        var pieces: [Text] = []
+        var cursor = 0
+        for run in inline.runs {
+            if run.style.contains(.dictated) {
+                pieces.append(microphone)
+                continue
+            }
+            let range = NSRange(location: cursor, length: run.text.utf16.count)
+            cursor += range.length
+            if let piece = TranscriptTextHighlighting.attributedRange(range, source: source, in: attributed) {
+                pieces.append(Text(AttributedString(attributed[piece])))
+            }
+        }
+        return TranscriptTextHighlighting.joined(pieces)
+    }
+
+    private var microphone: Text {
+        let environment = MeasurementEnvironment(
+            sizeCategoryToken: UIContentSizeCategory(dynamicTypeSize).rawValue)
+        let image = Image(uiImage: DictationMicrophone.image(for: environment)).renderingMode(.template)
+        return Text("\(image)").accessibilityLabel(Text("dictated"))
     }
 }
 
@@ -994,7 +1049,7 @@ struct RelayedBubbleView: View {
                 .foregroundStyle(.white.opacity(0.85))
                 .frame(height: TranscriptRowMetrics.bubbleLabelLineHeight, alignment: .leading)
             if !text.isEmpty {
-                TranscriptTextHighlighting.plainText(text, font: PaiTypography.body.font, highlights: highlights)
+                SentText(text: text, highlights: highlights)
                     .foregroundStyle(.white)
             }
         }
@@ -1044,7 +1099,7 @@ struct ResentBubbleView: View {
                     .frame(height: TranscriptRowMetrics.bubbleLabelLineHeight)
                     .background(Color.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
 
-                    TranscriptTextHighlighting.plainText(text, font: PaiTypography.body.font, highlights: highlights)
+                    SentText(text: text, highlights: highlights)
                         .foregroundStyle(.white)
                 }
                 .padding(.horizontal, TranscriptRowMetrics.bubbleHorizontalPadding)
@@ -1177,7 +1232,7 @@ struct CommandCardView: View {
                         .font(PaiTypography.captionEmphasized.font)
                         .foregroundStyle(.white.opacity(0.85))
                         .frame(height: TranscriptRowMetrics.bubbleLabelLineHeight, alignment: .leading)
-                    TranscriptTextHighlighting.plainText(args, font: PaiTypography.body.font, highlights: highlights)
+                    SentText(text: args, highlights: highlights)
                         .foregroundStyle(.white)
                 }
                 .padding(.horizontal, TranscriptRowMetrics.bubbleHorizontalPadding)
@@ -1426,8 +1481,8 @@ struct MarkdownContentView: View {
     }
 
     /// The paragraph with each formula run drawn as its typeset image on the baseline, where the
-    /// measurer placed an attachment of the same size. Interpolated rather than joined with `+`,
-    /// which iOS 26 deprecates. The pieces between keep every attribute, highlights included.
+    /// measurer placed an attachment of the same size. The pieces between keep every attribute,
+    /// highlights included.
     private func withFormulas(_ attributed: AttributedString, inline: InlineText, source: String) -> Text {
         guard inline.runs.contains(where: { $0.style.contains(.math) }) else { return Text(attributed) }
         var pieces: [Text] = []
@@ -1449,11 +1504,7 @@ struct MarkdownContentView: View {
         if pieceStart < attributed.endIndex {
             pieces.append(Text(AttributedString(attributed[pieceStart...])))
         }
-        guard var text = pieces.first else { return Text(attributed) }
-        for piece in pieces.dropFirst() {
-            text = Text("\(text)\(piece)")
-        }
-        return text
+        return TranscriptTextHighlighting.joined(pieces)
     }
 
     private func formulaText(_ latex: String) -> Text {
@@ -1507,6 +1558,14 @@ struct GfmTableView: View {
 /// this, so there is exactly one place that converts a UTF-16 ``NSRange`` into an
 /// `AttributedString` sub-range and exactly one place that decides what a hit looks like painted.
 enum TranscriptTextHighlighting {
+    /// Pieces of one paragraph as one `Text`. Interpolated rather than joined with `+`, which iOS 26
+    /// deprecates.
+    static func joined(_ pieces: [Text]) -> Text {
+        guard var text = pieces.first else { return Text(verbatim: "") }
+        for piece in pieces.dropFirst() { text = Text("\(text)\(piece)") }
+        return text
+    }
+
     /// A plain, unstyled run of text with no per-character formatting of its own — a bubble's
     /// body, a code block, raw HTML source. `font` is the one attribute this always sets; a
     /// caller applying its own colour via an outer `.foregroundStyle()` still wins wherever a

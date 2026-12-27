@@ -97,6 +97,7 @@ public enum Sign: String, CaseIterable, Sendable {
     case location
     case skill
     case horizon = "todo:horizon"
+    case conversationOnly = "conversation-only"
 
     public struct Entry: Sendable, Equatable {
         public let name: String
@@ -206,6 +207,7 @@ public enum Sign: String, CaseIterable, Sendable {
         case .location: Entry("Location", nil, "location", .neutral)
         case .skill: Entry("Skill", nil, "book", .neutral)
         case .horizon: Entry("How soon", nil, "circle.dashed", .neutral)
+        case .conversationOnly: Entry("Conversation only", nil, "rectangle.compress.vertical", .neutral)
         }
     }
 

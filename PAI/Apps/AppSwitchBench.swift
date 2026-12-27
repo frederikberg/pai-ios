@@ -152,14 +152,13 @@ extension View {
             }
             let shown: [Route] = StackPath.shown(for: environment.router.path, asleep: environment.router.isAsleep)
             guard let expected = shown.last else { return nil }
-            let frames = FrameWaiter()
             var previous = start
             var longestGap = 0.0
             var appeared: Double?
             var drawn: Double?
             var framesAfterAppearing = 0
             while CACurrentMediaTime() - start < 2 {
-                let frame = await frames.next()
+                let frame = await DebugFrames.next()
                 longestGap = max(longestGap, frame - previous)
                 previous = frame
                 if appeared == nil, appearances > seen, lastAppeared == expected {
@@ -189,25 +188,6 @@ extension View {
                 if let presented = controller.presentedViewController { controllers.append(presented) }
             }
             return false
-        }
-    }
-
-    /// The time of the next display frame.
-    @MainActor
-    private final class FrameWaiter: NSObject {
-        private var continuation: CheckedContinuation<CFTimeInterval, Never>?
-
-        func next() async -> CFTimeInterval {
-            await withCheckedContinuation { (continuation: CheckedContinuation<CFTimeInterval, Never>) in
-                self.continuation = continuation
-                CADisplayLink(target: self, selector: #selector(tick(_:))).add(to: .main, forMode: .common)
-            }
-        }
-
-        @objc private func tick(_ link: CADisplayLink) {
-            link.invalidate()
-            continuation?.resume(returning: CACurrentMediaTime())
-            continuation = nil
         }
     }
 #endif

@@ -537,7 +537,9 @@
             // frames, and the transcript's content comes from its REST bootstrap rather than
             // from the live stream. Neither is an app fault, and neither is reproducible against
             // a real backend — but a screenshot of those two proves less than it appears to.
-            sessionScoped("GET", suffix: "/stream") { PaiFixtures.sseStream },
+            sessionScoped("GET", suffix: "/stream") {
+                PaiFixtureLaunch.servesWorkday() ? PaiFixtures.workdayStream : PaiFixtures.sseStream
+            },
             sessionScoped("GET", suffix: "/terminal") { PaiFixtures.terminalStream },
             // `exact` ignores the query string (`URLRequest.url?.path` never includes it), so
             // this answers `?session=` regardless of which conversation uuid was asked for.

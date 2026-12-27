@@ -70,6 +70,17 @@ public enum EditDiff {
         return result
     }
 
+    /// How many lines ``lines(old:new:)`` adds and removes.
+    public static func lineCounts(old: String, new: String) -> (added: Int, removed: Int) {
+        lines(old: old, new: new).reduce(into: (0, 0)) { counts, line in
+            switch line {
+            case .added: counts.0 += 1
+            case .removed: counts.1 += 1
+            case .context: break
+            }
+        }
+    }
+
     /// A run of consecutive `.removed` lines immediately followed by a run of the same length of
     /// consecutive `.added` lines — a "this line changed" pair, as opposed to a pure deletion or
     /// a pure addition. Only equal-length runs pair index-for-index; a run of different lengths

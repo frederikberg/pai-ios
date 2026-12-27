@@ -28,6 +28,12 @@
             + event("status", #"{"status": "ready", "display_state": "working", "pending_sends": []}"#)
             + event("ping", "{}")
 
+        /// The stream of a working day (``workday``): its turn is running and nothing new has arrived
+        /// since the page the transcript opened with.
+        static let workdayStream: String =
+            event("init", #"{"entries": [], "cursor": \#(workday.count), "has_more": false}"#)
+            + event("status", #"{"status": "active", "display_state": "working", "pending_sends": []}"#)
+
         /// The terminal stream, as a complete `text/event-stream` body.
         ///
         /// Each frame is one `frame` event carrying a whole pre-laid-out screen — the agent

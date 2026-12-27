@@ -19,7 +19,7 @@
         /// (or no query at all) answers the whole corpus, matching this route's behaviour before
         /// any of this existed.
         static func messagesResponse(query: [URLQueryItem]) -> Data {
-            let entries = parsedTranscript
+            let entries = corpus()
             if let aroundId = intValue("around_id", in: query) {
                 return encode(sliceAround(aroundId, limit: intValue("limit", in: query) ?? 150, in: entries))
             }
@@ -47,7 +47,7 @@
         /// precision") is only ever to hand back a superset the client can narrow, not to match
         /// exactly.
         static func findResponse(query: [URLQueryItem]) -> Data {
-            let entries = parsedTranscript
+            let entries = corpus()
             var ids: [Int]
             if let kind = stringValue("kind", in: query) {
                 ids = matchedIds(forKind: kind, in: entries)
@@ -63,6 +63,11 @@
                 "as_of_id": \(asOfId), "capped": false}
                 """
             return PaiFixtures.data(body)
+        }
+
+        /// The messages this run serves: the ordinary corpus, or a full working day.
+        private static func corpus() -> [[String: Any]] {
+            PaiFixtureLaunch.servesWorkday() ? PaiFixtures.workday : parsedTranscript
         }
 
         // MARK: - Query helpers

@@ -85,7 +85,9 @@ struct SessionDetailView: View {
                         },
                         onPullBackIntoComposer: { Task { await pullPendingBackIntoComposer() } },
                         onForkMessage: forkOpener,
-                        hidesAnswerLabels: environment.capabilities.isGuest
+                        hidesAnswerLabels: environment.capabilities.isGuest,
+                        view: transcriptView,
+                        turn: turn
                     )
                     .overlay { TranscriptLoadState(sessionID: sessionID) }
                     .overlay(alignment: .top) { TranscriptOlderPageState(sessionID: sessionID) }
@@ -222,6 +224,11 @@ struct SessionDetailView: View {
                 else { return }
                 searchState.open()
                 searchState.kind = kind
+            }
+            .task {
+                guard PaiFixtureLaunch.isEnabled(), let words = PaiFixtureLaunch.requestedSearchText() else { return }
+                searchState.open()
+                searchState.query = words
             }
             .task {
                 // `-PaiFixtureOpenImage` — how the Mac workflow reaches `FilePreviewViewer`, a
@@ -571,6 +578,21 @@ struct SessionDetailView: View {
     /// The transcript's own live SSE figure wins once it has reported anything for this session —
     /// same precedence as the token figure below — the session's own `displayState` (already kept
     /// in step by `applyLiveStatus` above) is the fallback for a screen just opened.
+    /// Every message its own row, or the conversation with its work folded into lines.
+    private var transcriptView: TranscriptView {
+        #if DEBUG
+            if PaiFixtureLaunch.showsConversationOnly() { return .conversation }
+        #endif
+        return .everything
+    }
+
+    private var turn: WorkLineState.Turn {
+        guard let session = currentSession else { return .finished }
+        if isWorking(session) { return .running }
+        let state = transcript.liveStatus[sessionID]?.displayState ?? session.displayState
+        return state == .blocked ? .waiting : .finished
+    }
+
     private func isWorking(_ session: Session) -> Bool {
         if let displayState = transcript.liveStatus[sessionID]?.displayState {
             return displayState == .working

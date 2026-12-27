@@ -20,7 +20,7 @@ set -o pipefail
 . "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
 SECTIONS="none routes measure note-bench auth-rejected fullscreen-image fullscreen-pdf secret-prompt compact-chip person-settings playback playback-voice
-new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
+transcript-views new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
 camera-import-result me-screens session-filters sessions-waiting todo-page new-session-usage usage-guest guest-ultrafast feedback quick-actions apps settings-owner settings-guest sleep-mode
@@ -556,6 +556,92 @@ if want playback-voice; then
   screenshot playback-voice -PaiFixtureRoute settings -PaiFixtureSettingsCategory voices -PaiFixtureScrollTo playbackVoice
   fact_assert playback-voice playbackVoice "Default (Wavenet H (de-DE))"
   xcrun simctl terminate "$udid" "$bundle" || true
+fi
+
+if want transcript-views; then
+  # The conversation view (the talk, with the work between folded into lines) and the full one, on a
+  # session as long as a full working day: do lines and bubbles with a microphone draw as tall as
+  # measured, does the message being read stay where it is across a change of view, and does nothing
+  # freeze or move while history is read back and messages arrive.
+  views() {
+    local name=$1 query=$2
+    curl -sS --max-time 70 -X POST "http://127.0.0.1:8765/transcript/views?$query" -o "artifacts/views-$name.json" \
+      || { echo "::error::transcript-views: $name did not answer"; fail=1; }
+  }
+  views_assert() {
+    local name=$1 what=$2 check=$3
+    python3 - "artifacts/views-$name.json" "$check" <<'PY' || { echo "::error::transcript-views: $name, $what"; fail=1; }
+import json, sys
+s = json.load(open(sys.argv[1]))
+print(sys.argv[1], json.dumps(s)[:1500])
+def moved(rows, key):
+    return max(abs(r[key]) for r in rows if r.get(key) is not None)
+sys.exit(0 if eval(sys.argv[2]) else 1)
+PY
+  }
+  row_agreement() {
+    curl -sS --max-time 60 "http://127.0.0.1:8765/transcript/row-agreement?limit=400" -o "artifacts/views-$1.json" || true
+    views_assert "$1" "every row draws as tall as measured" "len(s) > 30 and moved(s, 'delta') <= 1"
+  }
+  view_logs() {
+    curl -sS --max-time 10 "http://127.0.0.1:8765/logs?level=info&limit=400" -o "artifacts/logs-views-$1.json" || true
+  }
+  day="-PaiFixtureRoute session -PaiFixtureTranscript workday"
+
+  screenshot transcript-day $day
+  row_agreement full-rows
+  views bubbles do=bubbles
+  views_assert bubbles "bubbles draw as tall as measured" "all(b['disagreeing'] == 0 for b in s)"
+  views full "do=there-and-back&count=8"
+  views_assert full "the message read stays" "len(s) == 9 and moved(s, 'keptMoved') <= 1"
+  views_assert full "there and back is the same place" "moved(s[:-1], 'backMoved') <= 1"
+  views_assert full "the end stays the end" "s[-1]['there']['isFollowing'] and s[-1]['back']['isFollowing']"
+  views full-receive-end "do=receive&count=40"
+  views_assert full-receive-end "following holds" "s['end']['isFollowing'] and abs(s['distanceFromEnd']) <= 13"
+  views full-receive-middle "do=receive&count=40&at=middle"
+  views_assert full-receive-middle "nothing moves" "s['worstShift'] <= 1"
+  view_logs full
+  xcrun simctl terminate "$udid" "$bundle" || true
+
+  screenshot conversation-day $day -PaiFixtureConversationOnly
+  row_agreement conversation-rows
+  views conversation "do=there-and-back&count=8"
+  views_assert conversation "the message read stays" "moved(s, 'keptMoved') <= 1"
+  views_assert conversation "there and back is the same place" "moved(s[:-1], 'backMoved') <= 1"
+  views conversation-receive-end "do=receive&count=40"
+  views_assert conversation-receive-end "following holds" "s['end']['isFollowing'] and abs(s['distanceFromEnd']) <= 13"
+  views conversation-receive-middle "do=receive&count=40&at=middle"
+  views_assert conversation-receive-middle "nothing moves" "s['worstShift'] <= 1"
+  views read-back do=read-back
+  views_assert read-back "history is read to its start and nothing moves" \
+    "s['end']['loadedMessages'] > 10000 and s['worstShift'] <= 1"
+  sim_screenshot "$udid" artifacts/screen-conversation-day-start.png || true
+  # A whole day is loaded now: the full view must not lay all of it out.
+  views whole-day "do=there-and-back&count=8"
+  views_assert whole-day "the full view gets a stretch" "all(r['there']['loadedMessages'] <= 1000 for r in s)"
+  views_assert whole-day "the message read stays" "moved(s, 'keptMoved') <= 1"
+  views_assert whole-day "there and back is the same place" "moved(s[:-1], 'backMoved') <= 1"
+  views whole-day-receive "do=receive&count=40&at=middle"
+  view_logs conversation
+  xcrun simctl terminate "$udid" "$bundle" || true
+
+  # The line in dark, at a large text size, on the ordinary corpus, and with a search stepping through
+  # dictated words.
+  xcrun simctl ui "$udid" appearance dark || true
+  screenshot conversation-day-dark $day -PaiFixtureConversationOnly
+  xcrun simctl terminate "$udid" "$bundle" || true
+  xcrun simctl ui "$udid" appearance light || true
+  screenshot conversation-search $day -PaiFixtureConversationOnly -PaiFixtureSearchText hinge
+  xcrun simctl terminate "$udid" "$bundle" || true
+  screenshot conversation-corpus -PaiFixtureRoute session -PaiFixtureConversationOnly
+  xcrun simctl terminate "$udid" "$bundle" || true
+  xcrun simctl ui "$udid" content_size accessibility-large
+  screenshot conversation-day-large $day -PaiFixtureConversationOnly
+  row_agreement conversation-rows-large
+  views bubbles-large do=bubbles
+  views_assert bubbles-large "bubbles draw as tall as measured" "all(b['disagreeing'] == 0 for b in s)"
+  xcrun simctl terminate "$udid" "$bundle" || true
+  xcrun simctl ui "$udid" content_size large
 fi
 
 if want new-session-landing; then
