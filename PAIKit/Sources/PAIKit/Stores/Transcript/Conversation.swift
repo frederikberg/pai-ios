@@ -131,6 +131,9 @@ extension Conversation {
     /// Whether the message is a row of its own whatever stands around it.
     public static func isTalk(_ message: Message) -> Bool { part(of: message) == .talk }
 
+    /// Whether the message is something done, as opposed to what was said, noted or checked.
+    static func isWork(_ message: Message) -> Bool { part(of: message) == .work }
+
     /// What somebody said, or that marks where the conversation was cut or resumed.
     private static let talkSubtypes: Set<String> = [
         "resent", "pai_message", "agent_message", "command", "scheduled", "interrupt", "compact", "compact_summary",

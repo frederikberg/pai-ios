@@ -112,18 +112,32 @@ final class TranscriptCollectionViewController: TranscriptListController {
     private var viewSwitch = TranscriptViewSwitch()
     /// What a change to the full view cut off the loaded window, for the conversation to have back.
     private var setAside: TranscriptStretch?
-    /// What the session's turn is doing, which the line nothing follows yet says.
-    var turn: WorkLineState.Turn = .finished {
+    /// What the session's turn is doing, which the line nothing follows yet says; `nil` while nobody knows.
+    var turn: WorkLineState.Turn? {
         didSet {
+            noteRest()
             guard turn != oldValue, shownView == .conversation, hasLanded else { return }
             recomputeRows(applying: .stickToBottomIfPinned)
         }
     }
-    /// A press on a line of work, by its row id: ``foldedMessages(ofLine:)`` are the steps it stands
-    /// for. `nil` makes lines that cannot be pressed.
-    var onOpenLine: ((Int) -> Void)?
-    /// The work of each line on screen as counted so far, up to its message `last`.
-    private var workTallies: [Int: (first: Int?, count: Int, last: Int?, tally: WorkTally)] = [:]
+    /// Shows the steps of a line, and what a search or a link leads to inside of folded work.
+    let steps: WorkStepsState
+    /// The lines whose steps are shown.
+    var openLines: Set<Int> = [] {
+        didSet {
+            guard openLines != oldValue, shownView == .conversation else { return }
+            reconfigureVisibleCells()
+            guard openLines.isEmpty, UIAccessibility.isVoiceOverRunning,
+                let line = rows.firstIndex(where: { oldValue.contains($0.id) })
+            else { return }
+            // Back to the line they were opened on.
+            UIAccessibility.post(
+                notification: .layoutChanged,
+                argument: collectionView.cellForItem(at: IndexPath(item: line, section: 0)))
+        }
+    }
+    /// The work of each line on screen as counted so far.
+    private var workTallies: [Int: GrowingTally] = [:]
 
     /// The closed items the reader tapped open again, by id — kept like `revealed`.
     private var reopenedItems: Set<String> = []
@@ -237,8 +251,9 @@ final class TranscriptCollectionViewController: TranscriptListController {
         sessionItems: SessionItemsStore? = nil, drafts: DraftStore? = nil,
         initialJumpMessageID: Int? = nil, jumpRequests: TranscriptJumpRequests,
         persistedReadPosition: PersistedReadPosition? = nil, view: TranscriptView = .everything,
-        onPullBackIntoComposer: @escaping () -> Void = {}
+        steps: WorkStepsState, onPullBackIntoComposer: @escaping () -> Void = {}
     ) {
+        self.steps = steps
         self.shownView = view
         self.sessionItems = sessionItems
         self.drafts = drafts
@@ -488,7 +503,11 @@ final class TranscriptCollectionViewController: TranscriptListController {
     /// Marks this open as landed and runs whatever jump arrived while it was still landing.
     private func finishLanding() async {
         hasLanded = true
+        noteRest()
         continuePagingIfFolded()
+        #if DEBUG
+            deliverLiveTurns()
+        #endif
         if let queued = queuedJumpMessageID {
             queuedJumpMessageID = nil
             await jumpToInitialMessage(queued)
@@ -810,6 +829,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
             let conversation = Conversation(of: loaded, continuing: folded, reading: asRead)
             folded = conversation
             shownRows = conversation.rows
+            handOver(conversation, loaded: loaded)
         } else {
             shownRows = TranscriptStore.displayMessages(asRead(loaded)).map(ConversationRow.message)
         }
@@ -882,14 +902,19 @@ final class TranscriptCollectionViewController: TranscriptListController {
         guard case .line(let id, let messages) = row, let conversation else {
             preconditionFailure("only the conversation view has lines")
         }
-        let window = store.window(for: sessionID)
         let isLast = index == conversation.rows.count - 1
         let state = WorkLineState(
-            turn: isLast && !window.hasNewer ? turn : .finished,
-            isOpenEnded: (index == 0 && window.hasOlder) || (isLast && window.hasNewer))
+            turn: isLast && !store.window(for: sessionID).hasNewer ? turn ?? .finished : .finished,
+            isOpenEnded: isOpenEnded(rowAt: index, of: conversation.rows.count))
         return TranscriptRow(
             id: id, content: .work(messages, state), height: TranscriptRowLayout.workLineHeight(metrics: metrics),
             timeSeparator: nil, openItems: [:])
+    }
+
+    /// Whether a line there reaches past what is loaded.
+    private func isOpenEnded(rowAt index: Int, of count: Int) -> Bool {
+        let window = store.window(for: sessionID)
+        return (index == 0 && window.hasOlder) || (index == count - 1 && window.hasNewer)
     }
 
     /// What a line says. A line that grew at its end is counted on from where it was, so a run of
@@ -897,22 +922,38 @@ final class TranscriptCollectionViewController: TranscriptListController {
     private func workSummary(ofLine id: Int, _ messages: [Message]) -> WorkSummary {
         // Only lines on screen are ever asked for, so this holds a few screens of them.
         if workTallies.count > 100 { workTallies.removeAll() }
-        var known = workTallies[id] ?? (messages.first?.id, 0, nil, WorkTally())
-        let isGrown =
-            known.first == messages.first?.id && known.count <= messages.count
-            && (known.count == 0 || messages[known.count - 1].id == known.last)
-        if !isGrown { known = (messages.first?.id, 0, nil, WorkTally()) }
-        for message in messages[known.count...] { known.tally.add(message) }
-        known.count = messages.count
-        known.last = messages.last?.id
-        workTallies[id] = known
-        return known.tally.summary
+        workTallies[id, default: GrowingTally()].count(messages, id: \.id) { $0 }
+        return workTallies[id]?.summary() ?? WorkSummary(of: messages)
     }
 
-    /// The messages the line `id` folds, oldest first; empty for any other row.
-    func foldedMessages(ofLine id: Int) -> [Message] {
-        guard case .work(let messages, _)? = rows.first(where: { $0.id == id })?.content else { return [] }
-        return messages
+    // MARK: - The steps of a line
+
+    /// Tells the steps what the conversation holds now, so that what is open goes on with it.
+    private func handOver(_ conversation: Conversation, loaded: [Message]) {
+        noteRest()
+        let rows = conversation.rows
+        steps.update(
+            WorkStepsState.Transcript(
+                rows: rows, loaded: loaded, turn: turn, isAtTail: !store.window(for: sessionID).hasNewer,
+                openEnded: Set(
+                    [0, rows.count - 1].filter { rows.indices.contains($0) && isOpenEnded(rowAt: $0, of: rows.count) }
+                        .map { rows[$0].id }),
+                reading: { [weak self] message in self?.asRead(message) ?? message }))
+    }
+
+    /// Where the session stands still, whichever view is shown: what is said next starts another turn.
+    private func noteRest() {
+        guard turn == .finished, hasLanded, !store.window(for: sessionID).hasNewer,
+            let newest = store.maxMessageId(for: sessionID)
+        else { return }
+        steps.noteRest(at: newest)
+    }
+
+    /// Shows the message in the steps and this list at the line that folds it, or says that it is a row
+    /// here. Every hit the search counts can be seen that way, also one no row draws.
+    private func showInSteps(_ messageId: Int, hit: TranscriptSearchHit? = nil, isLink: Bool = false) -> Bool {
+        guard conversation != nil else { return false }
+        return steps.reach(WorkStepsState.Target(messageId: messageId, hit: hit, isLink: isLink))
     }
 
     /// A width or text-size change, a card opened or closed: a height change, possibly above the reader.
@@ -1259,6 +1300,11 @@ final class TranscriptCollectionViewController: TranscriptListController {
     /// comment) — every row on screen is fresh a moment after `reloadData()`, so animating across
     /// it is a flicker, not a smooth scroll.
     private func revealHit(_ hit: TranscriptSearchHit, animated: Bool = true) async {
+        if showInSteps(hit.messageId, hit: hit) {
+            scrollToTarget(messageId: hit.messageId, blockOffset: 0, animated: animated)
+            reconfigureVisibleCells()
+            return
+        }
         // A hit past the preview is not in the DOM until its own card is open, so reveal it
         // first and let the row settle at its new height before anything is positioned.
         let revealKey = RevealKey(messageId: hit.messageId, cardIndex: hit.cardIndex)
@@ -1269,8 +1315,6 @@ final class TranscriptCollectionViewController: TranscriptListController {
         let width = measurementWidth()
         guard width > 0 else { return }
         guard let index = rows.firstIndex(where: { $0.id == hit.messageId }), let message = rows[index].message else {
-            // Inside folded work: the line stands for it.
-            if conversation != nil { revealRow(hit.messageId, ringAsDeepLink: false, animated: animated) }
             return
         }
         let blockOffset = offset(of: hit, in: message, row: rows[index])
@@ -1284,6 +1328,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
     /// instead of a search highlight, matching which caller this is. `animated` — see
     /// `revealHit`'s own doc comment.
     private func revealRow(_ messageId: Int, ringAsDeepLink: Bool, animated: Bool = true) {
+        _ = showInSteps(messageId, isLink: ringAsDeepLink)
         scrollToTarget(messageId: messageId, blockOffset: 0, animated: animated)
         if ringAsDeepLink {
             beginDeepLinkHighlight(for: messageId)
@@ -1398,6 +1443,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
                 // precomputed before this frame, so the one write lands exactly. `scrollToTarget`
                 // also leaves the edge-follow latch released.
                 if scrollToTarget(messageId: id, blockOffset: 0, animated: false) {
+                    _ = showInSteps(id, isLink: true)
                     beginDeepLinkHighlight(for: id)
                 } else {
                     // Nothing loaded sits at or past the target — the same predictable bottom an
@@ -1468,9 +1514,18 @@ final class TranscriptCollectionViewController: TranscriptListController {
     /// The full view lays out every loaded message, and the conversation can have loaded a whole day:
     /// it gets the stretch around the message the reader comes to, the size of the page a session
     /// opens with, and the conversation gets the rest back.
-    func show(_ next: TranscriptView) {
+    ///
+    /// `look` is a message to come to instead, as far below the top of the window: the full view is then
+    /// only looked at, and the way back leads to where the reader was, whatever they read in between.
+    func show(_ next: TranscriptView, look: TranscriptRowPosition? = nil) {
         guard next != shownView else { return }
-        let landing = leaveView()
+        var landing = leaveView()
+        if let look, landing != nil {
+            viewSwitch.beginLook()
+            let top = view.convert(CGPoint.zero, to: nil).y + collectionView.adjustedContentInset.top
+            let offset = max(8, min(look.offset - Double(top), Double(collectionView.bounds.height) * 0.7))
+            landing = .at(TranscriptRowPosition(messageId: look.messageId, offset: offset), ring: true)
+        }
         if next == .everything {
             let around = landing?.messageId ?? store.maxMessageId(for: sessionID)
             if let around, hasLanded {
@@ -1545,14 +1600,6 @@ final class TranscriptCollectionViewController: TranscriptListController {
     }
 
     // MARK: - Anchoring
-
-    /// The first row on screen that is one of `ids`.
-    private func firstVisibleRowId(among ids: Set<Int>) -> Int? {
-        guard let top = topVisibleRowId(), let start = rows.firstIndex(where: { $0.id == top }) else { return nil }
-        let bottom = collectionView.contentOffset.y + collectionView.bounds.height
-        return rows[start...].prefix { (layout.offsetTop(forRowId: $0.id) ?? .infinity) < bottom }
-            .first { ids.contains($0.id) }?.id
-    }
 
     /// Re-drives the held scroll target if a hold is active — the hold's entire purpose, since
     /// rows mounting or resizing while it is protecting a position otherwise move the reader off
@@ -1723,7 +1770,17 @@ final class TranscriptCollectionViewController: TranscriptListController {
         return WorkLineView(
             summary: workSummary(ofLine: row.id, messages), state: state,
             metrics: Self.layoutMetrics(for: currentEnvironment()), isRinged: isRinged(row.id),
-            onOpen: onOpenLine.map { open in { open(row.id) } })
+            isOpen: openLines.contains(row.id), hits: hits(in: messages, state: state),
+            onOpen: { [weak self] in self?.steps.press(row.id) })
+    }
+}
+
+extension TranscriptCollectionViewController {
+    /// How many messages of a line the search finds something in, as its counter counts them; none where
+    /// not all of the line is loaded and the number would grow.
+    fileprivate func hits(in messages: [Message], state: WorkLineState) -> Int {
+        guard searchState.isActive, !searchState.matchedIds.isEmpty, !state.isOpenEnded else { return 0 }
+        return messages.count { searchState.matchedIds.contains($0.id) }
     }
 }
 
@@ -1768,9 +1825,11 @@ struct TranscriptCollectionView: UIViewControllerRepresentable {
     /// Which view to show; a change keeps the message being read where it is.
     var view: TranscriptView = .everything
     /// See ``TranscriptCollectionViewController/turn``.
-    var turn: WorkLineState.Turn = .finished
-    /// See ``TranscriptCollectionViewController/onOpenLine``.
-    var onOpenLine: ((Int) -> Void)? = nil
+    var turn: WorkLineState.Turn? = nil
+    /// See ``TranscriptCollectionViewController/steps``.
+    let steps: WorkStepsState
+    /// See ``TranscriptCollectionViewController/openLines``.
+    var openLines: Set<Int> = []
 
     func makeUIViewController(context: Context) -> TranscriptCollectionViewController {
         let controller = TranscriptCollectionViewController(
@@ -1778,20 +1837,21 @@ struct TranscriptCollectionView: UIViewControllerRepresentable {
             requestFactory: requestFactory, searchState: searchState, sessionItems: sessionItems, drafts: drafts,
             initialJumpMessageID: initialJumpMessageID,
             jumpRequests: jumpRequests, persistedReadPosition: persistedReadPosition, view: view,
-            onPullBackIntoComposer: onPullBackIntoComposer
+            steps: steps, onPullBackIntoComposer: onPullBackIntoComposer
         )
         controller.onForkMessage = onForkMessage
         controller.hidesAnswerLabels = hidesAnswerLabels
         controller.turn = turn
-        controller.onOpenLine = onOpenLine
         return controller
     }
 
     func updateUIViewController(_ uiViewController: TranscriptCollectionViewController, context: Context) {
         uiViewController.onForkMessage = onForkMessage
-        uiViewController.onOpenLine = onOpenLine
-        uiViewController.turn = turn
-        // After this update: a change of view cuts or widens the window the screen around it reads.
-        if view != uiViewController.shownView { Task { [view] in uiViewController.show(view) } }
+        uiViewController.openLines = openLines
+        // After this update: both change what the screen around the list is drawn from.
+        if turn != uiViewController.turn { Task { [turn] in uiViewController.turn = turn } }
+        if view != uiViewController.shownView {
+            Task { [view, look = steps.look] in uiViewController.show(view, look: look) }
+        }
     }
 }

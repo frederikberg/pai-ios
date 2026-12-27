@@ -232,7 +232,18 @@ public enum TranscriptRowLayout {
         hasTimeSeparator: Bool = false,
         itemDisplays: [OpenItemPlace: InlineItemDisplay] = [:]
     ) -> [MeasuredCard] {
-        let cards = TranscriptRowPlan.cards(for: message, isRevealed: isRevealed)
+        measure(
+            TranscriptRowPlan.cards(for: message, isRevealed: isRevealed), width: width, environment: environment,
+            measurer: measurer, cache: cache, metrics: metrics, hasTimeSeparator: hasTimeSeparator,
+            itemDisplays: itemDisplays)
+    }
+
+    /// The same for a row whose cards are not those of its message.
+    public static func measure(
+        _ cards: [TranscriptCardPlan], width: Double, environment: MeasurementEnvironment,
+        measurer: some BlockMeasuring, cache: BlockHeightCache, metrics: MessageLayoutMetrics,
+        hasTimeSeparator: Bool, itemDisplays: [OpenItemPlace: InlineItemDisplay] = [:]
+    ) -> [MeasuredCard] {
         var measured: [MeasuredCard] = []
         measured.reserveCapacity(cards.count)
 

@@ -20,7 +20,7 @@ set -o pipefail
 . "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
 SECTIONS="none routes measure note-bench auth-rejected fullscreen-image fullscreen-pdf secret-prompt compact-chip person-settings playback playback-voice
-transcript-views new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
+transcript-views transcript-steps steps-pressed new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
 camera-import-result me-screens session-filters sessions-waiting todo-page new-session-usage usage-guest guest-ultrafast feedback quick-actions apps settings-owner settings-guest sleep-mode
@@ -643,13 +643,149 @@ PY
   xcrun simctl terminate "$udid" "$bundle" || true
   xcrun simctl ui "$udid" content_size accessibility-large
   screenshot conversation-day-large $day -PaiFixtureConversationOnly
-  # The words of a row are drawn a little smaller than measured at the accessibility sizes, which leaves
-  # a gap; what must never happen is the reverse, which cuts the last ones.
-  row_agreement conversation-rows-large "min(r['delta'] for r in s) >= -1"
+  row_agreement conversation-rows-large "moved(s, 'delta') <= 1"
   views bubbles-large do=bubbles
-  views_assert bubbles-large "no bubble is cut" "all(b['mostCut'] >= -1 for b in s)"
+  views_assert bubbles-large "bubbles draw as tall as measured" "all(b['disagreeing'] == 0 for b in s)"
+  views lines do=lines
   xcrun simctl terminate "$udid" "$bundle" || true
   xcrun simctl ui "$udid" content_size large
+fi
+
+if want transcript-steps; then
+  # The steps of a line, over the conversation on a phone and beside it on a wide iPad: do they open
+  # without moving the conversation, draw as tall as measured, follow a running turn into the next one,
+  # and stay where they are read; does a run of thousands open at once; do a search, a link and a look at
+  # the full view lead there and back.
+  steps() {
+    local name=$1 query=$2
+    curl -sS --max-time 70 -X POST "http://127.0.0.1:8765/transcript/steps?$query" -o "artifacts/steps-$name.json" \
+      || { echo "::error::transcript-steps: $name did not answer"; fail=1; }
+  }
+  steps_assert() {
+    local name=$1 what=$2 check=$3
+    python3 - "artifacts/steps-$name.json" "$check" <<'PY' || { echo "::error::transcript-steps: $name, $what"; fail=1; }
+import json, sys
+s = json.load(open(sys.argv[1]))
+print(sys.argv[1], json.dumps(s)[:1500])
+def still(reading):
+    return abs(reading["conversationMoved"] or 0) <= 0.5
+sys.exit(0 if eval(sys.argv[2]) else 1)
+PY
+  }
+  shoot() { sim_screenshot "$udid" "artifacts/screen-steps-$1.png" || fail=1; }
+  stop() { xcrun simctl terminate "$udid" "$bundle" || true; }
+  day="-PaiFixtureRoute session -PaiFixtureTranscript workday -PaiFixtureConversationOnly"
+
+  xcrun simctl ui "$udid" appearance light || true
+  if [ "$SIM_FAMILY" = ipad ]; then sim_turn "$udid" landscape || fail=1; stop; fi
+  screenshot steps-none $day
+
+  steps older "do=press&line=1"
+  steps_assert older "opens on its work and moves nothing" "s['isOpen'] and not s['isOnward'] and still(s)"
+  shoot older
+  steps older-rows do=rows
+  steps_assert older-rows "every row draws as tall as measured" "len(s) > 10 and all(abs(r['delta']) <= 1 for r in s)"
+  steps older-receive "do=receive&count=10"
+  steps_assert older-receive "older work stays as it is" "s['worstShift'] <= 0.5 and not s['steps']['isOnward']"
+  steps second "do=press&line=3"
+  steps_assert second "another line takes its place" "s['isOpen'] and s['list']['topOffset'] >= 0"
+  steps again "do=press&line=3"
+  steps_assert again "a second press closes" "not s['isOpen'] and still(s)"
+
+  steps running "do=press&line=0"
+  steps_assert running "follows from its end" "s['isOnward'] and s['list']['isFollowing'] and abs(s['list']['distanceFromEnd']) <= 1 and still(s)"
+  steps running-receive "do=receive&count=60"
+  steps_assert running-receive "stays at the end" "s['steps']['list']['isFollowing'] and abs(s['steps']['list']['distanceFromEnd']) <= 1"
+  shoot running
+  steps next-turn "do=next-turn&count=14"
+  steps_assert next-turn "goes on with the next turn" "s['steps']['isOnward'] and not s['steps']['isEnded'] and len(s['steps']['lines']) == 1 and s['steps']['list']['isFollowing']"
+  steps up "do=scroll&to=0.3"
+  steps_assert up "a scroll lets go of the end" "not s['list']['isFollowing']"
+  steps up-receive "do=receive&count=30"
+  steps_assert up-receive "nothing moves while it grows" "s['worstShift'] <= 0.5"
+  steps up-ended "do=next-turn&count=4"
+  steps_assert up-ended "a finished turn stays with a reader who scrolled up" "s['worstShift'] <= 0.5 and s['steps']['isEnded'] and s['steps']['latestLine']"
+  steps to-end "do=scroll&to=1"
+  steps_assert to-end "the end leads on to the running turn" "s['isOnward'] and not s['isEnded'] and s['list']['isFollowing']"
+  steps waiting "do=turn&to=blocked"
+  shoot waiting
+  steps finished "do=turn&to=done"
+  shoot finished
+  steps in-place do=in-place
+  steps_assert in-place "is a look at the full view" "s['isLooking'] and s['conversation']['view'] == 'everything'"
+  shoot in-place
+  steps back do=back
+  steps_assert back "comes back to the conversation and the steps" "not s['isLooking'] and s['isOpen'] and s['conversation']['view'] == 'conversation'"
+  steps closed do=close
+  steps_assert closed "nothing is left open" "not s['isOpen'] and still(s)"
+  curl -sS --max-time 10 "http://127.0.0.1:8765/logs?level=info&limit=300" -o artifacts/logs-steps.json || true
+
+  # The run of 2,400 calls, with the whole day loaded.
+  curl -sS --max-time 70 -X POST "http://127.0.0.1:8765/transcript/views?do=read-back" -o artifacts/steps-day.json || true
+  steps longest "do=press&line=longest"
+  steps_assert longest "opens at once and lays out a part of it" "s['steps'] > 2400 and s['list']['laidOut'] < 400 and s['ms'] < 1500"
+  steps longest-down "do=walk&count=40&to=down"
+  steps_assert longest-down "reads on without a jump" "s['worstShift'] <= 0.5 and s['laidOut'] > 100"
+  steps longest-up "do=walk&count=40&to=up"
+  steps_assert longest-up "reads back without a jump" "s['worstShift'] <= 0.5"
+  stop
+
+  # A search and a link that end inside of folded work.
+  screenshot steps-search $day -PaiFixtureSearchText "no such door"
+  steps search do=state
+  steps_assert search "the hit is shown in the steps" "s['isOpen'] and s['list']['laidOut'] > 0"
+  stop
+  screenshot steps-link $day -PaiFixtureJumpMessage 4000
+  steps link do=state
+  steps_assert link "the linked step is in view" "s['isOpen'] and s['steps'] > 50"
+  steps link-up "do=walk&count=30&to=up"
+  steps_assert link-up "reads back from the middle without a jump" "s['worstShift'] <= 0.5"
+  stop
+
+  xcrun simctl ui "$udid" appearance dark || true
+  screenshot steps-dark-owner $day
+  steps dark "do=press&line=0"
+  steps dark-receive "do=receive&count=20"
+  shoot dark
+  stop
+  screenshot steps-dark-guest $day -PaiFixtureRole guest
+  steps dark-guest "do=press&line=1"
+  steps_assert dark-guest "a guest reads them too" "s['isOpen'] and still(s)"
+  shoot dark-guest
+  stop
+  xcrun simctl ui "$udid" appearance light || true
+
+  # Large text: the head of the steps, and the session's own header inside of the screen.
+  for size in accessibility-large accessibility-extra-extra-extra-large; do
+    xcrun simctl ui "$udid" content_size "$size"
+    screenshot "steps-none-$size" $day
+    steps "press-$size" "do=press&line=1"
+    steps_assert "press-$size" "moves nothing" "s['isOpen'] and still(s)"
+    shoot "$size"
+    steps "rows-$size" do=rows
+    steps_assert "rows-$size" "every row draws as tall as measured" "all(abs(r['delta']) <= 1 for r in s)"
+    stop
+  done
+  xcrun simctl ui "$udid" content_size large
+  if [ "$SIM_FAMILY" = ipad ]; then
+    # Too narrow for both: over the conversation.
+    sim_turn "$udid" portrait || fail=1
+    stop
+    screenshot steps-none-portrait $day
+    steps portrait "do=press&line=1"
+    steps_assert portrait "moves nothing" "s['isOpen'] and still(s)"
+    shoot portrait
+    stop
+  fi
+fi
+
+if want steps-pressed; then
+  # The same with a finger: pressed, pulled, flung, turned, typed over, and left for the home screen.
+  xcrun simctl spawn "$udid" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
+  xcrun simctl ui "$udid" appearance light || true
+  xcrun simctl terminate "$udid" "$bundle" || true
+  sim_uitest "$udid" WorkStepsTests || fail=1
+  xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
 if want new-session-landing; then

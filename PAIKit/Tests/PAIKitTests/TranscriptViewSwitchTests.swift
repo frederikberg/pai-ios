@@ -58,6 +58,24 @@ final class TranscriptViewSwitchTests: XCTestCase {
         XCTAssertEqual(elsewhere, .at(at(10, 50), ring: false))
     }
 
+    func testALookKeepsTheWayBackWhateverIsReadThere() async {
+        var views = TranscriptViewSwitch()
+        let conversation = Conversation(of: turns(3))
+        func leave(_ shown: TranscriptView, _ top: TranscriptRowPosition) -> TranscriptViewLanding? {
+            views.leave(
+                shown, isFollowing: false, top: top, readable: [top], conversation: conversation,
+                isLoaded: { _ in true })
+        }
+        _ = leave(.conversation, at(9, 8))
+        views.beginLook()
+        views.forget()
+        XCTAssertEqual(leave(.everything, at(21, 0)), .at(at(9, 8), ring: false))
+
+        // The look is over: moving in the conversation counts again.
+        views.forget()
+        XCTAssertEqual(leave(.conversation, at(20, 5)), .at(at(20, 5), ring: false))
+    }
+
     func testFollowingStaysFollowingAndIsComeBackTo() async {
         var views = TranscriptViewSwitch()
         let conversation = Conversation(of: turns(3))

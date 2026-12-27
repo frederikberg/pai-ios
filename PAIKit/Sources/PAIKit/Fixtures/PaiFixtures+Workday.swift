@@ -30,7 +30,20 @@
                 for _ in 0..<answerEvery / 2 { day.addStep() }
                 day.addAnswer()
             }
-            return day.messages.prefix(count).compactMap { fields in
+            return decoded(day.messages.prefix(count))
+        }
+
+        /// The running turn's answer and length after `id`, the next question, and the first steps of it.
+        public static func workdayNextTurn(after id: Int, steps: Int) -> [Message] {
+            var day = Workday(nextId: id + 1)
+            day.addAnswer()
+            day.addLength(seconds: 185)
+            day.addTurn(steps: steps, answered: false)
+            return decoded(day.messages[...])
+        }
+
+        private static func decoded(_ messages: ArraySlice<[String: Any]>) -> [Message] {
+            messages.compactMap { fields in
                 (try? JSONSerialization.data(withJSONObject: fields)).flatMap {
                     try? JSONDecoder().decode(Message.self, from: $0)
                 }
@@ -57,7 +70,11 @@
                 for _ in 0..<steps { addStep() }
                 guard answered else { return }
                 addAnswer()
-                add("system", ["subtype": "duration", "content": "\(Int(now.timeIntervalSince(began))).0s"])
+                addLength(seconds: Int(now.timeIntervalSince(began)))
+            }
+
+            mutating func addLength(seconds: Int) {
+                add("system", ["subtype": "duration", "content": "\(seconds).0s"])
             }
 
             mutating func addStep() {

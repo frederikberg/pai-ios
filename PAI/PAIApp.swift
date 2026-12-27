@@ -249,8 +249,27 @@ struct PAIApp: App {
                     case "read-back": return .encoding(await controller.readBack())
                     case "receive": return .encoding(await controller.receive(count, atEnd: atEnd))
                     case "bubbles": return .encoding(controller.bubbleAgreement())
+                    case "lines": return .encoding(controller.lineAgreement())
                     default: return .message("unknown step \(step)", status: 400)
                     }
+                }
+                return answer ?? .message("did not finish", status: 504)
+            }
+
+            // The steps of folded work: `press` a line (counted from the end, or `longest`), `scroll`,
+            // `walk`, `receive` messages and a `next-turn` with them open, `in-place` and `back`, `latest`,
+            // `turn` for the session's state, `rows` for measured against drawn, `close`. Every answer
+            // says how far the conversation behind them moved.
+            router.register("POST", "/transcript/steps") { request in
+                let step = request.query["do"] ?? "state"
+                let count = request.query["count"].flatMap(Int.init) ?? 20
+                let query = request.query
+                let answer = awaitOnMain { () -> DebugRouter.Response in
+                    guard let controller = TranscriptCollectionViewController.current else {
+                        return .message("no transcript on screen", status: 409)
+                    }
+                    return await controller.stepsProbe(step, count: count, query: query)
+                        ?? .message("unknown step \(step)", status: 400)
                 }
                 return answer ?? .message("did not finish", status: 504)
             }

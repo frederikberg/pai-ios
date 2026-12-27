@@ -15,6 +15,9 @@ struct SessionActionsSheet: View {
     /// Asked to search the transcript, once this sheet has left. Nil where no transcript is on
     /// screen.
     var onSearch: (() -> Void)?
+    /// Whether the transcript shows the conversation only, and the switch for it. Nil where no
+    /// transcript is on screen.
+    var conversationOnly: (isOn: Bool, toggle: () -> Void)?
     /// Opens the session's terminal. Nil where the sheet is not over the session's screen.
     var onOpenTerminal: (() -> Void)?
 
@@ -39,7 +42,8 @@ struct SessionActionsSheet: View {
                 if let actions {
                     RootActionsList(
                         actions: actions, capabilities: me.capabilities, machines: machines.machines, toasts: toasts,
-                        models: models, path: $path, onSearch: searchAction, onOpenTerminal: terminalAction
+                        models: models, path: $path, onSearch: searchAction, conversationOnly: conversationOnly,
+                        onOpenTerminal: terminalAction
                     ) {
                         actions.deleteNow()
                         // This is the one moment a deleted session's staged attachments can be
@@ -183,6 +187,7 @@ private struct RootActionsList: View {
     let models: [SessionModelInfo]
     @Binding var path: [ActionsRoute]
     let onSearch: (() -> Void)?
+    let conversationOnly: (isOn: Bool, toggle: () -> Void)?
     let onOpenTerminal: (() -> Void)?
     let onDelete: () -> Void
     let onClose: () -> Void
@@ -194,6 +199,34 @@ private struct RootActionsList: View {
     @State private var confirmingDelete = false
     @State private var confirmingCloseAndDelete = false
 
+    /// One setting for every session on this device. The sheet leaves with it, so the change is seen.
+    private func conversationOnlySwitch(_ setting: (isOn: Bool, toggle: () -> Void)) -> some View {
+        Button {
+            setting.toggle()
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Sign.conversationOnly.name)
+                        Text("The steps between messages fold into one line. Kept for every session on this device.")
+                            .font(PaiTypography.caption.font)
+                            .foregroundStyle(PaiPalette.Semantic.textMuted)
+                    }
+                } icon: {
+                    Image(systemName: Sign.conversationOnly.symbol)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "checkmark")
+                    .foregroundStyle(PaiPalette.Hue.green)
+                    .opacity(setting.isOn ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityAddTraits(setting.isOn ? .isSelected : [])
+        .accessibilityIdentifier("conversation-only-toggle")
+    }
+
     var body: some View {
         List {
             if let session = actions.session {
@@ -203,6 +236,7 @@ private struct RootActionsList: View {
                     }
                     .accessibilityIdentifier("open-transcript-search")
                 }
+                if let conversationOnly { conversationOnlySwitch(conversationOnly) }
                 if let onOpenTerminal {
                     Button(action: onOpenTerminal) {
                         Label(Sign.terminal.name, systemImage: Sign.terminal.symbol)

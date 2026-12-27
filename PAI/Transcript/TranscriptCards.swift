@@ -313,6 +313,14 @@ struct TranscriptCardKindView: View {
             activity(icon: Sign.terminal.symbol, label: "Output") {
                 ToolBodyText(blocks: card.plan.blocks, highlightsByBlockIndex: highlightsByBlockIndex)
             }
+
+        case .wrote(let byReader):
+            activity(icon: byReader ? "person" : "sparkles", label: byReader ? "You wrote" : "PAI wrote") {
+                MarkdownContentView(blocks: card.plan.blocks, highlights: highlightsByBlockIndex)
+            }
+
+        case .ending(let words):
+            activity(icon: "timer", label: words) { EmptyView() }
         }
     }
 
