@@ -14,10 +14,14 @@ struct NotificationsButton: View {
 
     private var unread: Int { notifications.unread }
 
-    private var iconName: String { unread > 0 && !showsCount ? "bell.badge" : "bell" }
+    /// The number is drawn only below the accessibility sizes: there the system's badge grows with
+    /// the text until it covers the bell and nothing caps it, so the icon's dot takes its place.
+    private var drawsNumber: Bool { showsCount && !typeSize.isAccessibilitySize }
+
+    private var iconName: String { unread > 0 && !drawsNumber ? "bell.badge" : "bell" }
 
     private var count: Text? {
-        showsCount ? NotificationsBadge.text(unread: unread).map { Text($0) } : nil
+        drawsNumber ? NotificationsBadge.text(unread: unread).map { Text($0) } : nil
     }
 
     private var spokenLabel: String { unread > 0 ? "Notifications, \(unread) unread" : "Notifications" }
@@ -30,9 +34,6 @@ struct NotificationsButton: View {
             } label: {
                 Image(systemName: iconName)
             }
-            // Past .xxxLarge the system badge grows until it covers the bell; the bar holds
-            // bell and badge at the size they have there. VoiceOver still reads the count.
-            .dynamicTypeSize(typeSize > .xxxLarge ? .xxxLarge : typeSize)
             .badge(count)
             // A bar item already drawn does not take a changed badge; a new item does.
             .id(showsCount ? unread : 0)
