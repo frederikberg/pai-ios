@@ -214,6 +214,8 @@ struct SessionListView: View {
             sessions.setListTouching(phase == .tracking || phase == .interacting)
         }
         .animation(.easeOut(duration: 0.22), value: sessions.orderRevision)
+        // The filter can end by itself with a finger still down, and no phase change follows then.
+        .onDisappear { sessions.setListTouching(false) }
     }
 
     @ViewBuilder
