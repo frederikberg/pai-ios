@@ -7,6 +7,17 @@ enum TodoPicker: String, Identifiable, CaseIterable {
 
     var id: String { rawValue }
 
+    /// The picker a block field's chip opens; the list and the desk are edited in More.
+    init(blockField: TodoBlockField) {
+        switch blockField {
+        case .when: self = .when
+        case .horizon: self = .horizon
+        case .tags: self = .tags
+        case .deadline: self = .deadline
+        case .list, .desk: self = .more
+        }
+    }
+
     var title: String {
         switch self {
         case .when: "When"
@@ -38,16 +49,9 @@ enum TodoPicker: String, Identifiable, CaseIterable {
         }
     }
 
-    /// The picker a chip of this kind opens.
+    /// The picker a chip of this kind opens, read off the one mapping the block's rows share.
     static func of(chipKind kind: String) -> TodoPicker? {
-        switch kind {
-        case "when", "repeat", "nudge", "clear": .when
-        case "horizon": .horizon
-        case "tag": .tags
-        case "deadline": .deadline
-        case "list", "desk": .more
-        default: nil
-        }
+        TodoAddChip.blockField(chipKind: kind).map { TodoPicker(blockField: $0) }
     }
 }
 
@@ -99,6 +103,9 @@ struct TodoFieldChip: View {
     let tagColor: (String) -> TodoColor
     /// A tag the person does not have yet: sending the todo makes it.
     var isNewTag = false
+    /// A chip of the todo's own block: the set field's label, with a 44-point target that opens
+    /// the field's picker and a VoiceOver name of field and value. Off for the add sheet's chips.
+    var asFieldLabel = false
     let onTap: () -> Void
 
     private var label: String { chip.kind == "tag" ? "#" + TodoIdentity.tagLeaf(chip.label) : chip.label }
@@ -132,31 +139,88 @@ struct TodoFieldChip: View {
     }
 
     var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 4) {
-                if chip.kind == "horizon", let color {
-                    Circle().strokeBorder(color.swatch, lineWidth: 1.5).frame(width: 10, height: 10)
-                } else if let icon {
-                    Image(systemName: icon).imageScale(.small)
-                }
-                Text(label).lineLimit(1)
-                if isNewTag { newMark }
-                if isDefault { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+        if asFieldLabel {
+            face
+                .accessibilityHidden(true)
+                .overlay(alignment: .top) { fieldLabelTarget }
+        } else {
+            Button(action: onTap) { face }
+                .buttonStyle(.plain)
+                .accessibilityLabel(accessibilityText)
+        }
+    }
+
+    /// The chip's look, with no button around it: what the flow layout measures, so a bigger
+    /// target never makes the row look taller.
+    private var face: some View {
+        HStack(spacing: 4) {
+            if chip.kind == "horizon", let color {
+                Circle().strokeBorder(color.swatch, lineWidth: 1.5).frame(width: 10, height: 10)
+            } else if let icon {
+                Image(systemName: icon).imageScale(.small)
             }
-            .font(.footnote.weight(.medium))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .foregroundStyle(foreground)
-            .background(Capsule().fill(fill))
-            .overlay {
-                if isDefault {
-                    Capsule().strokeBorder(
-                        PaiPalette.Semantic.borderDefault, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                }
+            Text(label).lineLimit(1)
+            if isNewTag { newMark }
+            if isDefault { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+        }
+        .font(.footnote.weight(.medium))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .foregroundStyle(foreground)
+        .background(Capsule().fill(fill))
+        .overlay {
+            if isDefault {
+                Capsule().strokeBorder(
+                    PaiPalette.Semantic.borderDefault, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(accessibilityText)
+    }
+
+    /// The target over the small capsule: 44 points tall from the chip's top, overflowing downward
+    /// into the row's own space; where two rows' targets overlap, the lower row is drawn later and
+    /// wins, so a tap lands on the chip under the finger.
+    private var fieldLabelTarget: some View {
+        Button(action: onTap) {
+            Rectangle().fill(Color.clear)
+        }
+        .frame(height: 44)
+        .contentShape(Rectangle())
+        .accessibilityLabel(fieldAccessibilityText)
+        .accessibilityHint(fieldAccessibilityHint)
+    }
+
+    /// The field a chip stands for, as VoiceOver names it.
+    private var fieldWord: String? {
+        switch chip.kind {
+        case "when", "clear": "When"
+        case "repeat": "Repeat"
+        case "nudge": "Nudges"
+        case "horizon": "How soon"
+        case "tag": "Tag"
+        case "deadline": "Deadline"
+        case "list": "List"
+        case "desk": "Desk"
+        default: nil
+        }
+    }
+
+    /// The value VoiceOver reads after the field's name: no "#" on a tag, no repeated "Deadline".
+    private var spokenValue: String {
+        switch chip.kind {
+        case "tag": TodoIdentity.tagLeaf(chip.label)
+        case "deadline": chip.label.replacingOccurrences(of: "Deadline ", with: "")
+        default: chip.label
+        }
+    }
+
+    private var fieldAccessibilityText: String {
+        guard let word = fieldWord else { return accessibilityText }
+        return "\(word), \(spokenValue)"
+    }
+
+    private var fieldAccessibilityHint: String {
+        guard let title = TodoPicker.of(chipKind: chip.kind)?.title else { return "Opens the picker" }
+        return "Opens the \(title) picker"
     }
 
     private var accessibilityText: String {
@@ -179,14 +243,18 @@ struct TodoFieldChips: View {
     let tagColor: (String) -> TodoColor
     /// Whether a tag chip names a tag the person does not have yet.
     var isNewTag: (String) -> Bool = { _ in false }
+    /// The todo's own block: every chip is its set field's label (see TodoFieldChip).
+    var asFieldLabels = false
     let onTap: (TodoAddChip) -> Void
 
     var body: some View {
         if !chips.isEmpty {
             TodoFlowLayout(spacing: 6) {
                 ForEach(chips) { chip in
-                    TodoFieldChip(chip: chip, tagColor: tagColor, isNewTag: chip.kind == "tag" && isNewTag(chip.label))
-                    {
+                    TodoFieldChip(
+                        chip: chip, tagColor: tagColor, isNewTag: chip.kind == "tag" && isNewTag(chip.label),
+                        asFieldLabel: asFieldLabels
+                    ) {
                         onTap(chip)
                     }
                 }
@@ -244,6 +312,9 @@ struct TodoFieldRail<Trailing: View>: View {
     let editing: TodoFieldEditing
     let open: TodoPicker?
     let onPick: (TodoPicker) -> Void
+    /// The pickers whose field stands as a chip above: their buttons stay out of the rail, so the
+    /// block says each fact once. Empty for the add sheet, which keeps every button.
+    var hiddenPickers: Set<TodoPicker> = []
     /// Nil where files cannot be added.
     var onPhoto: (() -> Void)?
     var onFile: (() -> Void)?
@@ -254,7 +325,8 @@ struct TodoFieldRail<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 2) {
-            ForEach([TodoPicker.when, .horizon, .tags, .deadline], id: \.self) { picker in
+            ForEach([TodoPicker.when, .horizon, .tags, .deadline].filter { !hiddenPickers.contains($0) }, id: \.self) {
+                picker in
                 icon(picker)
             }
             if let onPhoto, let onFile {

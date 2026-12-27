@@ -194,9 +194,28 @@ struct TodoScreen: View {
         return store.todos[parentId]?.title ?? parentTitle
     }
 
+    /// The bar names the todo's list with its number small beside it, as the web prints the pair;
+    /// the number is no longer the bold title. A tap on the list's name opens the list and desk
+    /// picker while the todo may be edited; the number stays copyable from the More menu.
     private var heading: some View {
         VStack(spacing: 0) {
-            Text(todo?.ref ?? "Todo").font(.headline)
+            HStack(spacing: 5) {
+                let name = list?.name ?? "Todo"
+                if let todo, blocked == nil && todo.status != .deleted {
+                    Button {
+                        openPicker(.more)
+                    } label: {
+                        Text(name).font(.headline).lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the list and desk picker")
+                } else {
+                    Text(name).font(.headline).lineLimit(1)
+                }
+                if let ref = todo?.ref {
+                    Text(ref).font(.caption).foregroundStyle(PaiPalette.Semantic.textMuted).lineLimit(1)
+                }
+            }
             if let parentTitle = shownParentTitle {
                 Text("in \(parentTitle)").font(.caption).foregroundStyle(PaiPalette.Semantic.textMuted).lineLimit(1)
             }
@@ -378,6 +397,12 @@ struct TodoScreen: View {
     private func block(_ todo: Todo) -> some View {
         let fields = editing(todo)
         let chips = TodoAddChip.fields(fields.values, today: today, listName: nil).filter { $0.kind != "desk" }
+        // A set field stands as its chip and keeps no rail button; an empty one keeps its button.
+        // Both rows read the one set TodoAddChip.setBlockFields derives from the chips themselves.
+        let hiddenPickers = Set(
+            TodoAddChip.setBlockFields(fields.values, today: today, listName: nil).map {
+                TodoPicker(blockField: $0)
+            })
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 Button {
@@ -430,12 +455,12 @@ struct TodoScreen: View {
             .buttonStyle(.plain)
             .disabled(todo.isLocked)
             .padding(.leading, 36)
-            TodoFieldChips(chips: chips, tagColor: tagColor) { chip in
+            TodoFieldChips(chips: chips, tagColor: tagColor, asFieldLabels: true) { chip in
                 if let next = TodoPicker.of(chipKind: chip.kind) { openPicker(next) }
             }
             .padding(.leading, 36)
             TodoFieldRail(
-                editing: fields, open: picker, onPick: openPicker,
+                editing: fields, open: picker, onPick: openPicker, hiddenPickers: hiddenPickers,
                 onPhoto: fields.canEdit ? { pickingPhoto = true } : nil,
                 onFile: fields.canEdit ? { pickingFile = true } : nil
             ) {
