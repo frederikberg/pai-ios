@@ -933,10 +933,16 @@ public enum SearchTruncation {
 public struct SessionsPage: Sendable, Equatable {
     public let sessions: [Session]
     public let nextCursor: String?
+    /// How many conversations wait on the reader, as the server counted them: the
+    /// `X-Waiting-Count` header of a request that asked for it (`waiting_count=true`). Nil where
+    /// no answer carried the header — an older server has no chip, and the phone derives nothing
+    /// itself.
+    public let waitingCount: Int?
 
-    public init(sessions: [Session], nextCursor: String?) {
+    public init(sessions: [Session], nextCursor: String?, waitingCount: Int? = nil) {
         self.sessions = sessions
         self.nextCursor = nextCursor
+        self.waitingCount = waitingCount
     }
 }
 

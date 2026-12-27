@@ -1,0 +1,262 @@
+import XCTest
+@testable import PAIKit
+
+/// The "N waiting on you" chip and its filter: the count rides the poll the list already makes,
+/// the filter itself is the server's own `waiting=true` page (never a client-side derivation),
+/// live rows patch it, and the filter ends by itself when nothing waits anymore.
+@MainActor
+final class SessionListWaitingTests: XCTestCase {
+
+    private func makeStore(api: FakeSessionListApi) -> SessionListStore {
+        SessionListStore(api: api)
+    }
+
+    private func blocked(_ id: String, _ activity: String, title: String? = nil) -> Session {
+        SessionFixture.make(
+            id: id, state: .blocked, displayState: .blocked, title: title, updatedAt: activity,
+            lastActivityAt: activity
+        )
+    }
+
+    private func ready(_ id: String, _ activity: String) -> Session {
+        SessionFixture.make(
+            id: id, state: .ready, displayState: .done, title: id, updatedAt: activity,
+            lastActivityAt: activity
+        )
+    }
+
+    /// Poll until the condition holds, or fail after a generous ceiling — a scheduled refetch
+    /// lands on its own tick, not on the test's schedule.
+    private func awaitCondition(
+        _ timeout: Duration = .seconds(5), _ condition: () async -> Bool,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        let deadline = ContinuousClock().now + timeout
+        while ContinuousClock().now < deadline {
+            if await condition() { return }
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+        XCTFail("condition did not hold within \(timeout)", file: file, line: line)
+    }
+
+    private func waitingCallCount(_ api: FakeSessionListApi) async -> Int {
+        await api.getSessionsCalls.filter(\.waiting).count
+    }
+
+    func testCountRidesTheInitialLoad() async {
+        let api = FakeSessionListApi()
+        await api.setGetSessionsResult { call in
+            .success(SessionsPage(sessions: [], nextCursor: nil, waitingCount: call.waitingCount ? 3 : nil))
+        }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+        XCTAssertEqual(store.waitingCount, 3)
+        let calls = await api.getSessionsCalls
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertTrue(calls[0].waitingCount)
+        XCTAssertFalse(calls[0].waiting)
+    }
+
+    func testNoHeaderMeansNoCountAndNoFault() async {
+        // An older server sends no X-Waiting-Count: the phone derives nothing and shows no chip.
+        let api = FakeSessionListApi()
+        await api.setGetSessionsResult { _ in .success(SessionsPage(sessions: [], nextCursor: nil)) }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+        XCTAssertNil(store.waitingCount)
+    }
+
+    func testFilterOnFetchesTheServersWaitingPage() async {
+        let api = FakeSessionListApi()
+        let waiting = blocked("w1", "2026-01-03T00:00:00Z")
+        let ordinary = ready("o1", "2026-01-04T00:00:00Z")
+        await api.setGetSessionsResult { call in
+            if call.waiting { return .success(SessionsPage(sessions: [waiting], nextCursor: nil)) }
+            return .success(SessionsPage(sessions: [ordinary], nextCursor: nil, waitingCount: 1))
+        }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+        XCTAssertEqual(store.rows.map(\.id), ["o1"])
+
+        await store.setWaitingOnly(true)
+        XCTAssertTrue(store.waitingOnly)
+        // The waiting view is exclusive: the ordinary row is not narrowed in, it is replaced.
+        XCTAssertEqual(store.rows.map(\.id), ["w1"])
+        let calls = await api.getSessionsCalls
+        XCTAssertEqual(calls.filter(\.waiting).count, 1)
+        XCTAssertEqual(calls.filter(\.waiting).first?.kind, .listed)
+    }
+
+    func testFilterOffHandsTheOrdinaryListBackUntouched() async {
+        let api = FakeSessionListApi()
+        let waiting = blocked("w1", "2026-01-03T00:00:00Z")
+        let ordinary = ready("o1", "2026-01-04T00:00:00Z")
+        await api.setGetSessionsResult { call in
+            if call.waiting { return .success(SessionsPage(sessions: [waiting], nextCursor: nil)) }
+            return .success(SessionsPage(sessions: [ordinary], nextCursor: nil, waitingCount: 1))
+        }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+        await store.setWaitingOnly(true)
+        XCTAssertEqual(store.rows.map(\.id), ["w1"])
+        await store.setWaitingOnly(false)
+        XCTAssertFalse(store.waitingOnly)
+        XCTAssertEqual(store.rows.map(\.id), ["o1"])
+        // Turning the filter off costs no request: the ordinary list never moved.
+        let calls = await api.getSessionsCalls
+        XCTAssertEqual(calls.count, 2)
+    }
+
+    func testLiveRowsPatchThePage() async {
+        // A blocked row the synced list holds livelier than the page's copy shows its live self.
+        let api = FakeSessionListApi()
+        let staleCopy = blocked("w1", "2026-01-03T00:00:00Z", title: "old title")
+        let liveCopy = blocked("w1", "2026-01-05T00:00:00Z", title: "live title")
+        await api.setGetSessionsResult { call in
+            if call.waiting { return .success(SessionsPage(sessions: [staleCopy], nextCursor: nil)) }
+            return .success(SessionsPage(sessions: [liveCopy], nextCursor: nil, waitingCount: 1))
+        }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+        await store.setWaitingOnly(true)
+        XCTAssertEqual(store.rows.map(\.id), ["w1"])
+        XCTAssertEqual(store.rows.first?.displayTitle, "live title")
+    }
+
+    func testLiveWaitingRowJoinsACompletePage() async {
+        // The page is complete (no cursor): a live blocked row it does not carry joins.
+        let api = FakeSessionListApi()
+        let onPage = blocked("w1", "2026-01-03T00:00:00Z")
+        let liveOnly = blocked("w2", "2026-01-02T00:00:00Z")
+        let ordinary = ready("o1", "2026-01-04T00:00:00Z")
+        await api.setGetSessionsResult { call in
+            if call.waiting { return .success(SessionsPage(sessions: [onPage], nextCursor: nil)) }
+            return .success(
+                SessionsPage(sessions: [liveOnly, ordinary], nextCursor: nil, waitingCount: 2))
+        }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+        await store.setWaitingOnly(true)
+        XCTAssertEqual(store.rows.map(\.id), ["w1", "w2"])
+    }
+
+    func testLiveRowBeyondAnIncompletePageStaysOut() async {
+        // The page has more pages behind its cursor: a live row older than the page's oldest
+        // fetched activity does not join — it belongs to a page not loaded yet.
+        let api = FakeSessionListApi()
+        let onPage = blocked("w1", "2026-01-03T00:00:00Z")
+        let tooOld = blocked("w0", "2026-01-01T00:00:00Z")
+        await api.setGetSessionsResult { call in
+            if call.waiting {
+                return .success(SessionsPage(sessions: [onPage], nextCursor: "cursor-2"))
+            }
+            return .success(SessionsPage(sessions: [tooOld], nextCursor: nil, waitingCount: 2))
+        }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+        await store.setWaitingOnly(true)
+        XCTAssertEqual(store.rows.map(\.id), ["w1"])
+        XCTAssertTrue(store.hasMoreRows)
+    }
+
+    func testHiddenAndSubagentRowsNeverJoin() async {
+        let api = FakeSessionListApi()
+        let hidden = SessionFixture.make(
+            id: "h1", state: .blocked, displayState: .blocked, updatedAt: "2026-01-03T00:00:00Z",
+            lastActivityAt: "2026-01-03T00:00:00Z", hiddenAt: "2026-01-02T00:00:00Z"
+        )
+        let subagent = SessionFixture.make(
+            id: "s1", state: .blocked, displayState: .blocked, updatedAt: "2026-01-03T00:00:00Z",
+            lastActivityAt: "2026-01-03T00:00:00Z", kind: .subagent
+        )
+        await api.setGetSessionsResult { call in
+            if call.waiting { return .success(SessionsPage(sessions: [], nextCursor: nil)) }
+            return .success(SessionsPage(sessions: [hidden, subagent], nextCursor: nil, waitingCount: 2))
+        }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+        await store.setWaitingOnly(true)
+        XCTAssertTrue(store.rows.isEmpty)
+        XCTAssertEqual(store.emptyState, .noWaitingSessions)
+    }
+
+    func testFilterEndsByItselfWhenNothingWaitsAnymore() async {
+        let api = FakeSessionListApi()
+        let waiting = blocked("w1", "2026-01-03T00:00:00Z")
+        let ordinary = ready("o1", "2026-01-04T00:00:00Z")
+        await api.setGetSessionsResult { call in
+            if call.waiting { return .success(SessionsPage(sessions: [waiting], nextCursor: nil)) }
+            if call.since != nil {
+                // The poll answers: nothing waits anymore.
+                return .success(SessionsPage(sessions: [], nextCursor: nil, waitingCount: 0))
+            }
+            return .success(SessionsPage(sessions: [ordinary], nextCursor: nil, waitingCount: 1))
+        }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+        await store.setWaitingOnly(true)
+        XCTAssertTrue(store.waitingOnly)
+        await store.pollSyncedSessions()
+        XCTAssertFalse(store.waitingOnly)
+        XCTAssertEqual(store.waitingCount, 0)
+        XCTAssertEqual(store.rows.map(\.id), ["o1"])
+    }
+
+    func testMovedCountRefetchesTheWaitingPage() async {
+        let api = FakeSessionListApi()
+        let waiting = blocked("w1", "2026-01-03T00:00:00Z")
+        await api.setGetSessionsResult { call in
+            if call.waiting { return .success(SessionsPage(sessions: [waiting], nextCursor: nil)) }
+            if call.since != nil {
+                return .success(SessionsPage(sessions: [], nextCursor: nil, waitingCount: 5))
+            }
+            return .success(SessionsPage(sessions: [], nextCursor: nil, waitingCount: 1))
+        }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+        await store.setWaitingOnly(true)
+        let before = await waitingCallCount(api)
+        XCTAssertEqual(before, 1)
+        await store.pollSyncedSessions()
+        await awaitCondition { await self.waitingCallCount(api) > before }
+        let after = await waitingCallCount(api)
+        XCTAssertEqual(after, 2)
+        XCTAssertEqual(store.waitingCount, 5)
+    }
+
+    func testLoadMoreRowsPagesTheWaitingList() async {
+        let api = FakeSessionListApi()
+        let first = blocked("w1", "2026-01-03T00:00:00Z")
+        let second = blocked("w2", "2026-01-02T00:00:00Z")
+        await api.setGetSessionsResult { call in
+            if call.waiting {
+                if call.cursor == "cursor-2" {
+                    return .success(SessionsPage(sessions: [second], nextCursor: nil))
+                }
+                return .success(SessionsPage(sessions: [first], nextCursor: "cursor-2"))
+            }
+            return .success(SessionsPage(sessions: [], nextCursor: nil, waitingCount: 2))
+        }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+        await store.setWaitingOnly(true)
+        XCTAssertEqual(store.rows.map(\.id), ["w1"])
+        XCTAssertTrue(store.hasMoreRows)
+        await store.loadMoreRows()
+        XCTAssertEqual(store.rows.map(\.id), ["w1", "w2"])
+        XCTAssertFalse(store.hasMoreRows)
+    }
+
+    func testSessionLookupAlsoSeesTheWaitingPage() async {
+        let api = FakeSessionListApi()
+        let waiting = blocked("w1", "2026-01-03T00:00:00Z")
+        await api.setGetSessionsResult { call in
+            if call.waiting { return .success(SessionsPage(sessions: [waiting], nextCursor: nil)) }
+            return .success(SessionsPage(sessions: [], nextCursor: nil, waitingCount: 1))
+        }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+        await store.setWaitingOnly(true)
+        XCTAssertEqual(store.session(withId: "w1")?.id, "w1")
+    }
+}
