@@ -36,6 +36,8 @@ struct CreateSessionView: View {
     /// goes along.
     var beforeSend: (@MainActor () async throws -> Void)?
     var placeholder = "What would you like to work on?"
+    /// Opens with the microphone already listening, for a way in that was a microphone.
+    var dictates = false
 
     private var isEmbedded: Bool { onCreated != nil }
 
@@ -255,6 +257,8 @@ struct CreateSessionView: View {
         // action opens the camera first; closing it brings the keyboard up instead.
         if CameraLaunchRequest.shared.consume(), CameraCapture.isAvailable {
             showingCamera = true
+        } else if dictates {
+            await openDictating(store, connection.voice)
         } else {
             isComposerFocused = true
         }
@@ -274,6 +278,16 @@ struct CreateSessionView: View {
             // the reader then typed by hand, having seen only an error about the microphone.
             startsCallOnSend = isRecordingHere(voiceController)
         }
+    }
+
+    /// The keyboard stays down while the microphone listens, and comes up where it could not start.
+    /// A take still running here carries on.
+    private func openDictating(_ store: CreateSessionStore, _ voice: VoiceRecorderController) async {
+        guard !store.signInBlocksStart(claudeAuth.auth) else { return }
+        if !isRecordingHere(voice) {
+            await toggleRecording(voiceController: voice, sttMode: settings.defaultRecordingMode)
+        }
+        isComposerFocused = !isRecordingHere(voice)
     }
 
     /// The kind a tile, control, shortcut or link named for this opening.
@@ -1064,8 +1078,8 @@ struct CreateSessionView: View {
             // session that was just created.
             startsCallOnSend = false
         }
-        // Back out of that session lands on the plain session list underneath — the push below
-        // lands on an empty path, so an interactive pop simply empties it back out.
+        // Back out of that session leads to the screen this one was opened over: the session list,
+        // whose path is empty, or the start screen.
         withTransaction(Transaction(animation: nil)) {
             environment.router.show(.session(id: sessionID), from: listColumn)
         }

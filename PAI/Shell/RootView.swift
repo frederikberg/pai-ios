@@ -39,6 +39,8 @@ struct RootView: View {
     /// words became in the sheet above.
     @State private var openedTodo: TodoSheetTarget?
     @State private var landedAtLaunch = false
+    /// The new-session screen over the start screen, the way its bar asked for it.
+    @State private var startAsk: StartAsk?
 
     /// The parked deep link, if one is waiting. Read through the observable inbox rather than
     /// polled, so a notification tapped while the app is already open navigates immediately
@@ -246,7 +248,7 @@ struct RootView: View {
                         ) { destination in
                             openRecording(destination)
                         }
-                        if DeviceKind.isPad { padNavigation } else { stackNavigation }
+                        navigation
                     }
                     ToastOverlay(toasts: connection.toasts, clearsBottomBars: true)
                 }
@@ -425,6 +427,24 @@ struct RootView: View {
 
     // MARK: - Navigation
 
+    private var isOnStart: Bool { shownPath.isEmpty && !environment.router.isAsleep }
+
+    /// The screens, and over them what the start screen's bar opens. Presented from here because
+    /// an iPad replaces the start screen's stack with two columns the moment the new session opens.
+    private var navigation: some View {
+        screens
+            .sheet(item: $startAsk) { (ask: StartAsk) in CreateSessionView(dictates: ask == .speak) }
+            // A link or a notification that moves on takes the screen with it, as it does everywhere.
+            .onChange(of: isOnStart) { (_: Bool, isOnStart: Bool) in
+                if !isOnStart { startAsk = nil }
+            }
+    }
+
+    @ViewBuilder
+    private var screens: some View {
+        if DeviceKind.isPad { padNavigation } else { stackNavigation }
+    }
+
     /// Every screen on one stack: a phone, and an iPad window too narrow for two columns.
     private var stackNavigation: some View {
         NavigationStack(path: navigationPath) {
@@ -577,7 +597,7 @@ struct RootView: View {
         if environment.router.isAsleep {
             SleepScreen()
         } else {
-            AppsHomeScreen()
+            AppsHomeScreen { (ask: StartAsk) in startAsk = ask }
         }
     }
 
@@ -691,7 +711,7 @@ struct RootView: View {
             // `ArcSpecView.sessionID`.
             ArcSpecView(specUuid: specUuid, sessionID: environment.router.openSessionID)
         case .apps:
-            AppsHomeScreen()
+            AppsHomeScreen { (ask: StartAsk) in startAsk = ask }
         case .sessions:
             SessionListView()
         case .arcSpecList:

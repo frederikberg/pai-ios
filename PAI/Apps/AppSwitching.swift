@@ -105,10 +105,12 @@ enum AppCount {
 
 struct AppTile: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
     let entry: AppEntry
     let identifier: String
     /// The start screen of a wide window has room for a tile seen from an arm's length.
     var isLarge = false
+    var showsBadge = true
     let open: () -> Void
 
     var body: some View {
@@ -120,8 +122,10 @@ struct AppTile: View {
                 Text(entry.title)
                     .font(PaiTypography.bodyEmphasized.font)
                     .foregroundStyle(PaiPalette.Semantic.textPrimary)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                    .multilineTextAlignment(.center)
             }
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: isLarge ? 148 : 86)
             .overlay(alignment: .topTrailing) { badge }
             .background(PaiPalette.Semantic.raisedSurface)
@@ -135,7 +139,7 @@ struct AppTile: View {
     }
 
     @ViewBuilder private var badge: some View {
-        if let text = AppCount.badge(entry, in: environment.connection) {
+        if showsBadge, let text = AppCount.badge(entry, in: environment.connection) {
             Text(text)
                 .font(PaiTypography.captionEmphasized.font)
                 .monospacedDigit()
@@ -152,14 +156,22 @@ struct AppTile: View {
 struct AppTileGrid: View {
     let apps: AppOrder.Arranged
     let identifierPrefix: String
+    /// An app whose number the screen already says elsewhere.
+    var withoutBadge: String?
     let open: (AppEntry) -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
     @Environment(\.pageWidth) private var pageWidth: CGFloat?
     private var isWide: Bool { (pageWidth ?? 0) >= DeviceKind.wideWindow }
 
-    /// Two columns on a phone; on an iPad as many as fit.
+    /// Two columns on a phone, one where the text is too large for two; on an iPad as many as fit.
     private var columns: [GridItem] {
-        if DeviceKind.isPad { return [GridItem(.adaptive(minimum: isWide ? 200 : 150), spacing: 12)] }
+        let isLargeText: Bool = typeSize.isAccessibilitySize
+        if DeviceKind.isPad {
+            let least: CGFloat = isLargeText ? 320 : (isWide ? 200 : 150)
+            return [GridItem(.adaptive(minimum: least), spacing: 12)]
+        }
+        if isLargeText { return [GridItem(.flexible())] }
         return [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
     }
 
@@ -179,7 +191,10 @@ struct AppTileGrid: View {
     private func grid(_ entries: [AppEntry]) -> some View {
         LazyVGrid(columns: columns, spacing: 12) {
             ForEach(entries) { entry in
-                AppTile(entry: entry, identifier: "\(identifierPrefix)-\(entry.id)", isLarge: isWide) { open(entry) }
+                AppTile(
+                    entry: entry, identifier: "\(identifierPrefix)-\(entry.id)", isLarge: isWide,
+                    showsBadge: entry.id != withoutBadge
+                ) { open(entry) }
             }
         }
     }

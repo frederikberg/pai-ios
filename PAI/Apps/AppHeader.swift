@@ -4,13 +4,20 @@ import SwiftUI
 /// The bell in every app's top bar: the way to the Notifications app, opened as picking it in the
 /// Apps list does, with the unread count told in its icon and its spoken label.
 struct NotificationsButton: View {
+    /// The number itself as a badge, where the bar has room for it, instead of the icon's dot.
+    var showsCount = false
+
     @Environment(AppEnvironment.self) private var environment
     @Environment(NotificationCenterStore.self) private var notifications
     @Environment(\.isListBeside) private var isListBeside: Bool
 
     private var unread: Int { notifications.unread }
 
-    private var iconName: String { unread > 0 ? "bell.badge" : "bell" }
+    private var iconName: String { unread > 0 && !showsCount ? "bell.badge" : "bell" }
+
+    private var count: Text? {
+        showsCount ? NotificationsBadge.text(unread: unread).map { Text($0) } : nil
+    }
 
     private var spokenLabel: String { unread > 0 ? "Notifications, \(unread) unread" : "Notifications" }
 
@@ -22,6 +29,7 @@ struct NotificationsButton: View {
             } label: {
                 Image(systemName: iconName)
             }
+            .badge(count)
             .accessibilityLabel(spokenLabel)
             .accessibilityIdentifier("open-notifications")
         }

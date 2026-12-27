@@ -59,6 +59,7 @@ public struct WideSplit: Equatable, Sendable {
 
     private static func list(ofApp id: String) -> Route? {
         switch id {
+        case AppRegistry.sessionsID: .sessions
         case "notes": .notes
         case AppRegistry.reportsID: .reports
         case "arc": .arcSpecList

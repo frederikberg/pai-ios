@@ -124,7 +124,7 @@ final class PaiFixturesTests: XCTestCase {
     func testThePersonFixturesDecodeIntoTheRealModels() throws {
         let me = try JSONDecoder().decode(MeResponse.self, from: Data(PaiFixtures.me.utf8))
         XCTAssertNotNil(me.userId)
-        XCTAssertEqual(me.displayName, "Owner")
+        XCTAssertEqual(me.displayName, "Sam Rivers")
         let settings = try JSONDecoder().decode(
             SettingsResponse.self, from: Data(PaiFixtures.settingsRegistryOwner.utf8))
         XCTAssertEqual(settings.person["mail_sessions"], .bool(true))
