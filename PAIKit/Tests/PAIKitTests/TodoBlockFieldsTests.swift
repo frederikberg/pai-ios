@@ -19,10 +19,10 @@ final class TodoBlockFieldsTests: XCTestCase {
         var values = TodoEntryValues()
         values.horizon = .whenever
         XCTAssertEqual(TodoAddChip.setBlockFields(values, today: today, listName: nil), [])
-        XCTAssertTrue(TodoAddChip.fields(values, today: today, listName: nil).isEmpty)
+        XCTAssertTrue(TodoAddChip.blockChips(values, today: today, listName: nil).isEmpty)
     }
 
-    func testWhenStandsForDaySomedayRepeatAndNudges() async {
+    func testWhenStandsForDaySomedayAndRepeat() async {
         var values = TodoEntryValues()
         values.when = TodoWhen(date: "2026-11-28")
         XCTAssertEqual(TodoAddChip.setBlockFields(values, today: today, listName: nil), [.when])
@@ -34,17 +34,26 @@ final class TodoBlockFieldsTests: XCTestCase {
         values = TodoEntryValues()
         values.repeatRule = ["mode": .string("schedule"), "every": .number(1), "unit": .string("week")]
         XCTAssertEqual(TodoAddChip.setBlockFields(values, today: today, listName: nil), [.when])
+    }
 
-        values = TodoEntryValues()
+    func testNudgeBellStandsForNoField() async {
+        // A nudge's bell opens the When panel, but no day, repeat or length stands as a label,
+        // so the rail keeps its When button next to the bell.
+        var values = TodoEntryValues()
         values.nudges = [nudge("n1")]
-        XCTAssertEqual(TodoAddChip.setBlockFields(values, today: today, listName: nil), [.when])
+        XCTAssertEqual(TodoAddChip.setBlockFields(values, today: today, listName: nil), [])
+        XCTAssertEqual(TodoAddChip.blockChips(values, today: today, listName: nil).map(\.kind), ["nudge"])
+        XCTAssertEqual(TodoAddChip.blockField(chipKind: "nudge"), .when)
     }
 
     func testWheneverIsNoHorizonValue() async {
+        // `fields` keeps the Whenever chip; the block's own rows drop it, so no label stands for
+        // the absence of a horizon and the rail keeps its button.
         var values = TodoEntryValues()
         values.horizon = .whenever
+        XCTAssertTrue(TodoAddChip.fields(values, today: today, listName: nil).contains { $0.kind == "horizon" })
+        XCTAssertFalse(TodoAddChip.blockChips(values, today: today, listName: nil).contains { $0.kind == "horizon" })
         XCTAssertFalse(TodoAddChip.setBlockFields(values, today: today, listName: nil).contains(.horizon))
-        XCTAssertFalse(TodoAddChip.fields(values, today: today, listName: nil).contains { $0.kind == "horizon" })
 
         values.horizon = .week
         XCTAssertEqual(TodoAddChip.setBlockFields(values, today: today, listName: nil), [.horizon])
@@ -76,7 +85,7 @@ final class TodoBlockFieldsTests: XCTestCase {
         values.tags = ["travel"]
         values.nudges = [nudge("n1"), nudge("n2")]
         values.onDesk = true
-        let chips = TodoAddChip.fields(values, today: today, listName: "Personal")
+        let chips = TodoAddChip.blockChips(values, today: today, listName: "Personal")
         XCTAssertFalse(chips.isEmpty)
         for chip in chips {
             XCTAssertNotNil(TodoAddChip.blockField(chipKind: chip.kind), "chip kind \(chip.kind) maps to no field")
