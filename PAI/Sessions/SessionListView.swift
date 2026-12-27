@@ -598,7 +598,7 @@ struct SessionRow: View {
                     Text(row.displayTitle)
                         .font(PaiTypography.body.font)
                         .foregroundStyle(row.isHidden ? PaiPalette.Semantic.textMuted : PaiPalette.Semantic.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                     // A hidden row is in the list because Show hidden is on or a search found it.
                     if row.isHidden {
                         Image(systemName: Sign.hideSession.symbol)
