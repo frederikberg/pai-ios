@@ -19,7 +19,9 @@
 
         func testTheTodosCorpusDecodesAndHasTheShapesTheScreensDraw() throws {
             let me = try answer(TodosMeAnswer.self, "GET", "/api/todos/me")
-            XCTAssertEqual(me.lists.count, 3)
+            XCTAssertEqual(me.lists.count, 4)
+            // The read-only list the todo page's third state opens in.
+            XCTAssertEqual(me.lists.first { $0.id == PaiFixtures.todosNeighboursList }?.role, .viewer)
             let today = try answer(TodosTodayAnswer.self, "GET", "/api/todos/today")
             XCTAssertTrue(today.desk.contains { $0.kind == .divider })
             XCTAssertGreaterThan(today.desk.filter { $0.kind == .todo }.count, 3)
@@ -36,6 +38,11 @@
             XCTAssertGreaterThan(groceries.todos.count, 3)
             let parent = try answer(TodosDetailAnswer.self, "GET", "/api/todos/todos/\(PaiFixtures.todosParent)")
             XCTAssertEqual(parent.children?.count, 3)
+            // The todo page's all-fields state: every field the block draws survives the wire.
+            let allFields = try answer(TodosDetailAnswer.self, "GET", "/api/todos/todos/\(PaiFixtures.todosAllFields)")
+            XCTAssertEqual(allFields.todo.repeat?.every, 1)
+            XCTAssertEqual(allFields.todo.when?.minutes, 90)
+            XCTAssertEqual(allFields.nudges.count, 2)
             let parsed = try answer(
                 TodosParseAnswer.self, "POST", "/api/todos/parse", body: #"{"text":"Buy stamps tomorrow #errand"}"#)
             XCTAssertEqual(parsed.title, "Buy stamps")

@@ -12,12 +12,25 @@ extension PaiFixtures {
     public static let todosPersonalList = "0190f000-0000-7000-8000-00000000a001"
     public static let todosGroceriesList = "0190f000-0000-7000-8000-00000000a002"
     public static let todosFlatList = "0190f000-0000-7000-8000-00000000a003"
+    /// A shared list the caller may only read: its todos open read-only.
+    public static let todosNeighboursList = "0190f000-0000-7000-8000-00000000a004"
+    /// The todo page's three states: every field set, none set, and one read-only.
+    public static let todosAllFields = "0190f000-0000-7000-8000-00000000c090"
+    public static let todosNoFields = "0190f000-0000-7000-8000-00000000c091"
+    public static let todosReadOnly = "0190f000-0000-7000-8000-00000000c092"
     public static let todosTodayView = "0190f000-0000-7000-8000-00000000b001"
     public static let todosHomeView = "0190f000-0000-7000-8000-00000000b006"
     public static let todosUpcomingView = "0190f000-0000-7000-8000-00000000b002"
     public static let todosLogbookView = "0190f000-0000-7000-8000-00000000b005"
     /// The todo whose subtasks the checklist screenshot opens.
     public static let todosParent = "0190f000-0000-7000-8000-00000000c009"
+
+    // A repeat rule as the corpus writes it: Sendable, so the corpus stays a concurrency-safe static.
+    struct FixtureRepeat: Sendable {
+        let mode: String
+        let every: Int
+        let unit: String
+    }
 
     struct FixtureTodo {
         let n: Int
@@ -28,12 +41,14 @@ extension PaiFixtures {
         var preview = ""
         var when: String?
         var time: String?
+        var minutes: Int?
         var deadline: String?
         var parent: String?
         var children = 0
         var desk = false
         var checklist: (Int, Int)?
         var nudge = false
+        var repeatRule: FixtureRepeat?
         /// An encrypted todo's title envelope; its `title` is then the placeholder.
         var sealed: String?
 
@@ -47,8 +62,14 @@ extension PaiFixtures {
                 "title": title,
                 "body_preview": preview, "body": null, "body_hash": String(repeating: "0", count: 64), "status": "open",
                 "horizon": horizon,
-                "when": when.map { ["date": $0, "time": time ?? null] as [String: Any] } ?? null, "someday": false,
-                "deadline": deadline.map { ["date": $0, "lead_days": null] as [String: Any] } ?? null, "repeat": null,
+                "when": when.map {
+                    ["date": $0, "time": time ?? null, "minutes": minutes ?? null] as [String: Any]
+                } ?? null,
+                "someday": false,
+                "deadline": deadline.map { ["date": $0, "lead_days": null] as [String: Any] } ?? null,
+                "repeat": repeatRule.map {
+                    ["mode": $0.mode, "every": $0.every, "unit": $0.unit, "skip_missed": false] as [String: Any]
+                } ?? null,
                 "tags": tags, "inherited_tags": [], "links": [], "attachments": [], "children_open": children,
                 "children_total": children,
                 "checklist": checklist.map { ["done": $0.0, "total": $0.1] as [String: Any] } ?? null,
@@ -100,7 +121,21 @@ extension PaiFixtures {
         FixtureTodo(n: 31, title: "Take the bottles back", list: todosFlatList, horizon: "soon"),
         // Last, so the corpus's indexes stay where screens find them.
         FixtureTodo(n: 15, title: Todo.encryptedTitle, sealed: e2eTodoTitle),
+        // The todo page's three states, after the encrypted todo so no index below moves.
+        FixtureTodo(
+            n: 90, title: "Water the balcony plants", horizon: "week", tags: ["home", "home/garden"],
+            preview: "The ones in the blue pots.", when: todosDay, time: "17:00", minutes: 90,
+            deadline: "2026-11-28", desk: true, nudge: true,
+            repeatRule: FixtureRepeat(mode: "schedule", every: 1, unit: "week")),
+        FixtureTodo(n: 91, title: "Think about the hallway"),
+        FixtureTodo(n: 92, title: "Return the ladder", list: todosNeighboursList, horizon: "week"),
     ]
+
+    /// The corpus todo with this ref (`T-90`), as its id — how a launch flag names a todo the
+    /// loaded page may not hold.
+    public static func todoId(forRef ref: String) -> String? {
+        todosCorpus.first { "T-\($0.n)" == ref }?.id
+    }
 
     private static func todosJSON(_ value: Any) -> Data {
         (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])) ?? Data()
@@ -115,13 +150,13 @@ extension PaiFixtures {
         ]
         func list(
             _ id: String, _ name: String, kind: String, layout: String = "list", icon: Any = null, color: Any = null,
-            others: [[String: Any]] = []
+            role: String = "owner", others: [[String: Any]] = []
         )
             -> [String: Any]
         {
             [
                 "id": id, "name": name, "kind": kind, "layout": layout, "icon": icon, "color": color, "locked": false,
-                "archived": false, "role": "owner", "members": [me] + others,
+                "archived": false, "role": role, "members": [me] + others,
                 "counts": ["open": todosCorpus.filter { $0.list == id }.count],
             ]
         }
@@ -158,6 +193,14 @@ extension PaiFixtures {
                         ]
                     ]),
                 list(todosFlatList, "Flat share", kind: "shared"),
+                list(
+                    todosNeighboursList, "Neighbours", kind: "shared", role: "viewer",
+                    others: [
+                        [
+                            "principal": "user:0190f000-0000-7000-8000-00000000f005", "role": "owner",
+                            "display_name": "Robin",
+                        ]
+                    ]),
             ],
             "prefs": [
                 "timezone": "Europe/Berlin", "day_rollover": "03:30", "deadline_lead_days": 3,
@@ -320,7 +363,7 @@ extension PaiFixtures {
                 200,
                 todosJSON([
                     "todo": todosDetailRow(todo), "children": children,
-                    "nudges": ref == todosParent ? todosNudges(for: ref) : [],
+                    "nudges": ref == todosParent || ref == todosAllFields ? todosNudges(for: ref) : [],
                     "history": todosHistory(for: todo),
                 ])
             )

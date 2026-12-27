@@ -673,6 +673,12 @@ struct TodoPageScreen: View {
         #if DEBUG
             if PaiFixtureLaunch.expandsTodosParent() { toggleExpanded(PaiFixtures.todosParent) }
             if PaiFixtureLaunch.opensTodosSheet() { open(PaiFixtures.todosParent) }
+            if let ref = PaiFixtureLaunch.requestedTodosOpenRef() {
+                // The loaded page may not hold the todo (a read-only one lives in another
+                // list), so the corpus answers the ref the page cannot.
+                let id = store.todos.values.first(where: { $0.ref == ref })?.id ?? PaiFixtures.todoId(forRef: ref)
+                if let id { open(id) }
+            }
             if let text = PaiFixtureLaunch.requestedTodosAdd() { startAdding(.line, text: text) }
             if let text = PaiFixtureLaunch.requestedTodosDescribe() { startAdding(.describe, text: text) }
             if let query = PaiFixtureLaunch.requestedTodosSwitch() {
