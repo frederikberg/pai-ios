@@ -892,6 +892,15 @@
       "ios": "book",
       "android": "menu_book",
       "hue": "neutral"
+    },
+    {
+      "id": "conversation-only",
+      "name": "Conversation only",
+      "short": null,
+      "web": "fold-vertical",
+      "ios": "rectangle.compress.vertical",
+      "android": "unfold_less",
+      "hue": "neutral"
     }
   ]
 }

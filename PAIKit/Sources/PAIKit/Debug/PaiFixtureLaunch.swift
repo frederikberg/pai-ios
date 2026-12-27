@@ -159,6 +159,22 @@
             value(for: jumpMessageFlag, in: arguments).flatMap(Int.init)
         }
 
+        /// `-PaiFixtureTranscript workday`: sessions hold a full working day (`PaiFixtures.workday`)
+        /// instead of the ordinary corpus.
+        public static func servesWorkday(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            value(for: "-PaiFixtureTranscript", in: arguments) == "workday"
+        }
+
+        /// `-PaiFixtureConversationOnly`: transcripts open showing the conversation only.
+        public static func showsConversationOnly(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            isEnabled(arguments: arguments) && arguments.contains("-PaiFixtureConversationOnly")
+        }
+
+        /// The words `-PaiFixtureSearchText <words>` opens transcript search with.
+        public static func requestedSearchText(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
+            value(for: "-PaiFixtureSearchText", in: arguments)
+        }
+
         /// Whether `-PaiFixtureOpenImage` was passed — how the Mac workflow reaches
         /// `FilePreviewViewer`, a `.fullScreenCover(item:)` with no `Route` of its own to
         /// launch straight into. Combined with `-PaiFixtureRoute session`, this makes

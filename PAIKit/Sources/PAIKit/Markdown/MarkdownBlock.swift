@@ -167,6 +167,9 @@ public struct InlineStyle: OptionSet, Hashable, Sendable {
     /// A note's inline `#tag`, drawn as a chip (``NoteInlineTags``). Only the note read view
     /// produces it.
     public static let noteTag = InlineStyle(rawValue: 1 << 6)
+    /// Where a dictation marker stood in a message somebody sent (``DictationMarkers``). The run's
+    /// text is empty and it is drawn as a microphone.
+    public static let dictated = InlineStyle(rawValue: 1 << 7)
     /// A display formula on its way from the parse to a block of its own; no parsed block carries
     /// it, since `MarkdownParser` makes it a ``MarkdownBlock/math(_:)`` or demotes it to ``math``.
     static let displayMath = InlineStyle(rawValue: 1 << 5)

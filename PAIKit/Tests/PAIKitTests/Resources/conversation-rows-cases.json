@@ -1,0 +1,475 @@
+{
+ "about": "How a transcript folds into conversation and work. `cases`: `messages` (the fields that matter, absent ones null) give `rows` in order: a number is a message shown as its own row, `line` is the id of a line and `messages` the ids it folds. `showing` names the row that shows each message, `at`, where it differs, the row a reader who was at the message is at. `opensWith` gives the words a line opens with, `time` the words it says a turn's time in: the turn's, not that of the steps beside it. `growth`: the same transcript over time; each step is folded knowing the rows of the one before, so a line keeps its id. Read by web/src/utils/__tests__/conversationRows.test.ts.",
+ "cases": [
+  {
+   "name": "the work between a question and its answer is one line",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "thinking": "Measure first."},
+    {"id": 3, "type": "assistant", "tool_calls": [{"id": "c3", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 4, "type": "tool_result", "tool_result": {"tool_use_id": "c3", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+    {"id": 5, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [1, {"line": 4, "messages": [2, 3, 4]}, 5],
+   "showing": {"1": 1, "2": 4, "3": 4, "4": 4, "5": 5}
+  },
+  {
+   "name": "work nothing follows is a line too, named by its first message",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "thinking": "Measure first."},
+    {"id": 3, "type": "assistant", "tool_calls": [{"id": "c3", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 4, "type": "tool_result", "tool_result": {"tool_use_id": "c3", "tool_name": "Bash", "content": "90 cm", "is_error": false}}
+   ],
+   "rows": [1, {"line": 2, "messages": [2, 3, 4]}],
+   "showing": {"1": 1, "2": 2, "3": 2, "4": 2}
+  },
+  {
+   "name": "an answer without work has no line",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [1, 2],
+   "showing": {"1": 1, "2": 2}
+  },
+  {
+   "name": "everything somebody said is a row of its own",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "user", "subtype": "resent", "content": "When is the shed done?"},
+    {"id": 3, "type": "user", "subtype": "pai_message", "content": "Beds are watered.", "origin": "agent", "origin_meta": {"from": "Greenhouse"}},
+    {"id": 4, "type": "user", "subtype": "agent_message", "content": "helper\n\nThe door is 90 cm wide."},
+    {"id": 5, "type": "user", "subtype": "command", "content": "/water\n\nthe beds"},
+    {"id": 6, "type": "user", "subtype": "scheduled", "content": "Check the beds."},
+    {"id": 7, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [1, 2, 3, 4, 5, 6, 7],
+   "showing": {"1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7}
+  },
+  {
+   "name": "an interrupt is seen, whichever way it was stored",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 3, "type": "system", "subtype": "interrupt", "content": "[Request interrupted by user]"},
+    {"id": 4, "type": "user", "content": "When is the shed done?"},
+    {"id": 5, "type": "assistant", "tool_calls": [{"id": "c5", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 6, "type": "user", "subtype": "interrupt", "content": "[Request interrupted by user]"}
+   ],
+   "rows": [1, {"line": 2, "messages": [2]}, 3, 4, {"line": 5, "messages": [5]}, 6],
+   "showing": {"1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6}
+  },
+  {
+   "name": "a compaction and its summary are rows, what it handed back is not",
+   "messages": [
+    {"id": 1, "type": "assistant", "content": "By Friday."},
+    {"id": 2, "type": "system", "subtype": "compact", "content": "Conversation compacted"},
+    {"id": 3, "type": "system", "subtype": "compact_summary", "content": "The shed so far."},
+    {"id": 4, "type": "system", "subtype": "compact_context", "content": "shed/door.ts"},
+    {"id": 5, "type": "assistant", "tool_calls": [{"id": "c5", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 6, "type": "tool_result", "tool_result": {"tool_use_id": "c5", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+    {"id": 7, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [1, 2, 3, {"line": 6, "messages": [4, 5, 6]}, 7],
+   "showing": {"1": 1, "2": 2, "3": 3, "4": 6, "5": 6, "6": 6, "7": 7}
+  },
+  {
+   "name": "a notification that was sent is a row, the call that sent it is work",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "mcp__pai__notify", "input": {"title": "Shed"}}]},
+    {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "mcp__pai__notify", "content": "marker: pai-notify:0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a\ntitle: Shed\nbody: The door fits.", "is_error": false}, "notification_marker": "pai-notify:0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a"},
+    {"id": 4, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [1, {"line": 2, "messages": [2]}, 3, 4],
+   "showing": {"1": 1, "2": 2, "3": 3, "4": 4}
+  },
+  {
+   "name": "a reply that also calls a tool is shown whole, and the result goes on as work",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "content": "I will measure.", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure"}}], "thinking": "Measure first."},
+    {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+    {"id": 4, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [1, 2, {"line": 3, "messages": [3]}, 4],
+   "showing": {"1": 1, "2": 2, "3": 3, "4": 4}
+  },
+  {
+   "name": "a reply of only blanks says nothing: its work is folded",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "content": "  \n", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure"}}]},
+    {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+    {"id": 4, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [1, {"line": 3, "messages": [2, 3]}, 4],
+   "showing": {"1": 1, "2": 3, "3": 3, "4": 4}
+  },
+  {
+   "name": "a failed step is folded like any other",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "no such door", "is_error": true}},
+    {"id": 4, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [1, {"line": 3, "messages": [2, 3]}, 4],
+   "showing": {"1": 1, "2": 3, "3": 3, "4": 4}
+  },
+  {
+   "name": "notes join the work they stand beside",
+   "messages": [
+    {"id": 1, "type": "user", "subtype": "command", "content": "/water"},
+    {"id": 2, "type": "user", "subtype": "skill", "content": "How to water."},
+    {"id": 3, "type": "user", "subtype": "context", "content": "It rained."},
+    {"id": 4, "type": "assistant", "tool_calls": [{"id": "c4", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 5, "type": "user", "subtype": "notification", "content": "The pump finished."},
+    {"id": 6, "type": "tool_result", "tool_result": {"tool_use_id": "c4", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+    {"id": 7, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [1, {"line": 6, "messages": [2, 3, 4, 5, 6]}, 7],
+   "showing": {"1": 1, "2": 6, "3": 6, "4": 6, "5": 6, "6": 6, "7": 7}
+  },
+  {
+   "name": "notes with no work beside them are the answer to what was typed, and stay",
+   "messages": [
+    {"id": 1, "type": "user", "subtype": "command", "content": "/cost"},
+    {"id": 2, "type": "user", "subtype": "command_output", "content": "12 litres"},
+    {"id": 3, "type": "user", "content": "When is the shed done?"},
+    {"id": 4, "type": "user", "subtype": "image", "content": "[Image: door.png]"},
+    {"id": 5, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [1, 2, 3, 4, 5],
+   "showing": {"1": 1, "2": 2, "3": 3, "4": 4, "5": 5}
+  },
+  {
+   "name": "a kind this client does not know is a note, never the reader's own words",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "user", "subtype": "brand_new", "content": "?"},
+    {"id": 3, "type": "assistant", "content": "By Friday."},
+    {"id": 4, "type": "system", "content": "?"},
+    {"id": 5, "type": "assistant", "tool_calls": [{"id": "c5", "name": "Bash", "input": {"command": "measure --door"}}]}
+   ],
+   "rows": [1, 2, 3, {"line": 4, "messages": [4, 5]}],
+   "showing": {"1": 1, "2": 2, "3": 3, "4": 4, "5": 4}
+  },
+  {
+   "name": "a stored local command is its output, not something typed",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "user", "content": "<local-command-stdout>12 litres</local-command-stdout>"},
+    {"id": 3, "type": "assistant", "content": "By Friday."},
+    {"id": 4, "type": "user", "content": "<local-command-stdout>12 litres</local-command-stdout>"},
+    {"id": 5, "type": "assistant", "tool_calls": [{"id": "c5", "name": "Bash", "input": {"command": "measure --door"}}]}
+   ],
+   "rows": [1, 2, 3, {"line": 4, "messages": [4, 5]}],
+   "showing": {"1": 1, "2": 2, "3": 3, "4": 4, "5": 4}
+  },
+  {
+   "name": "the length of a turn joins the work above its answer",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+    {"id": 4, "type": "assistant", "content": "By Friday."},
+    {"id": 5, "type": "system", "subtype": "hook", "hook_summary": {"hook_names": ["spelling"], "has_errors": false, "errors": [], "prevented_continuation": false}},
+    {"id": 6, "type": "system", "subtype": "duration", "content": "19.3s"}
+   ],
+   "rows": [1, {"line": 3, "messages": [2, 3, 6]}, 4],
+   "showing": {"1": 1, "2": 3, "3": 3, "4": 4, "5": 4, "6": 3},
+   "at": {"5": 4, "6": 4}
+  },
+  {
+   "name": "and only within its own turn",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+    {"id": 4, "type": "assistant", "content": "By Friday."},
+    {"id": 5, "type": "user", "content": "When is the shed done?"},
+    {"id": 6, "type": "assistant", "content": "By Friday."},
+    {"id": 7, "type": "system", "subtype": "duration", "content": "19.3s"}
+   ],
+   "rows": [1, {"line": 3, "messages": [2, 3]}, 4, 5, 6],
+   "showing": {"1": 1, "2": 3, "3": 3, "4": 4, "5": 5, "6": 6, "7": 6}
+  },
+  {
+   "name": "a note under the answer does not keep the length from its line",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 3, "type": "assistant", "content": "By Friday."},
+    {"id": 4, "type": "user", "subtype": "context", "content": "It rained."},
+    {"id": 5, "type": "system", "subtype": "duration", "content": "19.3s"}
+   ],
+   "rows": [1, {"line": 2, "messages": [2, 5]}, 3, 4],
+   "showing": {"1": 1, "2": 2, "3": 3, "4": 4, "5": 2},
+   "at": {"5": 4}
+  },
+  {
+   "name": "a length inside a run of work stays there",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 3, "type": "system", "subtype": "duration", "content": "19.3s"}
+   ],
+   "rows": [1, {"line": 2, "messages": [2, 3]}],
+   "showing": {"1": 1, "2": 2, "3": 2}
+  },
+  {
+   "name": "checks that passed and a length alone draw nothing",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "content": "By Friday."},
+    {"id": 3, "type": "system", "subtype": "hook", "hook_summary": {"hook_names": ["spelling"], "has_errors": false, "errors": [], "prevented_continuation": false}},
+    {"id": 4, "type": "system", "subtype": "duration", "content": "19.3s"}
+   ],
+   "rows": [1, 2],
+   "showing": {"1": 1, "2": 2, "3": 2, "4": 2}
+  },
+  {
+   "name": "a check that failed is a line",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 3, "type": "assistant", "content": "By Friday."},
+    {"id": 4, "type": "system", "subtype": "hook", "hook_summary": {"hook_names": ["spelling"], "has_errors": true, "errors": ["timed out"], "prevented_continuation": false}},
+    {"id": 5, "type": "system", "subtype": "duration", "content": "19.3s"}
+   ],
+   "rows": [1, {"line": 2, "messages": [2, 5]}, 3, {"line": 4, "messages": [4]}],
+   "showing": {"1": 1, "2": 2, "3": 3, "4": 4, "5": 2},
+   "at": {"5": 4},
+   "opensWith": {"4": "Ran checks"},
+   "time": {"2": "answered after 19 s"}
+  },
+  {
+   "name": "a failed check does not hide the note beside it",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "content": "By Friday."},
+    {"id": 3, "type": "user", "subtype": "context", "content": "It rained."},
+    {"id": 4, "type": "system", "subtype": "hook", "hook_summary": {"hook_names": ["spelling"], "has_errors": true, "errors": ["timed out"], "prevented_continuation": false}}
+   ],
+   "rows": [1, 2, 3, {"line": 4, "messages": [4]}],
+   "showing": {"1": 1, "2": 2, "3": 3, "4": 4}
+  },
+  {
+   "name": "a reply with nothing in it is nowhere: it parts no run of work",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+    {"id": 4, "type": "assistant"},
+    {"id": 5, "type": "assistant", "tool_calls": [{"id": "c5", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 6, "type": "tool_result", "tool_result": {"tool_use_id": "c5", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+    {"id": 7, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [1, {"line": 6, "messages": [2, 3, 5, 6]}, 7],
+   "showing": {"1": 1, "2": 6, "3": 6, "4": 1, "5": 6, "6": 6, "7": 7}
+  },
+  {
+   "name": "and opens no line, alone or beside a length",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant"},
+    {"id": 3, "type": "user", "content": "When is the shed done?"},
+    {"id": 4, "type": "assistant", "tool_calls": [{"id": "c4", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 5, "type": "assistant", "content": "By Friday."},
+    {"id": 6, "type": "assistant"},
+    {"id": 7, "type": "system", "subtype": "duration", "content": "19.3s"}
+   ],
+   "rows": [1, 3, {"line": 4, "messages": [4, 7]}, 5],
+   "showing": {"1": 1, "2": 1, "3": 3, "4": 4, "5": 5, "6": 5, "7": 4},
+   "at": {"7": 5}
+  },
+  {
+   "name": "nor at the end of a run nothing follows",
+   "messages": [
+    {"id": 1, "type": "user", "content": "When is the shed done?"},
+    {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+    {"id": 4, "type": "assistant", "content": ""}
+   ],
+   "rows": [1, {"line": 2, "messages": [2, 3]}],
+   "showing": {"1": 1, "2": 2, "3": 2, "4": 2}
+  },
+  {
+   "name": "a window that starts inside a run",
+   "messages": [
+    {"id": 8, "type": "tool_result", "tool_result": {"tool_use_id": "c7", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+    {"id": 9, "type": "assistant", "tool_calls": [{"id": "c9", "name": "Bash", "input": {"command": "measure --door"}}]},
+    {"id": 10, "type": "tool_result", "tool_result": {"tool_use_id": "c9", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+    {"id": 11, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [{"line": 10, "messages": [8, 9, 10]}, 11],
+   "showing": {"8": 10, "9": 10, "10": 10, "11": 11}
+  },
+  {
+   "name": "a window that starts with a check",
+   "messages": [
+    {"id": 8, "type": "system", "subtype": "hook", "hook_summary": {"hook_names": ["spelling"], "has_errors": false, "errors": [], "prevented_continuation": false}},
+    {"id": 9, "type": "system", "subtype": "duration", "content": "19.3s"},
+    {"id": 10, "type": "user", "content": "When is the shed done?"},
+    {"id": 11, "type": "assistant", "content": "By Friday."}
+   ],
+   "rows": [10, 11],
+   "showing": {"8": 10, "9": 10, "10": 10, "11": 11}
+  }
+ ],
+ "growth": [
+  {
+   "name": "a line keeps its id while it grows, when the answer closes it and when its length arrives",
+   "steps": [
+    {
+     "messages": [
+      {"id": 1, "type": "user", "content": "When is the shed done?"},
+      {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+      {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "90 cm", "is_error": false}}
+     ],
+     "rows": [1, {"line": 2, "messages": [2, 3]}]
+    },
+    {
+     "messages": [
+      {"id": 1, "type": "user", "content": "When is the shed done?"},
+      {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+      {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+      {"id": 4, "type": "assistant", "thinking": "Measure first."}
+     ],
+     "rows": [1, {"line": 2, "messages": [2, 3, 4]}]
+    },
+    {
+     "messages": [
+      {"id": 1, "type": "user", "content": "When is the shed done?"},
+      {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+      {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+      {"id": 4, "type": "assistant", "thinking": "Measure first."},
+      {"id": 5, "type": "assistant", "content": "By Friday."}
+     ],
+     "rows": [1, {"line": 2, "messages": [2, 3, 4]}, 5]
+    },
+    {
+     "messages": [
+      {"id": 1, "type": "user", "content": "When is the shed done?"},
+      {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+      {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+      {"id": 4, "type": "assistant", "thinking": "Measure first."},
+      {"id": 5, "type": "assistant", "content": "By Friday."},
+      {"id": 6, "type": "system", "subtype": "duration", "content": "19.3s"}
+     ],
+     "rows": [1, {"line": 2, "messages": [2, 3, 4, 6]}, 5]
+    },
+    {
+     "messages": [
+      {"id": 1, "type": "user", "content": "When is the shed done?"},
+      {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+      {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+      {"id": 4, "type": "assistant", "thinking": "Measure first."},
+      {"id": 5, "type": "assistant", "content": "By Friday."},
+      {"id": 6, "type": "system", "subtype": "duration", "content": "19.3s"},
+      {"id": 7, "type": "user", "content": "When is the shed done?"},
+      {"id": 8, "type": "assistant", "tool_calls": [{"id": "c8", "name": "Bash", "input": {"command": "measure --door"}}]}
+     ],
+     "rows": [1, {"line": 2, "messages": [2, 3, 4, 6]}, 5, 7, {"line": 8, "messages": [8]}]
+    }
+   ]
+  },
+  {
+   "name": "a running line keeps its id when an older page is joined to its start",
+   "steps": [
+    {
+     "messages": [
+      {"id": 5, "type": "assistant", "tool_calls": [{"id": "c5", "name": "Bash", "input": {"command": "measure --door"}}]},
+      {"id": 6, "type": "tool_result", "tool_result": {"tool_use_id": "c5", "tool_name": "Bash", "content": "90 cm", "is_error": false}}
+     ],
+     "rows": [{"line": 5, "messages": [5, 6]}]
+    },
+    {
+     "messages": [
+      {"id": 1, "type": "user", "content": "When is the shed done?"},
+      {"id": 3, "type": "assistant", "thinking": "Measure first."},
+      {"id": 5, "type": "assistant", "tool_calls": [{"id": "c5", "name": "Bash", "input": {"command": "measure --door"}}]},
+      {"id": 6, "type": "tool_result", "tool_result": {"tool_use_id": "c5", "tool_name": "Bash", "content": "90 cm", "is_error": false}}
+     ],
+     "rows": [1, {"line": 5, "messages": [3, 5, 6]}]
+    },
+    {
+     "messages": [
+      {"id": 1, "type": "user", "content": "When is the shed done?"},
+      {"id": 3, "type": "assistant", "thinking": "Measure first."},
+      {"id": 5, "type": "assistant", "tool_calls": [{"id": "c5", "name": "Bash", "input": {"command": "measure --door"}}]},
+      {"id": 6, "type": "tool_result", "tool_result": {"tool_use_id": "c5", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+      {"id": 7, "type": "assistant", "content": "By Friday."}
+     ],
+     "rows": [1, {"line": 5, "messages": [3, 5, 6]}, 7]
+    }
+   ]
+  },
+  {
+   "name": "so does a finished one",
+   "steps": [
+    {
+     "messages": [
+      {"id": 5, "type": "assistant", "tool_calls": [{"id": "c5", "name": "Bash", "input": {"command": "measure --door"}}]},
+      {"id": 6, "type": "tool_result", "tool_result": {"tool_use_id": "c5", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+      {"id": 7, "type": "assistant", "content": "By Friday."}
+     ],
+     "rows": [{"line": 6, "messages": [5, 6]}, 7]
+    },
+    {
+     "messages": [
+      {"id": 1, "type": "user", "content": "When is the shed done?"},
+      {"id": 3, "type": "assistant", "thinking": "Measure first."},
+      {"id": 5, "type": "assistant", "tool_calls": [{"id": "c5", "name": "Bash", "input": {"command": "measure --door"}}]},
+      {"id": 6, "type": "tool_result", "tool_result": {"tool_use_id": "c5", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+      {"id": 7, "type": "assistant", "content": "By Friday."}
+     ],
+     "rows": [1, {"line": 6, "messages": [3, 5, 6]}, 7]
+    }
+   ]
+  },
+  {
+   "name": "notes that work follows become part of its line, under the first note's id",
+   "steps": [
+    {
+     "messages": [
+      {"id": 1, "type": "user", "subtype": "command", "content": "/water"},
+      {"id": 2, "type": "user", "subtype": "skill", "content": "How to water."}
+     ],
+     "rows": [1, 2]
+    },
+    {
+     "messages": [
+      {"id": 1, "type": "user", "subtype": "command", "content": "/water"},
+      {"id": 2, "type": "user", "subtype": "skill", "content": "How to water."},
+      {"id": 3, "type": "assistant", "tool_calls": [{"id": "c3", "name": "Bash", "input": {"command": "measure --door"}}]}
+     ],
+     "rows": [1, {"line": 2, "messages": [2, 3]}]
+    }
+   ]
+  },
+  {
+   "name": "a line whose naming message is no longer loaded takes a name it still holds",
+   "steps": [
+    {
+     "messages": [
+      {"id": 1, "type": "user", "content": "When is the shed done?"},
+      {"id": 2, "type": "assistant", "tool_calls": [{"id": "c2", "name": "Bash", "input": {"command": "measure --door"}}]},
+      {"id": 3, "type": "tool_result", "tool_result": {"tool_use_id": "c2", "tool_name": "Bash", "content": "90 cm", "is_error": false}},
+      {"id": 4, "type": "assistant", "thinking": "Measure first."}
+     ],
+     "rows": [1, {"line": 2, "messages": [2, 3, 4]}]
+    },
+    {
+     "messages": [
+      {"id": 4, "type": "assistant", "thinking": "Measure first."},
+      {"id": 5, "type": "assistant", "tool_calls": [{"id": "c5", "name": "Bash", "input": {"command": "measure --door"}}]}
+     ],
+     "rows": [{"line": 4, "messages": [4, 5]}]
+    }
+   ]
+  }
+ ]
+}

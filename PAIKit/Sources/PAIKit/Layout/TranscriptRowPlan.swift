@@ -246,7 +246,7 @@ public enum TranscriptRowPlan {
                     register: .me,
                     preview: .full(totalLines: lineCount(text)),
                     isRevealed: true,
-                    blocks: text.isEmpty ? [] : [paragraph(text)]
+                    blocks: text.isEmpty ? [] : [sentText(text)]
                 )
             ]
 
@@ -288,7 +288,7 @@ public enum TranscriptRowPlan {
                     // affordance anywhere to reach what was cut.
                     preview: .full(totalLines: lineCount(args)),
                     isRevealed: true,
-                    blocks: hasArgs ? [paragraph(args)] : []
+                    blocks: hasArgs ? [sentText(args)] : []
                 )
             ]
 
@@ -302,7 +302,7 @@ public enum TranscriptRowPlan {
                     register: .me,
                     preview: .full(totalLines: lineCount(text)),
                     isRevealed: true,
-                    blocks: text.isEmpty ? [] : [paragraph(text)]
+                    blocks: text.isEmpty ? [] : [sentText(text)]
                 )
             ]
 
@@ -313,7 +313,7 @@ public enum TranscriptRowPlan {
                     register: .me,
                     preview: .full(totalLines: lineCount(text)),
                     isRevealed: true,
-                    blocks: text.isEmpty ? [] : [paragraph(text)]
+                    blocks: text.isEmpty ? [] : [sentText(text)]
                 )
             ]
 
@@ -673,6 +673,11 @@ public enum TranscriptRowPlan {
 
     private static func paragraph(_ text: String) -> MarkdownBlock {
         .paragraph(InlineText(runs: [InlineRun(text: text)]))
+    }
+
+    /// The words of a bubble, whose dictation markers are drawn as microphones.
+    private static func sentText(_ text: String) -> MarkdownBlock {
+        .paragraph(DictationMarkers.inline(text))
     }
 
     /// Source lines in a body, counted the way ``MessageDisplay/previewLines(_:_:)`` counts them,

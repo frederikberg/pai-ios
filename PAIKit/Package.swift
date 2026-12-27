@@ -13,6 +13,7 @@ import PackageDescription
     let applePlatformOnly = [
         "Layout/TextKitBlockMeasurer.swift",
         "Layout/MathTypesetter.swift",
+        "Layout/DictationMicrophone.swift",
     ]
     let applePlatformOnlyTests: [String] = []
 #else

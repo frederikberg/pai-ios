@@ -41,6 +41,13 @@ public enum TranscriptRowMetrics {
     /// nothing and reads better, and what it gives back is the width itself.
     public static let timeSeparatorPadding: Double = 6
 
+    // MARK: - A line of folded work
+
+    /// Around a line's text inside its box, and around the box, per edge. Together with one line of
+    /// prose a line is about 44 points tall, which is what a finger needs.
+    public static let workLinePadding: Double = 10
+    public static let workLineOuterPadding: Double = 4
+
     // MARK: - Prose and bubbles
 
     /// Claude's own reply gets room to breathe, since it is what a reader actually reads.
@@ -338,6 +345,12 @@ public enum TranscriptRowLayout {
     /// caption font a trailer draws in, with its own padding either side.
     public static func timeSeparatorHeight(metrics: MessageLayoutMetrics) -> Double {
         metrics.trailerLineHeight + 2 * TranscriptRowMetrics.timeSeparatorPadding
+    }
+
+    /// The height of a line of folded work: one line of text, whatever it says, so it never changes
+    /// while its work grows.
+    public static func workLineHeight(metrics: MessageLayoutMetrics) -> Double {
+        metrics.proseLineHeight + 2 * (TranscriptRowMetrics.workLinePadding + TranscriptRowMetrics.workLineOuterPadding)
     }
 
     /// `nil` for a message whose plan is empty — a route that renders nothing at all. A caller

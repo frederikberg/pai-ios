@@ -51,8 +51,14 @@ private struct JumpToLatestButton: View {
 
 /// One measured row, ready to hand to ``TranscriptLayout``.
 private struct TranscriptRow: Equatable {
+    enum Content: Equatable {
+        case message(Message)
+        /// The work between two messages as one line, in the conversation view (``Conversation``).
+        case work([Message], WorkLineState)
+    }
+
     let id: Int
-    let message: Message
+    let content: Content
     let height: Double
     /// The time drawn above this row, or `nil` for the rows between. Decided once, when the window
     /// is measured, and read by both the height and the cell — a row that reserves a separator and
@@ -62,6 +68,11 @@ private struct TranscriptRow: Equatable {
     /// cell. Part of the row's identity, so a pick that changes a card without changing its height
     /// still redraws the cell.
     let openItems: [OpenItemPlace: InlineItemDisplay]
+
+    /// The message this row draws; `nil` for a line of work.
+    var message: Message? {
+        if case .message(let message) = content { message } else { nil }
+    }
 }
 
 /// The transcript list: a `UICollectionView` on ``TranscriptLayout``, owning the bootstrap/SSE
@@ -84,6 +95,12 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// expressed in rows rather than points since this controller has no cheap way to convert a
     /// row count to a point distance before the rows are laid out.
     private static let olderPageTriggerRowMargin = 8
+    /// The same margin in points for the conversation view, whose rows are too uneven to count: eight
+    /// of them are eight short lines or eight long answers.
+    private static let conversationPageMargin: CGFloat = 1500
+    /// Messages asked for per page. Folded, a page draws a seventh of that many rows, and one inside a
+    /// long run of work none at all, so there it is the most the server gives.
+    private var pageLimit: Int { shownView == .conversation ? 500 : TranscriptStore.olderPageLimit }
 
     let sessionID: String
     private let store: TranscriptStore
@@ -132,6 +149,28 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
 
     private var rows: [TranscriptRow] = []
+
+    /// Which of the two views is on screen; changed by ``show(_:)``.
+    private(set) var shownView: TranscriptView
+    /// The rows of the conversation view as last folded, which is what keeps a line's id. `nil` in
+    /// the full view, where every message is its own row.
+    private var conversation: Conversation?
+    private var viewSwitch = TranscriptViewSwitch()
+    /// What a change to the full view cut off the loaded window, for the conversation to have back.
+    private var setAside: TranscriptStretch?
+    /// What the session's turn is doing, which the line nothing follows yet says.
+    var turn: WorkLineState.Turn = .finished {
+        didSet {
+            guard turn != oldValue, shownView == .conversation, hasLanded else { return }
+            recomputeRows(applying: .stickToBottomIfPinned)
+        }
+    }
+    /// A press on a line of work, by its row id: ``foldedMessages(ofLine:)`` are the steps it stands
+    /// for. `nil` makes lines that cannot be pressed.
+    var onOpenLine: ((Int) -> Void)?
+    /// The work of each line on screen as counted so far, up to its message `last`.
+    private var workTallies: [Int: (first: Int?, count: Int, last: Int?, tally: WorkTally)] = [:]
+
     /// One card the reader has opened, identified the same way a search hit identifies itself.
     struct RevealKey: Hashable {
         let messageId: Int
@@ -282,9 +321,11 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         outbox: OutboxStore, requestFactory: PaiRequestFactory, searchState: TranscriptSearchState,
         sessionItems: SessionItemsStore? = nil, drafts: DraftStore? = nil,
         initialJumpMessageID: Int? = nil, jumpRequests: TranscriptJumpRequests,
-        persistedReadPosition: PersistedReadPosition? = nil, onPullBackIntoComposer: @escaping () -> Void = {}
+        persistedReadPosition: PersistedReadPosition? = nil, view: TranscriptView = .everything,
+        onPullBackIntoComposer: @escaping () -> Void = {}
     ) {
         self.sessionID = sessionID
+        self.shownView = view
         self.sessionItems = sessionItems
         self.drafts = drafts
         self.store = store
@@ -345,6 +386,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         collectionView.frame = view.bounds
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .clear
+        collectionView.alwaysBounceVertical = shownView == .conversation
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: Self.cellReuseIdentifier)
@@ -595,6 +637,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// Marks this open as landed and runs whatever jump arrived while it was still landing.
     private func finishLanding() async {
         hasLanded = true
+        continuePagingIfFolded()
         if let queued = queuedJumpMessageID {
             queuedJumpMessageID = nil
             await jumpToInitialMessage(queued)
@@ -726,10 +769,18 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             !isResolvingLanding, !isApplyingRows, highlightedMessageId == nil, !searchState.isActive,
             measurementWidth() > 0
         else { return }
+        var kept = TranscriptStore.tailLimit
+        if shownView == .conversation {
+            // Counted in rows, which is what is on screen: a window of almost only work, cut by its
+            // messages, would no longer fill it and load them all back.
+            guard rows.count > TranscriptStore.liveWindowLimit,
+                let oldest = conversation?.firstMessage(ofRow: rows[rows.count - kept].id)
+            else { return }
+            kept = store.messages[sessionID]?.count { $0.id >= oldest } ?? kept
+        }
         guard
             store.trimToTail(
-                sessionId: sessionID, keepingNewest: TranscriptStore.tailLimit,
-                whenOver: TranscriptStore.liveWindowLimit)
+                sessionId: sessionID, keepingNewest: kept, whenOver: TranscriptStore.liveWindowLimit)
         else { return }
         recomputeRows(applying: .trimmedHeadWhileFollowing)
     }
@@ -744,6 +795,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         guard !isLoadingOlder else { return }
         let window = store.window(for: sessionID)
         guard window.hasOlder, let oldestId = window.oldestLoadedId else { return }
+        let limit = pageLimit
         isLoadingOlder = true
         store.setLoadingOlder(sessionID, loading: true)
         Task { [weak self] in
@@ -751,19 +803,39 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             defer { self.isLoadingOlder = false }
             do {
                 let entries = try await self.apiClient.getMessages(
-                    sessionId: self.sessionID, page: .before(id: oldestId, limit: TranscriptStore.olderPageLimit))
-                self.store.prependOlder(
-                    sessionId: self.sessionID, entries: entries, requestedLimit: TranscriptStore.olderPageLimit)
+                    sessionId: self.sessionID, page: .before(id: oldestId, limit: limit))
+                // The edge this page belongs to can be gone by now, cut off or replaced by a jump;
+                // joined to another one it would leave a gap.
+                guard self.store.isLoaded(oldestId, sessionId: self.sessionID) else { return }
+                self.store.prependOlder(sessionId: self.sessionID, entries: entries, requestedLimit: limit)
                 self.recomputeRows(applying: .compensateFromTopVisibleRow)
             } catch {
+                guard self.store.isLoaded(oldestId, sessionId: self.sessionID) else { return }
                 self.store.setOlderError(
                     self.sessionID, error: (error as? PaiError)?.userMessage ?? "Couldn't load earlier messages")
             }
         }
     }
 
+    /// A folded page can add no height at all, inside a long run of work: nothing scrolls, so nothing
+    /// would ask for the next one, and the reader would stand at a top that is not the start. Run after
+    /// every pass over the conversation; a page that fails is followed by none, so it ends the chain
+    /// until the reader pulls again.
+    private func continuePagingIfFolded() {
+        guard shownView == .conversation, hasLanded, pendingInitialLoad == nil else { return }
+        // On the next turn, when the page this follows is no longer the one in flight.
+        Task { [weak self] in
+            self?.checkOlderPageTrigger()
+            self?.checkNewerPageTrigger()
+        }
+    }
+
     private func checkOlderPageTrigger() {
         guard !isLoadingOlder, store.window(for: sessionID).hasOlder else { return }
+        if shownView == .conversation {
+            if collectionView.contentOffset.y < Self.conversationPageMargin { loadOlder() }
+            return
+        }
         guard let firstVisible = collectionView.indexPathsForVisibleItems.map(\.item).min() else { return }
         if firstVisible < Self.olderPageTriggerRowMargin {
             loadOlder()
@@ -780,17 +852,20 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         guard !store.window(for: sessionID).loadingNewer else { return }
         let window = store.window(for: sessionID)
         guard window.hasNewer, let newestId = window.newestLoadedId else { return }
+        let limit = pageLimit
         store.setLoadingNewer(sessionID, loading: true)
         Task { [weak self] in
             guard let self else { return }
             do {
                 let entries = try await self.apiClient.getMessages(
-                    sessionId: self.sessionID, page: .after(id: newestId, limit: TranscriptStore.olderPageLimit))
-                self.store.appendNewer(
-                    sessionId: self.sessionID, entries: entries, requestedLimit: TranscriptStore.olderPageLimit)
+                    sessionId: self.sessionID, page: .after(id: newestId, limit: limit))
+                // See `loadOlder()`.
+                guard self.store.isLoaded(newestId, sessionId: self.sessionID) else { return }
+                self.store.appendNewer(sessionId: self.sessionID, entries: entries, requestedLimit: limit)
                 await self.catchUpOnPendingNewerIfSettled()
                 self.recomputeRows(applying: .stickToBottomIfPinned)
             } catch {
+                guard self.store.isLoaded(newestId, sessionId: self.sessionID) else { return }
                 self.store.setNewerError(
                     self.sessionID, error: (error as? PaiError)?.userMessage ?? "Couldn't load newer messages")
             }
@@ -818,6 +893,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         do {
             let entries = try await apiClient.getMessages(
                 sessionId: sessionID, page: .after(id: newestId, limit: TranscriptStore.olderPageLimit))
+            guard store.isLoaded(newestId, sessionId: sessionID) else { return }
             store.appendNewer(sessionId: sessionID, entries: entries, requestedLimit: TranscriptStore.olderPageLimit)
         } catch {
             // Best-effort: the pending set stays as a record that something is still missing,
@@ -830,6 +906,10 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
 
     private func checkNewerPageTrigger() {
         guard !store.window(for: sessionID).loadingNewer, store.window(for: sessionID).hasNewer else { return }
+        if shownView == .conversation {
+            if maxContentOffsetY() - collectionView.contentOffset.y < Self.conversationPageMargin { loadNewer() }
+            return
+        }
         guard let lastVisible = collectionView.indexPathsForVisibleItems.map(\.item).max() else { return }
         if lastVisible > rows.count - 1 - Self.olderPageTriggerRowMargin {
             loadNewer()
@@ -852,6 +932,9 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         /// The oldest rows were dropped while the reader follows the live edge — see
         /// ``trimLiveWindowIfFollowing()``. The reader stays on the bottom.
         case trimmedHeadWhileFollowing
+        /// The other view of the same messages — see ``show(_:)``. A list of other rows, placed by
+        /// the message being read.
+        case viewChange(TranscriptViewLanding)
     }
 
     /// `onSettled` runs once the layout this call produces has actually landed — honoured only
@@ -899,13 +982,27 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         let itemsByRow = rowItems(for: serverMessages)
         let calendar = Calendar.current
 
+        conversation = shownView == .conversation ? Conversation(of: serverMessages, shown: conversation) : nil
+        let shownRows: [ConversationRow]
+        if let conversation {
+            shownRows = conversation.rows + displayMessages[serverMessages.count...].map(ConversationRow.message)
+        } else {
+            shownRows = displayMessages.map(ConversationRow.message)
+        }
+
         var newRows: [TranscriptRow] = []
-        newRows.reserveCapacity(displayMessages.count)
+        newRows.reserveCapacity(shownRows.count)
         // Against the previous message that actually produced a row, not the previous message in
         // the store: a run of hidden entries between two rows is not a pause in the conversation.
         var previousDate: Date?
         var isFirstRow = true
-        for message in displayMessages {
+        for (index, shownRow) in shownRows.enumerated() {
+            guard case .message(let message) = shownRow else {
+                newRows.append(workRow(shownRow, at: index, metrics: metrics))
+                // A line carries no time and does not stand for one: the next message is compared with
+                // the one before the line, so an answer that took a while says when it came.
+                continue
+            }
             let date = rowMemo.date(of: message)
             let separator = Self.timeSeparatorText(
                 date: date, previousDate: isFirstRow ? nil : previousDate, calendar: calendar)
@@ -920,14 +1017,16 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             else { continue }
             newRows.append(
                 TranscriptRow(
-                    id: message.id, message: message, height: height, timeSeparator: separator, openItems: openItems))
+                    id: message.id, content: .message(message), height: height, timeSeparator: separator,
+                    openItems: openItems))
             // Only a row that carries a time updates the reference. A row without one — a message
             // still on its way — says nothing about when the conversation was, and letting it
             // clear this would stamp a full date on the next ordinary row.
             if message.timestamp != nil { previousDate = date }
             isFirstRow = false
         }
-        if rowMemo.count > displayMessages.count + Self.rowMemoSlack {
+        // What a change of view set aside is expected back, and its rows are measured already.
+        if setAside == nil, rowMemo.count > displayMessages.count + Self.rowMemoSlack {
             let ids = Set(displayMessages.map(\.id))
             rowMemo.retain(only: ids)
             embeddedItems = embeddedItems.filter { ids.contains($0.key) }
@@ -947,6 +1046,44 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         isApplyingRows = true
         defer { isApplyingRows = false }
         apply(newRows, intent: intent, onSettled: onSettled)
+        continuePagingIfFolded()
+    }
+
+    private func workRow(_ row: ConversationRow, at index: Int, metrics: MessageLayoutMetrics) -> TranscriptRow {
+        guard case .line(let id, let messages) = row, let conversation else {
+            preconditionFailure("only the conversation view has lines")
+        }
+        let window = store.window(for: sessionID)
+        let isLast = index == conversation.rows.count - 1
+        let state = WorkLineState(
+            turn: isLast && !window.hasNewer ? turn : .finished,
+            isOpenEnded: (index == 0 && window.hasOlder) || (isLast && window.hasNewer))
+        return TranscriptRow(
+            id: id, content: .work(messages, state), height: TranscriptRowLayout.workLineHeight(metrics: metrics),
+            timeSeparator: nil, openItems: [:])
+    }
+
+    /// What a line says. A line that grew at its end is counted on from where it was, so a run of
+    /// thousands of steps costs each new one the same.
+    private func workSummary(ofLine id: Int, _ messages: [Message]) -> WorkSummary {
+        // Only lines on screen are ever asked for, so this holds a few screens of them.
+        if workTallies.count > 100 { workTallies.removeAll() }
+        var known = workTallies[id] ?? (messages.first?.id, 0, nil, WorkTally())
+        let isGrown =
+            known.first == messages.first?.id && known.count <= messages.count
+            && (known.count == 0 || messages[known.count - 1].id == known.last)
+        if !isGrown { known = (messages.first?.id, 0, nil, WorkTally()) }
+        for message in messages[known.count...] { known.tally.add(message) }
+        known.count = messages.count
+        known.last = messages.last?.id
+        workTallies[id] = known
+        return known.tally.summary
+    }
+
+    /// The messages the line `id` folds, oldest first; empty for any other row.
+    func foldedMessages(ofLine id: Int) -> [Message] {
+        guard case .work(let messages, _)? = rows.first(where: { $0.id == id })?.content else { return [] }
+        return messages
     }
 
     /// Every card starts bounded. There is no preference behind this and no per-kind default —
@@ -1006,11 +1143,11 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// from a plan the height was not taken from.
     private func measuredCards(for row: TranscriptRow) -> [MeasuredCard] {
         let width = measurementWidth()
-        guard width > 0 else { return [] }
+        guard width > 0, let message = row.message else { return [] }
         let environment = currentEnvironment()
         let revealedCards = Set(revealed.lazy.filter { $0.messageId == row.id }.map(\.cardIndex))
         return memoisedCards(
-            for: row.message, width: width, environment: environment, metrics: Self.layoutMetrics(for: environment),
+            for: message, width: width, environment: environment, metrics: Self.layoutMetrics(for: environment),
             revealedCards: revealedCards, hasTimeSeparator: row.timeSeparator != nil, openItems: row.openItems)
     }
 
@@ -1370,6 +1507,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     @discardableResult
     private func beginJump() -> Int {
         jumpToken += 1
+        viewSwitch.forget()
         holdController.release()
         edgeFollow = EdgeFollowLatch(isPinned: false)
         return jumpToken
@@ -1426,13 +1564,18 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             await settleRows()
         }
         let width = measurementWidth()
-        guard width > 0, let index = rows.firstIndex(where: { $0.id == hit.messageId }) else { return }
+        guard width > 0 else { return }
+        guard let index = rows.firstIndex(where: { $0.id == hit.messageId }), let message = rows[index].message else {
+            // Inside folded work: the line stands for it.
+            if conversation != nil { revealRow(hit.messageId, ringAsDeepLink: false, animated: animated) }
+            return
+        }
         let environment = MeasurementEnvironment(
             sizeCategoryToken: traitCollection.preferredContentSizeCategory.rawValue)
         let metrics = Self.layoutMetrics(for: environment)
         var blockOffset =
             TranscriptRowLayout.blockOffset(
-                cardIndex: hit.cardIndex, blockIndex: hit.blockIndex, for: rows[index].message, width: width,
+                cardIndex: hit.cardIndex, blockIndex: hit.blockIndex, for: message, width: width,
                 environment: environment, isRevealed: revealResolver(forMessageId: hit.messageId),
                 measurer: measurer, cache: cache, metrics: metrics,
                 hasTimeSeparator: rows[index].timeSeparator != nil,
@@ -1445,7 +1588,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         // top, which is close enough for short wrapping blocks.
         let isRevealed = revealResolver(forMessageId: hit.messageId)
         if let code = codeBlockText(
-            forMessage: rows[index].message, cardIndex: hit.cardIndex, blockIndex: hit.blockIndex,
+            forMessage: message, cardIndex: hit.cardIndex, blockIndex: hit.blockIndex,
             isRevealed: isRevealed)
         {
             let position = CodeBlockHitGeometry.position(of: hit.range, in: code)
@@ -1453,7 +1596,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             blockOffset += MarkdownCodeBlockLayout.lineOffset(
                 line: position.line, lineHeight: lineHeight, padding: TranscriptRowMetrics.codeBlockPadding)
         } else if let wrapped = preformattedBlock(
-            forMessage: rows[index].message, cardIndex: hit.cardIndex, blockIndex: hit.blockIndex,
+            forMessage: message, cardIndex: hit.cardIndex, blockIndex: hit.blockIndex,
             isRevealed: isRevealed)
         {
             blockOffset += TextKitBlockMeasurer.preformattedLineOffset(
@@ -1522,7 +1665,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// Returns whether it scrolled at all — `false` when nothing loaded sits at or past the target.
     @discardableResult
     private func scrollToTarget(messageId: Int, blockOffset: Double, animated: Bool) -> Bool {
-        guard let landingId = TranscriptLanding.rowId(forTarget: messageId, in: rows.map(\.id)),
+        guard let landingId = rowId(showing: messageId),
             let rowTop = layout.offsetTop(forRowId: landingId)
         else { return false }
         let effectiveBlockOffset = landingId == messageId ? blockOffset : 0
@@ -1539,6 +1682,28 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
 
     private func clearSearchHighlighting() {
         reconfigureVisibleCells()
+    }
+
+    /// The row a message is seen in: its own, the line that folds it, or the next one when it has none
+    /// at all (``TranscriptLanding``).
+    private func rowId(showing messageId: Int) -> Int? {
+        TranscriptLanding.rowId(forTarget: conversation?.showing(messageId) ?? messageId, in: rows.map(\.id))
+    }
+
+    /// The index of the row a reader who was at the message is at. In the full view only the
+    /// message's own.
+    private func rowIndex(at messageId: Int) -> Int? {
+        if let index = rows.firstIndex(where: { $0.id == messageId && $0.message != nil }) { return index }
+        guard let conversation, let row = conversation.at(messageId) else { return nil }
+        let shown = TranscriptLanding.rowId(forTarget: row, in: rows.map(\.id))
+        return rows.firstIndex { $0.id == shown }
+    }
+
+    /// Whether the message, or the line that folds it, is the one a link or a search stands on.
+    private func isRinged(_ rowId: Int) -> Bool {
+        [highlightedMessageId, searchState.currentMessageId].contains { messageId in
+            messageId.map { conversation?.showing($0) ?? $0 } == rowId
+        }
     }
 
     /// Forces every visible cell to redraw with whatever it should show right now — search
@@ -1572,16 +1737,21 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                 scrollToBottom(animated: false)
                 holdController.begin(.bottom)
             case .message(let id), .lastSeen(let id):
-                if let index = rows.firstIndex(where: { $0.id == id }) {
+                var index = rowIndex(at: id)
+                if conversation != nil, case .lastSeen = target, index == rows.count - 1 {
+                    // What arrived since is folded into the row last seen: nothing below it is unread.
+                    index = nil
+                }
+                if let index {
                     edgeFollow = EdgeFollowLatch(isPinned: false)
                     readerMotion.appScrolled()
                     if case .lastSeen = target {
                         collectionView.scrollToItem(
                             at: IndexPath(item: index, section: 0), at: .bottom, animated: false)
-                        holdController.begin(.lastSeen(messageId: id))
+                        holdController.begin(.lastSeen(messageId: rows[index].id))
                     } else {
                         collectionView.scrollToItem(at: IndexPath(item: index, section: 0), at: .top, animated: false)
-                        holdController.begin(.restore(messageId: id))
+                        holdController.begin(.restore(messageId: rows[index].id))
                     }
                 } else {
                     // The row named by the restore target isn't in this load after all — the
@@ -1611,9 +1781,24 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             updateJumpToLatestVisibility()
             return
 
+        case .viewChange(let landing):
+            applyViewChange(newRows, landing: landing)
+            onSettled?()
+
         case .compensateFromTopVisibleRow:
-            let anchorId = topVisibleRowId()
-            let anchorOffsetBefore = anchorId.flatMap { layout.offsetTop(forRowId: $0) }
+            var anchorId = topVisibleRowId()
+            var anchorOffsetBefore = anchorId.flatMap { layout.offsetTop(forRowId: $0) }
+            if let conversation, let top = anchorId {
+                // Folded, the top row itself can go: a note shown for itself joins the work an older
+                // page brings. The first row on screen that stays is held instead, or the line where
+                // the top row was.
+                if let staying = firstVisibleRowId(among: Set(newIds)) {
+                    anchorId = staying
+                    anchorOffsetBefore = layout.offsetTop(forRowId: staying)
+                } else {
+                    anchorId = conversation.showing(top)
+                }
+            }
             if let anchorId, let anchorOffsetBefore {
                 // 🚨 The anchor is the row's CONTENT, not its cell. A separator lives inside the
                 // cell, above the first card, so a row that gains or loses one has its content
@@ -1780,9 +1965,21 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         case .replaced:
             // Same reasoning as the count-mismatch fallback above: this reload discards whatever
             // update set `.pendingAnchor`, so the anchor must not survive it either.
+            let anchor = layout.pendingAnchor
             layout.pendingAnchor = nil
+            let offsetBefore = collectionView.contentOffset.y
             self.commitRows(newRows)
             collectionView.reloadData()
+            if conversation != nil, let anchor {
+                // Folded, an older page joined to the top is no pure prepend when it changes what the
+                // first rows fold, so the reader's row is held through the reload.
+                collectionView.layoutIfNeeded()
+                if let newTop = layout.offsetTop(forRowId: anchor.id) {
+                    scrollTo(offsetBefore + newTop - anchor.offsetTopBeforeUpdate)
+                }
+                completion?()
+                return
+            }
             // Same fix as the count-mismatch fallback above, and for the identical reason: a
             // `locate` into unloaded history that does not overlap the current window always
             // lands here (`TranscriptStore.locate`'s replace branch), so this was the exact path a
@@ -1800,6 +1997,14 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         layout.rows = newRows.map { TranscriptLayout.Row(id: $0.id, height: $0.height) }
     }
 
+    /// One immediate write by the app itself, within what there is to scroll.
+    private func scrollTo(_ offset: CGFloat) {
+        readerMotion.appScrolled()
+        let lowest = -collectionView.adjustedContentInset.top
+        collectionView.setContentOffset(
+            CGPoint(x: 0, y: max(lowest, min(maxContentOffsetY(), offset))), animated: false)
+    }
+
     private func scrollToBottom(animated: Bool) {
         guard !rows.isEmpty else { return }
         readerMotion.appScrolled()
@@ -1809,6 +2014,101 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     private func measurementWidth() -> Double {
         let width = view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right
         return Double(max(0, width - layout.horizontalInset(in: width) * 2))
+    }
+
+    // MARK: - The two views
+
+    /// Shows `next`, the message being read staying where it is (``TranscriptViewSwitch``).
+    ///
+    /// The full view lays out every loaded message, and the conversation can have loaded a whole day:
+    /// it gets the stretch around the message the reader comes to, the size of the page a session
+    /// opens with, and the conversation gets the rest back.
+    func show(_ next: TranscriptView) {
+        guard next != shownView else { return }
+        let landing = leaveView()
+        if next == .everything {
+            let around = landing?.messageId ?? store.maxMessageId(for: sessionID)
+            if let around, hasLanded {
+                setAside =
+                    store.cutAround(
+                        around, sessionId: sessionID, keep: TranscriptStore.tailLimit,
+                        whenOver: TranscriptStore.liveWindowLimit) ?? setAside
+            }
+        } else if let stretch = setAside {
+            store.widen(with: stretch, sessionId: sessionID)
+            setAside = nil
+        }
+        shownView = next
+        collectionView.alwaysBounceVertical = next == .conversation
+        // Without a landing nothing is on screen yet, and the one this open is still making places it.
+        guard let landing else { return recomputeRows(applying: .stickToBottomIfPinned) }
+        recomputeRows(applying: .viewChange(landing))
+    }
+
+    /// Where the reader comes to in the other view, read off what is on screen; `nil` before this
+    /// open has landed.
+    private func leaveView() -> TranscriptViewLanding? {
+        guard hasLanded, !isResolvingLanding, !rows.isEmpty, measurementWidth() > 0 else { return nil }
+        let messages = TranscriptStore.displayMessages(loadedMessages)
+        let folded = conversation ?? Conversation(of: messages)
+        let loaded = Set(messages.map(\.id))
+        return viewSwitch.leave(
+            shownView, isFollowing: edgeFollow.isPinned, top: topVisibleRowId().flatMap(placeOnScreen),
+            readable: readableRows(), conversation: folded, isLoaded: { loaded.contains($0) })
+    }
+
+    /// Where a row's content is, below the top of the viewport: a time above it is not part of what is
+    /// read, and the two views do not draw the same ones.
+    private func placeOnScreen(ofRow id: Int) -> TranscriptRowPosition? {
+        guard let top = layout.offsetTop(forRowId: id) else { return nil }
+        return TranscriptRowPosition(
+            messageId: id, offset: Double(top - viewportTop) + separatorHeight(forRowId: id, in: rows))
+    }
+
+    private var viewportTop: CGFloat { collectionView.contentOffset.y + collectionView.adjustedContentInset.top }
+
+    /// The rows of which enough shows to be read, top to bottom.
+    private func readableRows() -> [TranscriptRowPosition] {
+        guard let top = topVisibleRowId(), let start = rows.firstIndex(where: { $0.id == top }) else { return [] }
+        let height = Double(
+            collectionView.bounds.height - collectionView.adjustedContentInset.top
+                - collectionView.adjustedContentInset.bottom)
+        var readable: [TranscriptRowPosition] = []
+        for row in rows[start...] {
+            guard let place = placeOnScreen(ofRow: row.id), place.offset < height else { break }
+            let end = place.offset + row.height - separatorHeight(forRowId: row.id, in: rows)
+            if min(end, height) - max(place.offset, 0) >= TranscriptViewSwitch.readableHeight { readable.append(place) }
+        }
+        return readable
+    }
+
+    /// The other view's rows, placed in one write: every height is known before the frame, so there is
+    /// nothing to settle and nothing to hold.
+    private func applyViewChange(_ newRows: [TranscriptRow], landing: TranscriptViewLanding) {
+        layout.pendingAnchor = nil
+        holdController.release()
+        UIView.performWithoutAnimation {
+            commitRows(newRows)
+            collectionView.reloadData()
+            collectionView.layoutIfNeeded()
+        }
+        var landedLine: Int?
+        if case .at(let place, let ring) = landing, let index = rowIndex(at: place.messageId),
+            let top = layout.offsetTop(forRowId: rows[index].id)
+        {
+            let content = top + CGFloat(separatorHeight(forRowId: rows[index].id, in: rows) - place.offset)
+            scrollTo(content - collectionView.adjustedContentInset.top)
+            // The folded list below the message can be shorter than the screen, which leaves the reader
+            // at its end: that is following, as standing at the end is everywhere else.
+            let isAtEnd = maxContentOffsetY() - collectionView.contentOffset.y <= EdgeFollowLatch.repinThreshold
+            edgeFollow = EdgeFollowLatch(isPinned: isAtEnd && !store.window(for: sessionID).hasNewer)
+            if ring { landedLine = rows[index].id }
+        } else {
+            edgeFollow = EdgeFollowLatch(isPinned: !store.window(for: sessionID).hasNewer)
+            scrollToBottom(animated: false)
+        }
+        if let landedLine { beginDeepLinkHighlight(for: landedLine) } else { clearDeepLinkHighlight() }
+        updateJumpToLatestVisibility()
     }
 
     // MARK: - Anchoring
@@ -1838,6 +2138,14 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             }
         }
         return candidate
+    }
+
+    /// The first row on screen that is one of `ids`.
+    private func firstVisibleRowId(among ids: Set<Int>) -> Int? {
+        guard let top = topVisibleRowId(), let start = rows.firstIndex(where: { $0.id == top }) else { return nil }
+        let bottom = collectionView.contentOffset.y + collectionView.bounds.height
+        return rows[start...].prefix { (layout.offsetTop(forRowId: $0.id) ?? .infinity) < bottom }
+            .first { ids.contains($0.id) }?.id
     }
 
     /// Re-drives the held scroll target if a hold is active — the hold's entire purpose, since
@@ -1888,6 +2196,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// scroll it always was.
     private func jumpToLatestTapped() {
         edgeFollow = EdgeFollowLatch(isPinned: true)
+        viewSwitch.forget()
         holdController.release()
         guard store.window(for: sessionID).hasNewer else {
             scrollToBottom(animated: true)
@@ -1924,11 +2233,13 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         let distance = maxContentOffsetY() - collectionView.contentOffset.y
         var lastSeen: TranscriptRowPosition?
         if EdgeFollowLatch.isAtLiveEdge(distanceFromBottom: Double(distance)),
-            let newest = rows.last(where: { !$0.message.isPendingBubble }),
+            let newest = rows.last(where: { $0.message?.isPendingBubble != true }),
             let newestTop = layout.offsetTop(forRowId: newest.id)
         {
+            // Folded, the newest message can be one its last row only stands for.
             lastSeen = TranscriptRowPosition(
-                messageId: newest.id, offset: Double(newestTop - collectionView.contentOffset.y))
+                messageId: conversation?.newestId ?? newest.id,
+                offset: Double(newestTop - collectionView.contentOffset.y))
         }
         let anchor = TranscriptAnchor(messageId: id, offset: Double(viewportOffset), lastSeen: lastSeen)
         // Refused before the landing and while leaving — see `positions`'s doc comment.
@@ -1990,13 +2301,18 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             /// `edgeFollow.isPinned` — whether the next live event would carry the reader to the
             /// bottom. `nil` with no transcript on top.
             let isFollowingLiveEdge: Bool?
+            /// Which of the two views is on screen, and what is loaded for it.
+            var view: String?
+            var loadedMessages: Int?
+            var rows: Int?
         }
 
         func landingSnapshot() -> LandingSnapshot {
             LandingSnapshot(
                 topVisibleRowId: topVisibleRowId(), contentOffsetY: Double(collectionView.contentOffset.y),
                 currentMessageId: searchState.currentMessageId, highlightedMessageId: highlightedMessageId,
-                deepLinkLandedMessageId: lastDeepLinkLandingId, isFollowingLiveEdge: edgeFollow.isPinned)
+                deepLinkLandedMessageId: lastDeepLinkLandingId, isFollowingLiveEdge: edgeFollow.isPinned,
+                view: shownView.rawValue, loadedMessages: store.messages[sessionID]?.count, rows: rows.count)
         }
 
         /// One row's laid-out height against the height the view actually draws to.
@@ -2014,28 +2330,40 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             /// Zero is the only value that means the row is neither too short (content clips)
             /// nor wastefully tall.
             let delta: Double
+
+            init(messageId: Int, measured: Double, rendered: Double) {
+                self.messageId = messageId
+                self.measured = measured
+                self.rendered = rendered
+                self.delta = measured - rendered
+            }
         }
 
         /// Every loaded row, measured both ways. Reads the controller's own width, environment,
         /// cache and reveal state rather than values invented for this route — a report built
         /// from anything else could read healthy while the screen is wrong.
-        func rowAgreementReport(limit: Int = 60) -> [RowAgreement] {
+        func rowAgreementReport(limit: Int) -> [RowAgreement] {
             let width = measurementWidth()
             guard width > 0 else { return [] }
             let environment = currentEnvironment()
             let metrics = Self.layoutMetrics(for: environment)
 
-            return rows.prefix(limit).compactMap { row in
-                guard
+            return rows.prefix(limit).compactMap { (row: TranscriptRow) -> RowAgreement? in
+                if let line = workLine(row) {
+                    return RowAgreement(
+                        messageId: row.id, measured: row.height,
+                        rendered: Self.drawnHeight(line.frame(width: width), width: width))
+                }
+                guard let message = row.message,
                     let measured = TranscriptRowLayout.height(
-                        for: row.message, width: width, environment: environment,
+                        for: message, width: width, environment: environment,
                         isRevealed: revealResolver(forMessageId: row.id), measurer: measurer, cache: cache,
                         metrics: metrics, hasTimeSeparator: row.timeSeparator != nil,
                         itemDisplays: row.openItems)
                 else { return nil }
 
                 let content = TranscriptRowContent(
-                    message: row.message,
+                    message: message,
                     cards: measuredCards(for: row),
                     metrics: metrics,
                     sessionID: sessionID,
@@ -2043,16 +2371,230 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                     onToggleReveal: { _ in },
                     timeSeparator: row.timeSeparator
                 )
-                let hosting = UIHostingController(
-                    rootView: content.frame(width: width).environment(store).environment(AppEnvironment.shared))
-                let rendered = hosting.sizeThatFits(
-                    in: CGSize(width: width, height: .greatestFiniteMagnitude)
-                ).height
-
                 return RowAgreement(
-                    messageId: row.id, measured: measured, rendered: Double(rendered),
-                    delta: measured - Double(rendered))
+                    messageId: row.id, measured: measured,
+                    rendered: Self.drawnHeight(
+                        content.frame(width: width).environment(store).environment(AppEnvironment.shared),
+                        width: width))
             }
+        }
+
+        // MARK: - What only a running list can say about the two views
+
+        /// Where a row's content stood on screen.
+        struct Place: Encodable, Sendable {
+            let view: String
+            let row: Int?
+            let offset: Double
+            let isFollowing: Bool
+            let loadedMessages: Int
+            let rows: Int
+        }
+
+        /// One change of view and back, from one place.
+        struct ThereAndBack: Encodable, Sendable {
+            let from: Place
+            let there: Place
+            let back: Place
+            /// The first message of the outgoing screen that the other view draws, and how far it moved;
+            /// `nil` when only work was on screen.
+            let keptMessage: Int?
+            let keptMoved: Double?
+            /// How far the row at the top of the screen is from where it was, after there and back.
+            let backMoved: Double?
+            /// The call itself, layout included, and until two frames later.
+            let thereMs: Double
+            let thereDrawnMs: Double
+            let backMs: Double
+        }
+
+        /// Reading back through the whole session in the view on screen, page by page.
+        struct ReadingBack: Encodable, Sendable {
+            let pages: Int
+            let seconds: Double
+            let longestFrameGapMs: Double
+            /// The furthest the row on screen moved while a page joined above it.
+            let worstShift: Double
+            let end: Place
+        }
+
+        /// Messages arriving one at a time.
+        struct Arrivals: Encodable, Sendable {
+            let count: Int
+            let meanMs: Double
+            let worstMs: Double
+            /// The furthest the row at the top of the screen moved; 0 while following, where it has to.
+            let worstShift: Double
+            let distanceFromEnd: Double
+            let end: Place
+        }
+
+        func place() -> Place {
+            let top = topVisibleRowId()
+            return Place(
+                view: shownView.rawValue, row: top, offset: top.flatMap(placeOnScreen)?.offset ?? 0,
+                isFollowing: edgeFollow.isPinned, loadedMessages: store.messages[sessionID]?.count ?? 0,
+                rows: rows.count)
+        }
+
+        /// Scrolls as a finger does: through the delegate calls a drag makes.
+        private func readerScroll(to offset: CGFloat) {
+            scrollViewWillBeginDragging(collectionView)
+            collectionView.setContentOffset(CGPoint(x: 0, y: max(0, min(maxContentOffsetY(), offset))), animated: false)
+            scrollViewDidEndDragging(collectionView, willDecelerate: false)
+        }
+
+        /// Waits until no page is on its way and the list has been drawn since.
+        private func settle() async {
+            var quiet = 0
+            for _ in 0..<600 where quiet < 6 {
+                _ = await DebugFrames.next()
+                let window = store.window(for: sessionID)
+                quiet = isLoadingOlder || window.loadingOlder || window.loadingNewer ? 0 : quiet + 1
+            }
+        }
+
+        private func milliseconds(_ work: () -> Void) -> Double {
+            let began = CACurrentMediaTime()
+            work()
+            return (CACurrentMediaTime() - began) * 1000
+        }
+
+        /// Changes the view and back from `count` places spread over what is loaded, and from the end.
+        func thereAndBack(places count: Int) async -> [ThereAndBack] {
+            var readings: [ThereAndBack] = []
+            let first = shownView
+            let other: TranscriptView = first == .everything ? .conversation : .everything
+            for index in 0...count {
+                if index == count {
+                    jumpToLatestTapped()
+                    try? await Task.sleep(for: .seconds(1))
+                } else {
+                    readerScroll(to: maxContentOffsetY() * (CGFloat(index) + 0.5) / CGFloat(count))
+                }
+                await settle()
+                let from = place()
+                let folded = conversation ?? Conversation(of: TranscriptStore.displayMessages(loadedMessages))
+                let kept = readableRows().first { folded.isRow($0.messageId) }
+
+                let thereMs = milliseconds { show(other) }
+                let there = place()
+                let keptMoved = kept.flatMap { kept in
+                    placeOnScreen(ofRow: kept.messageId).map { $0.offset - kept.offset }
+                }
+                let began = CACurrentMediaTime()
+                _ = await DebugFrames.next()
+                _ = await DebugFrames.next()
+                let drawnMs = thereMs + (CACurrentMediaTime() - began) * 1000
+                await settle()
+
+                let backMs = milliseconds { show(first) }
+                let backMoved = from.row.flatMap { placeOnScreen(ofRow: $0) }.map { $0.offset - from.offset }
+                readings.append(
+                    ThereAndBack(
+                        from: from, there: there, back: place(), keptMessage: kept?.messageId, keptMoved: keptMoved,
+                        backMoved: backMoved, thereMs: thereMs, thereDrawnMs: drawnMs, backMs: backMs))
+                await settle()
+            }
+            return readings
+        }
+
+        func readBack() async -> ReadingBack {
+            let began = CACurrentMediaTime()
+            let gaps = DebugFrames.Gaps()
+            var pages = 0
+            var worstShift = 0.0
+            while store.window(for: sessionID).hasOlder, CACurrentMediaTime() - began < 50 {
+                let loaded = store.messages[sessionID]?.count ?? 0
+                readerScroll(to: 0)
+                let top = topVisibleRowId().flatMap(placeOnScreen)
+                await settle()
+                if let top, let now = placeOnScreen(ofRow: top.messageId) {
+                    worstShift = max(worstShift, abs(now.offset - top.offset))
+                }
+                if store.messages[sessionID]?.count == loaded { break }
+                pages += 1
+            }
+            return ReadingBack(
+                pages: pages, seconds: CACurrentMediaTime() - began, longestFrameGapMs: gaps.stop() * 1000,
+                worstShift: worstShift, end: place())
+        }
+
+        /// Delivers `count` messages the way the stream does, to a reader at the end or halfway up.
+        func receive(_ count: Int, atEnd: Bool) async -> Arrivals {
+            if atEnd {
+                jumpToLatestTapped()
+            } else {
+                readerScroll(to: maxContentOffsetY() / 2)
+            }
+            try? await Task.sleep(for: .seconds(1))
+            await settle()
+            let top = topVisibleRowId().flatMap(placeOnScreen)
+            var times: [Double] = []
+            var worstShift = 0.0
+            for message in PaiFixtures.workdayArrivals(after: store.maxMessageId(for: sessionID) ?? 0, count: count) {
+                let event = SseBatchEvent(entries: [message], sessionTokens: nil)
+                times.append(milliseconds { applySseBatch(event) })
+                _ = await DebugFrames.next()
+                _ = await DebugFrames.next()
+                if !atEnd, let top, let now = placeOnScreen(ofRow: top.messageId) {
+                    worstShift = max(worstShift, abs(now.offset - top.offset))
+                }
+            }
+            try? await Task.sleep(for: .seconds(1))
+            return Arrivals(
+                count: times.count, meanMs: times.reduce(0, +) / Double(max(times.count, 1)), worstMs: times.max() ?? 0,
+                worstShift: worstShift, distanceFromEnd: Double(maxContentOffsetY() - collectionView.contentOffset.y),
+                end: place())
+        }
+
+        /// Sent bubbles with and without a microphone, measured and drawn at every width a phone or a
+        /// split window gives them: the microphone is an image inside the words, and where the two
+        /// layouts break a line around it is what could differ.
+        struct BubbleAgreement: Encodable, Sendable {
+            let text: String
+            let widths: Int
+            let disagreeing: Int
+            let worstDelta: Double
+            let worstWidth: Double
+        }
+
+        func bubbleAgreement() -> [BubbleAgreement] {
+            let environment = currentEnvironment()
+            let metrics = Self.layoutMetrics(for: environment)
+            let long = "the hinge sits lower than the plan says and the door still scrapes when it rains"
+            let marker = VoiceRecordingResult.sttPrefix
+            return [
+                long, marker + long, "Two things: \(marker)first \(long), and then \(marker)\(long)",
+                "typed line\n\(marker)\(long)\n\(marker)yes",
+                (1...12).map { "\(marker)part \($0)" }.joined(separator: " "), marker + "ok",
+            ].map { (text: String) -> BubbleAgreement in
+                let message = Message.pendingBubble(sessionId: sessionID, index: 0, text: text)
+                var deltas: [(width: Double, delta: Double)] = []
+                for width in stride(from: 240.0, through: 480.0, by: 3) {
+                    let cards = TranscriptRowLayout.measure(
+                        for: message, width: width, environment: environment, isRevealed: { _ in false },
+                        measurer: measurer, cache: cache, metrics: metrics)
+                    let measured = TranscriptRowLayout.height(of: cards, hasTimeSeparator: false, metrics: metrics)
+                    let content = TranscriptRowContent(
+                        message: message, cards: cards, metrics: metrics, sessionID: sessionID, apiClient: apiClient,
+                        onToggleReveal: { _ in })
+                    let drawn = Self.drawnHeight(
+                        content.frame(width: width).environment(store).environment(AppEnvironment.shared), width: width)
+                    deltas.append((width, (measured ?? 0) - drawn))
+                }
+                let worst = deltas.max { abs($0.delta) < abs($1.delta) }
+                return BubbleAgreement(
+                    text: String(text.prefix(40)), widths: deltas.count,
+                    disagreeing: deltas.count { abs($0.delta) > 1 }, worstDelta: worst?.delta ?? 0,
+                    worstWidth: worst?.width ?? 0)
+            }
+        }
+
+        /// How tall `view` lays itself out at `width`.
+        private static func drawnHeight(_ view: some View, width: Double) -> Double {
+            let size = CGSize(width: width, height: .greatestFiniteMagnitude)
+            return Double(UIHostingController(rootView: view).sizeThatFits(in: size).height)
         }
     #endif
 
@@ -2078,6 +2620,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         // lands back within the latch's re-pin threshold reproduces the same end behaviour: a
         // short flick up still does not snap back down, since the distance never gets there.
         edgeFollow.recordScrollAway()
+        viewSwitch.forget()
         readerMotion.beganDragging()
         holdController.release()
         // The deep-link ring's other release path — "fading out after ~4s or on the first
@@ -2097,6 +2640,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// next live event carried them straight back down from the top they had just asked for.
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
         edgeFollow.recordScrollAway()
+        viewSwitch.forget()
         holdController.release()
         return true
     }
@@ -2121,6 +2665,10 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         guard indexPath.item < rows.count else { return cell }
         let row = rows[indexPath.item]
         let messageId = row.id
+        guard let message = row.message else {
+            configure(cell, asLine: row)
+            return cell
+        }
         // Weak throughout: `contentConfiguration` is retained by the cell, which the collection
         // view pools and keeps around off-screen — a strong `self` here would keep this
         // controller (and everything it owns, including the SSE connection) alive indefinitely.
@@ -2128,7 +2676,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             if let self {
                 let highlights = self.searchHighlights(forMessageId: messageId)
                 TranscriptRowContent(
-                    message: row.message,
+                    message: message,
                     cards: self.measuredCards(for: row),
                     metrics: Self.layoutMetrics(for: self.currentEnvironment()),
                     sessionID: self.sessionID,
@@ -2145,13 +2693,13 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                     // "the two should not [visually] differ" (`MessageBubble.tsx`'s own comment) —
                     // and a kind search has no needle at all to paint via `highlights`, so this is
                     // the only ring a kind landing ever gets.
-                    isRinged: messageId == self.highlightedMessageId || messageId == self.searchState.currentMessageId,
+                    isRinged: self.isRinged(messageId),
                     itemActions: self.inlineItemActions()
                 )
                 // Faded, at the same 0.6 the web uses, so a message still on its way is
                 // legible but visibly not yet part of the conversation. Opacity only — it
                 // must not change the row's geometry, which was measured for a full bubble.
-                .opacity(row.message.isPendingBubble ? 0.6 : 1)
+                .opacity(message.isPendingBubble ? 0.6 : 1)
                 // An https link in a message gets the same accidental-tap guard notes already
                 // have — a touchscreen tap can land on one without meaning to. No `onNoteLink`:
                 // a transcript message is not known to carry an in-app note deep link, so one
@@ -2169,6 +2717,27 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         }
         .margins(.all, 0)
         return cell
+    }
+
+    private func configure(_ cell: UICollectionViewCell, asLine row: TranscriptRow) {
+        cell.contentConfiguration = UIHostingConfiguration { [weak self] in
+            if let self, let line = self.workLine(row) {
+                // Its own identity: a line keeps how long its words have stood, and a pooled cell goes
+                // on to another line.
+                line.id(row.id)
+            } else {
+                EmptyView()
+            }
+        }
+        .margins(.all, 0)
+    }
+
+    private func workLine(_ row: TranscriptRow) -> WorkLineView? {
+        guard case .work(let messages, let state) = row.content else { return nil }
+        return WorkLineView(
+            summary: workSummary(ofLine: row.id, messages), state: state,
+            metrics: Self.layoutMetrics(for: currentEnvironment()), isRinged: isRinged(row.id),
+            onOpen: onOpenLine.map { open in { open(row.id) } })
     }
 }
 
@@ -2210,21 +2779,33 @@ struct TranscriptCollectionView: UIViewControllerRepresentable {
     var onForkMessage: ((Int) -> Void)? = nil
     /// See ``TranscriptCollectionViewController/hidesAnswerLabels``.
     var hidesAnswerLabels = false
+    /// Which view to show; a change keeps the message being read where it is.
+    var view: TranscriptView = .everything
+    /// See ``TranscriptCollectionViewController/turn``.
+    var turn: WorkLineState.Turn = .finished
+    /// See ``TranscriptCollectionViewController/onOpenLine``.
+    var onOpenLine: ((Int) -> Void)? = nil
 
     func makeUIViewController(context: Context) -> TranscriptCollectionViewController {
         let controller = TranscriptCollectionViewController(
             sessionID: sessionID, store: store, apiClient: apiClient, settings: settings, outbox: outbox,
             requestFactory: requestFactory, searchState: searchState, sessionItems: sessionItems, drafts: drafts,
             initialJumpMessageID: initialJumpMessageID,
-            jumpRequests: jumpRequests, persistedReadPosition: persistedReadPosition,
+            jumpRequests: jumpRequests, persistedReadPosition: persistedReadPosition, view: view,
             onPullBackIntoComposer: onPullBackIntoComposer
         )
         controller.onForkMessage = onForkMessage
         controller.hidesAnswerLabels = hidesAnswerLabels
+        controller.turn = turn
+        controller.onOpenLine = onOpenLine
         return controller
     }
 
     func updateUIViewController(_ uiViewController: TranscriptCollectionViewController, context: Context) {
         uiViewController.onForkMessage = onForkMessage
+        uiViewController.onOpenLine = onOpenLine
+        uiViewController.turn = turn
+        // After this update: a change of view cuts or widens the window the screen around it reads.
+        if view != uiViewController.shownView { Task { [view] in uiViewController.show(view) } }
     }
 }
