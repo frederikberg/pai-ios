@@ -314,4 +314,87 @@ final class SessionListWaitingTests: XCTestCase {
         await store.setWaitingOnly(true)
         XCTAssertEqual(store.session(withId: "w1")?.id, "w1")
     }
+
+    func testCoveredListKeepsItsOrderWhileTheFilterIsOn() async {
+        // The ordinary list is scrolled away from its top. The filter goes on; the waiting
+        // list, at its own top, reports where the list stands and that it is scrolling — those
+        // reports describe the covered list and are ignored. Activity arrives; when the filter
+        // comes off, the order is what it was.
+        let api = FakeSessionListApi()
+        let a = ready("a", "2026-01-01T00:00:00Z")
+        let b = ready("b", "2026-01-02T00:00:00Z")
+        let aBusier = ready("a", "2026-01-03T00:00:00Z")
+        let waiting = blocked("w1", "2026-01-04T00:00:00Z")
+        await api.setGetSessionsResult { call in
+            if call.waiting { return .success(SessionsPage(sessions: [waiting], nextCursor: nil)) }
+            if call.since != nil {
+                return .success(SessionsPage(sessions: [aBusier], nextCursor: nil, waitingCount: 1))
+            }
+            return .success(SessionsPage(sessions: [a, b], nextCursor: nil, waitingCount: 1))
+        }
+        let store = SessionListStore(
+            api: api,
+            orderTiming: .init(
+                settle: 20_000_000, settleMax: 100_000_000, interactionIdle: 20_000_000,
+                release: 10_000_000)
+        )
+        await store.loadInitialSessions()
+        XCTAssertEqual(store.rows.map(\.id), ["b", "a"])
+        store.setListAwayFromTop(true)
+        await store.setWaitingOnly(true)
+        store.setListAwayFromTop(false)
+        store.noteListInteraction()
+        await store.pollSyncedSessions()
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        await store.setWaitingOnly(false)
+        XCTAssertEqual(store.rows.map(\.id), ["b", "a"])
+    }
+
+    func testAnyOtherAskEndsTheWaitingFilter() async {
+        let api = FakeSessionListApi()
+        let waiting = blocked("w1", "2026-01-03T00:00:00Z")
+        let ordinary = ready("o1", "2026-01-04T00:00:00Z")
+        await api.setGetSessionsResult { call in
+            if call.waiting { return .success(SessionsPage(sessions: [waiting], nextCursor: nil)) }
+            return .success(SessionsPage(sessions: [ordinary], nextCursor: nil, waitingCount: 1))
+        }
+        let store = makeStore(api: api)
+        await store.loadInitialSessions()
+
+        await store.setWaitingOnly(true)
+        store.setHideClosed(true)
+        XCTAssertFalse(store.waitingOnly)
+
+        await store.setWaitingOnly(true)
+        store.updateFilterText("hallo")
+        XCTAssertFalse(store.waitingOnly)
+
+        await store.setWaitingOnly(true)
+        store.setScope(.scheduled)
+        XCTAssertFalse(store.waitingOnly)
+
+        await store.setWaitingOnly(true)
+        store.setMachineFilter("laptop")
+        XCTAssertFalse(store.waitingOnly)
+
+        await store.setWaitingOnly(true)
+        store.setTimeWindow(.preset(.last30Days))
+        XCTAssertFalse(store.waitingOnly)
+
+        await store.setWaitingOnly(true)
+        store.setSearching(true)
+        XCTAssertFalse(store.waitingOnly)
+
+        // Re-applying a persisted machine choice is not a new ask: it leaves the filter on.
+        let suite = "pai-test-waiting-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("laptop", forKey: SessionListStore.machineKey)
+        let restored = SessionListStore(api: api, storage: defaults)
+        await restored.loadInitialSessions()
+        await restored.setWaitingOnly(true)
+        restored.restoreMachineFilter(knownSlugs: ["laptop"])
+        XCTAssertEqual(restored.machineFilter, "laptop")
+        XCTAssertTrue(restored.waitingOnly)
+    }
 }
