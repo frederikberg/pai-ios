@@ -49,47 +49,15 @@ private struct JumpToLatestButton: View {
     }
 }
 
-/// One measured row, ready to hand to ``TranscriptLayout``.
-private struct TranscriptRow: Equatable {
-    enum Content: Equatable {
-        case message(Message)
-        /// The work between two messages as one line, in the conversation view (``Conversation``).
-        case work([Message], WorkLineState)
-    }
-
-    let id: Int
-    let content: Content
-    let height: Double
-    /// The time drawn above this row, or `nil` for the rows between. Decided once, when the window
-    /// is measured, and read by both the height and the cell — a row that reserves a separator and
-    /// then draws none is a gap, and the reverse is an overlap.
-    let timeSeparator: String?
-    /// What the open items this row draws show, by place, decided with its height and read by its
-    /// cell. Part of the row's identity, so a pick that changes a card without changing its height
-    /// still redraws the cell.
-    let openItems: [OpenItemPlace: InlineItemDisplay]
-
-    /// The message this row draws; `nil` for a line of work.
-    var message: Message? {
-        if case .message(let message) = content { message } else { nil }
-    }
-}
-
-/// The transcript list: a `UICollectionView` on ``TranscriptLayout``, owning the bootstrap/SSE
-/// lifecycle, the measured-height pipeline, and the scroll mechanics:
-/// the edge-follow latch, the hold, identity-based anchoring, and older-page paging.
+/// The transcript of a session: a ``TranscriptListController`` owning the bootstrap/SSE lifecycle and
+/// the session's scroll mechanics: the edge-follow latch, the hold, identity-based anchoring, and
+/// older-page paging.
 ///
-/// Row heights are computed synchronously on the main actor whenever the loaded window changes,
-/// using the real ``TextKitBlockMeasurer`` and a ``BlockHeightCache`` owned by this controller.
-/// A ``TranscriptRowMemo`` keeps each row's measurement across passes, so a pass measures only
-/// the rows that are new or whose inputs changed; and a window followed at its live edge is
-/// trimmed back to its tail once it outgrows `TranscriptStore.liveWindowLimit`, so what a pass
-/// walks stays bounded however long the session stays open.
-final class TranscriptCollectionViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate,
-    UIGestureRecognizerDelegate
-{
+/// A window followed at its live edge is trimmed back to its tail once it outgrows
+/// `TranscriptStore.liveWindowLimit`, so what a pass walks stays bounded however long the session
+/// stays open.
+final class TranscriptCollectionViewController: TranscriptListController {
 
-    private static let cellReuseIdentifier = "TranscriptRow"
     /// Rows from the top edge within which an older page is requested — a rough stand-in for
     /// "a screen or two ahead of the reader" (the web's 1500px `IntersectionObserver` margin),
     /// expressed in rows rather than points since this controller has no cheap way to convert a
@@ -102,9 +70,6 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// long run of work none at all, so there it is the most the server gives.
     private var pageLimit: Int { shownView == .conversation ? 500 : TranscriptStore.olderPageLimit }
 
-    let sessionID: String
-    private let store: TranscriptStore
-    private let apiClient: PaiApiClient
     private let settings: SettingsStore
     /// See ``TranscriptCollectionView/outbox``'s own doc comment — read here only to exclude an
     /// id already drawn as its own bubble from the server-reported pending list this controller
@@ -120,11 +85,6 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// `PaiRequestFactory`'s own doc comment. `PaiApiClient` keeps its own copy private, so the
     /// stream needs one passed in rather than reached for through the client.
     private let requestFactory: PaiRequestFactory
-    /// Shared with ``TranscriptSearchBar`` — a sibling view under the same `SessionDetailView`,
-    /// not a parent or child of this one, so the shared `@Observable` instance is the only channel
-    /// between them. Nothing here mutates it except ``searchState/isLoadingFullHistory``; every
-    /// other field is the search bar's own, and this controller only ever reacts to it.
-    private let searchState: TranscriptSearchState
     /// The session's open items, drawn where its replies embed them, with the live state the pin
     /// above the transcript shows, so a pick in either is the same pick. `nil` draws every marker
     /// as text.
@@ -138,22 +98,14 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// over the window scans only the replies that are new or changed.
     private var embeddedItems: [Int: (content: String, places: [DecisionMarkers.Embedded])] = [:]
 
-    private let measurer = TextKitBlockMeasurer()
-    private let cache = BlockHeightCache()
-    /// What lets a pass over the window measure only what changed — see ``TranscriptRowMemo``.
-    private let rowMemo = TranscriptRowMemo()
     /// How far the memo may outgrow the window before it is pruned back to it — slack so a pass
     /// prunes once in a while rather than on every pass that follows a trim or an eviction.
     private static let rowMemoSlack = 200
-    private let layout = TranscriptLayout()
-    private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
-
-    private var rows: [TranscriptRow] = []
 
     /// Which of the two views is on screen; changed by ``show(_:)``.
     private(set) var shownView: TranscriptView
     /// The rows of the conversation view; `nil` in the full view, where every message is its own row.
-    private var conversation: Conversation? { shownView == .conversation ? folded : nil }
+    var conversation: Conversation? { shownView == .conversation ? folded : nil }
     /// The conversation as last folded, kept while the full view is shown: it is what keeps a line's
     /// id, and what the next fold goes on from.
     private var folded: Conversation?
@@ -173,40 +125,11 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// The work of each line on screen as counted so far, up to its message `last`.
     private var workTallies: [Int: (first: Int?, count: Int, last: Int?, tally: WorkTally)] = [:]
 
-    /// One card the reader has opened, identified the same way a search hit identifies itself.
-    struct RevealKey: Hashable {
-        let messageId: Int
-        let cardIndex: Int
-    }
-
-    /// Which cards the reader has opened. Session-scoped and deliberately not persisted: the
-    /// bounded preview is the design, and a row left open is a reader's momentary choice, not a
-    /// setting.
-    private var revealed: Set<RevealKey> = []
     /// The closed items the reader tapped open again, by id — kept like `revealed`.
     private var reopenedItems: Set<String> = []
 
-    private var edgeFollow = EdgeFollowLatch()
-    /// What lets `edgeFollow` tell the reader returning to the end from one of this controller's
-    /// own scrolls passing through it — see `TranscriptReaderMotion`'s doc comment. Every
-    /// programmatic write below calls `appScrolled()` before moving the viewport.
-    private var readerMotion = TranscriptReaderMotion()
     private let holdController = TranscriptHoldController()
-    private var isLoadingOlder = false
-    private var lastMeasuredWidth: Double = -1
-    /// Set for the duration of `apply(_:intent:)`'s synchronous work — `apply()` forces a layout
-    /// pass with `reloadData()`/`layoutIfNeeded()`, and UIKit can call back into
-    /// `viewDidLayoutSubviews()` from inside that call, most reliably seen mid
-    /// `_UINavigationParallaxTransition`, where the view's own bounds are still animating frame to
-    /// frame. Recursing into a second `apply()` before the first one returns is how two calls end
-    /// up disagreeing about `rows`/UIKit's own item count at once — see `recomputeRows(applying:)`.
-    private var isApplyingRows = false
-    /// Set when a layout pass arrives while `isApplyingRows` is already true. The recompute it
-    /// asked for is not dropped, only deferred to the next run-loop turn — by then
-    /// `isApplyingRows` has settled back to `false`, so it is safe to apply for real. Coalesces
-    /// naturally: several skipped passes in a row leave only the first deferred call still
-    /// finding the flag set, and every recompute reads live state regardless of which one runs.
-    private var hasPendingRecompute = false
+    private(set) var isLoadingOlder = false
     /// `bootstrap()` now retries indefinitely on failure (`TranscriptBootstrapBackoff`), so unlike
     /// a one-shot fetch it can genuinely still be running when this controller is torn down —
     /// stored so `deinit` can cancel it rather than leaving it retrying network calls against a
@@ -239,11 +162,6 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     private nonisolated(unsafe) var backgroundObserver: NSObjectProtocol?
     private nonisolated(unsafe) var streamWakeObserver: NSObjectProtocol?
 
-    /// The row currently wearing the deep-link ring, if any — see `beginDeepLinkHighlight(for:)`.
-    private var highlightedMessageId: Int?
-    /// Clears `highlightedMessageId` after its window — cancelled and restarted, never left to
-    /// race a second jump.
-    private var highlightClearTask: Task<Void, Never>?
     /// A deep link's own retry ladder (search-virtualization design) — the id may not be
     /// ingested yet, arriving a moment after the link was generated. Matches the web's
     /// `DEEP_LINK_RETRY_DELAYS_MS`.
@@ -299,11 +217,6 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// Bumped by every jump — a deep link, a search landing, a step. A deep link still walking its
     /// retry ladder when a newer jump begins drops its own result instead of landing over it.
     private var jumpToken = 0
-    #if DEBUG
-        /// The last message a deep link landed on, kept after the ring fades — read only by the
-        /// debug bridge, so a check can confirm a landing without racing the fade.
-        private var lastDeepLinkLandingId: Int?
-    #endif
     /// A later jump request for this exact session, while this controller is already alive — see
     /// `TranscriptJumpRequests`'s own doc comment. `observeJumpRequests()` subscribes to it once,
     /// in `viewDidLoad`, independent of anything SwiftUI decides about the wrapping view.
@@ -326,21 +239,17 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         persistedReadPosition: PersistedReadPosition? = nil, view: TranscriptView = .everything,
         onPullBackIntoComposer: @escaping () -> Void = {}
     ) {
-        self.sessionID = sessionID
         self.shownView = view
         self.sessionItems = sessionItems
         self.drafts = drafts
-        self.store = store
-        self.apiClient = apiClient
         self.settings = settings
         self.outbox = outbox
         self.requestFactory = requestFactory
-        self.searchState = searchState
         self.initialJumpMessageID = initialJumpMessageID
         self.jumpRequests = jumpRequests
         self.persistedReadPosition = persistedReadPosition
         self.onPullBackIntoComposer = onPullBackIntoComposer
-        super.init(nibName: nil, bundle: nil)
+        super.init(sessionID: sessionID, store: store, apiClient: apiClient, searchState: searchState)
     }
 
     @available(*, unavailable)
@@ -348,7 +257,6 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
 
     deinit {
         bootstrapTask?.cancel()
-        highlightClearTask?.cancel()
         readPositionSaveTask?.cancel()
         if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
         if let streamWakeObserver { NotificationCenter.default.removeObserver(streamWakeObserver) }
@@ -380,35 +288,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         #if DEBUG
             Self.current = self
         #endif
-        // Every other screen now paints its own ground explicitly (`paiScreenBackground()`) —
-        // this one relied on UIKit's own default (`.systemBackground`), which does not track the
-        // app's screenBackground token and reads wrong the same way an unset screen did before
-        // that modifier existed.
-        view.backgroundColor = UIColor(PaiPalette.Semantic.screenBackground)
-        collectionView.frame = view.bounds
-        collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        collectionView.backgroundColor = .clear
         collectionView.alwaysBounceVertical = shownView == .conversation
-        collectionView.dataSource = self
-        collectionView.delegate = self
-        collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: Self.cellReuseIdentifier)
-        // The composer's `UITextView` has no focus binding and Return is always a newline
-        // (`ComposerTextEditor`'s own doc comment), so without this the keyboard has no route
-        // down at all once it is up. `.interactive` — a drag on the transcript itself dismisses
-        // it, tracking the gesture the way Messages.app does — rather than `.onDrag`, which only
-        // commits at the end of the gesture and reads as unresponsive mid-drag.
-        collectionView.keyboardDismissMode = .interactive
-        // A drag dismisses; so does a tap on the conversation. `.interactive` alone requires
-        // knowing to drag downward *through* the keyboard, while tapping an empty patch of
-        // transcript is the gesture every other messaging app on this phone answers — and a
-        // reader who tries it and gets nothing concludes the keyboard cannot be dismissed at all.
-        // `cancelsTouchesInView = false` keeps this purely additive: a tap that lands on a card
-        // still reaches the card, because this only ever ends editing and never consumes a touch.
-        let dismissTap = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboardOnTap))
-        dismissTap.cancelsTouchesInView = false
-        dismissTap.delegate = self
-        collectionView.addGestureRecognizer(dismissTap)
-        view.addSubview(collectionView)
 
         addChild(jumpToLatestHostingController)
         jumpToLatestHostingController.view.backgroundColor = .clear
@@ -512,27 +392,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         }
     #endif
 
-    /// The dismiss tap must never be the reason a card's own tap is missed. UIKit resolves two
-    /// recognizers competing for the same touch by letting only one win unless asked otherwise,
-    /// and which one wins is not something to leave to chance in a list whose rows are tappable.
-    func gestureRecognizer(
-        _ gestureRecognizer: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-    ) -> Bool {
-        true
-    }
-
-    @objc private func dismissKeyboardOnTap() {
-        // The window rather than this view: the first responder is the composer's text view,
-        // which is a sibling of this controller's view, not a descendant of it.
-        view.window?.endEditing(true)
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        let width = measurementWidth()
-        guard width > 0, width != lastMeasuredWidth else { return }
-        lastMeasuredWidth = width
+    override func widthChanged() {
         if let target = pendingInitialLoad {
             // The bootstrap already resolved a restore target before this ever ran — see
             // `pendingInitialLoad`'s doc comment.
@@ -555,17 +415,6 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         Self.positions.resume(sessionId: sessionID)
-    }
-
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        guard traitCollection.preferredContentSizeCategory != previousTraitCollection?.preferredContentSizeCategory
-        else {
-            return
-        }
-        cache.invalidateAll()
-        rowMemo.removeAll()
-        recomputeRows(applying: .compensateFromTopVisibleRow)
     }
 
     // MARK: - Bootstrap and streaming
@@ -690,31 +539,6 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         revealRow(targetID, ringAsDeepLink: true, animated: false)
     }
 
-    /// Rings `messageId`'s card for a few seconds, or until the reader makes a deliberate gesture
-    /// — `scrollViewWillBeginDragging` clears it early, matching the design's "fading out after
-    /// ~4s or on the first deliberate gesture".
-    private func beginDeepLinkHighlight(for messageId: Int) {
-        #if DEBUG
-            lastDeepLinkLandingId = messageId
-        #endif
-        highlightedMessageId = messageId
-        reconfigureVisibleCells()
-        highlightClearTask?.cancel()
-        highlightClearTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
-            guard let self, !Task.isCancelled else { return }
-            self.clearDeepLinkHighlight()
-        }
-    }
-
-    private func clearDeepLinkHighlight() {
-        guard highlightedMessageId != nil else { return }
-        highlightClearTask?.cancel()
-        highlightClearTask = nil
-        highlightedMessageId = nil
-        reconfigureVisibleCells()
-    }
-
     private func connectStream(initialCursor: Int?) {
         let callbacks = PaiSseClient.Callbacks(
             onInit: { [weak self] event in self?.applySseInit(event) },
@@ -751,7 +575,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         recomputeRows(applying: .stickToBottomIfPinned)
     }
 
-    private func applySseBatch(_ event: SseBatchEvent) {
+    func applySseBatch(_ event: SseBatchEvent) {
         trimLiveWindowIfFollowing()
         store.applySseBatch(sessionId: sessionID, event: event)
         recomputeRows(applying: .stickToBottomIfPinned)
@@ -1091,116 +915,12 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         return messages
     }
 
-    /// Every card starts bounded. There is no preference behind this and no per-kind default —
-    /// one automatic presentation, and a reveal that lasts only as long as the reader keeps the
-    /// session open.
-    private func revealResolver(forMessageId messageId: Int) -> (Int) -> Bool {
-        { [weak self] cardIndex in
-            self?.revealed.contains(RevealKey(messageId: messageId, cardIndex: cardIndex)) ?? false
-        }
-    }
-
-    private func toggleReveal(messageId: Int, cardIndex: Int) {
-        let key = RevealKey(messageId: messageId, cardIndex: cardIndex)
-        if revealed.contains(key) {
-            revealed.remove(key)
-        } else {
-            revealed.insert(key)
-        }
-        // Opening or closing a row is a height change, possibly above the reader — the same
-        // anchoring path every other height change goes through.
+    /// A width or text-size change, a card opened or closed: a height change, possibly above the reader.
+    override func remeasure() {
         recomputeRows(applying: .compensateFromTopVisibleRow)
     }
 
-    /// Which cards the reader has opened, per message — built once per pass rather than asked of
-    /// `revealed` once per row.
-    private func revealedCardsByMessage() -> [Int: Set<Int>] {
-        var byMessage: [Int: Set<Int>] = [:]
-        for key in revealed { byMessage[key.messageId, default: []].insert(key.cardIndex) }
-        return byMessage
-    }
-
-    /// One row's cards through ``rowMemo`` — the single path both a pass over the window and a
-    /// cell drawing one row measure by, so the two cannot disagree about a height.
-    private func memoisedCards(
-        for message: Message, width: Double, environment: MeasurementEnvironment, metrics: MessageLayoutMetrics,
-        revealedCards: Set<Int>, hasTimeSeparator: Bool, openItems: [OpenItemPlace: InlineItemDisplay]
-    ) -> [MeasuredCard] {
-        let inputs = TranscriptRowMemo.Inputs(
-            width: width, environment: environment, revealedCards: revealedCards, hasTimeSeparator: hasTimeSeparator,
-            openItems: openItems)
-        return rowMemo.cards(for: message, inputs: inputs) {
-            TranscriptRowLayout.measure(
-                for: message, width: width, environment: environment, isRevealed: { revealedCards.contains($0) },
-                measurer: measurer, cache: cache, metrics: metrics, hasTimeSeparator: hasTimeSeparator,
-                itemDisplays: openItems)
-        }
-    }
-
-    private func currentEnvironment() -> MeasurementEnvironment {
-        MeasurementEnvironment(sizeCategoryToken: traitCollection.preferredContentSizeCategory.rawValue)
-    }
-
-    /// The same measured cards the row's own height was summed from.
-    ///
-    /// Recomputed rather than stored alongside the row: every block height behind it is already
-    /// in `cache`, so this is an array walk, and computing it here means the cell can never draw
-    /// from a plan the height was not taken from.
-    private func measuredCards(for row: TranscriptRow) -> [MeasuredCard] {
-        let width = measurementWidth()
-        guard width > 0, let message = row.message else { return [] }
-        let environment = currentEnvironment()
-        let revealedCards = Set(revealed.lazy.filter { $0.messageId == row.id }.map(\.cardIndex))
-        return memoisedCards(
-            for: message, width: width, environment: environment, metrics: Self.layoutMetrics(for: environment),
-            revealedCards: revealedCards, hasTimeSeparator: row.timeSeparator != nil, openItems: row.openItems)
-    }
-
-    /// What one row's separator costs in a given version of the row list — `0` when that row is
-    /// not in it, or carries none.
-    private func separatorHeight(forRowId id: Int, in list: [TranscriptRow]) -> Double {
-        guard list.first(where: { $0.id == id })?.timeSeparator != nil else { return 0 }
-        return TranscriptRowLayout.timeSeparatorHeight(metrics: Self.layoutMetrics(for: currentEnvironment()))
-    }
-
-    /// The label a row draws above itself, or `nil` for the rows between two.
-    ///
-    /// Formatting lives here rather than in the package because it is locale- and timezone-bound;
-    /// the *decision* is `TranscriptTimeSeparator`'s, which is a pure function of two timestamps
-    /// and proven on Linux.
-    private static func timeSeparatorText(date: Date?, previousDate: Date?, calendar: Calendar) -> String? {
-        guard let date else { return nil }
-        switch TranscriptTimeSeparator.style(previous: previousDate, current: date, calendar: calendar) {
-        case .none: return nil
-        case .time: return timeOnlyFormatter.string(from: date)
-        case .dateAndTime: return dateAndTimeFormatter.string(from: date)
-        }
-    }
-
-    private static let timeOnlyFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
-    private static let dateAndTimeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
-    /// The line heights a visual clamp is capped by, read off the same fonts the views draw with.
-    /// Resolved here rather than written down as constants: a clamp measured from one number and
-    /// drawn from another is exactly the disagreement precomputed heights exist to rule out.
-    private static func layoutMetrics(for environment: MeasurementEnvironment) -> MessageLayoutMetrics {
-        MessageLayoutMetrics(
-            blockSpacing: TranscriptContentMetrics.blockSpacing,
-            activityLineHeight: TextKitBlockMeasurer.codeLineHeight(for: environment),
-            proseLineHeight: TextKitBlockMeasurer.proseLineHeight(for: environment),
-            trailerLineHeight: TextKitBlockMeasurer.trailerLineHeight(for: environment))
-    }
+    override var holdsAnchorThroughReload: Bool { conversation != nil }
 
     // MARK: - Open items inside replies
 
@@ -1297,32 +1017,6 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
 
     private func asRead(_ message: Message) -> Message {
         hidesAnswerLabels ? MessageRouting.withoutAnswerLabels(message) : message
-    }
-
-    /// Every occurrence of the current query inside `messageId`'s own rendered text, computed
-    /// on demand from whatever is already loaded — never a precomputed array over the whole
-    /// window, which is exactly the cost this design avoids. `TranscriptSearchIndex` still does
-    /// the counting; only its SCOPE changed, from "the whole loaded window" to "one message at a
-    /// time". Empty whenever there is no needle (kind mode has none to paint — matching the
-    /// web's own `useSearchHighlight`, which clears rather than paints when `needle` is empty) or
-    /// the message is not one `matchedIds` already says matches.
-    private func searchHighlights(forMessageId messageId: Int) -> [TranscriptSearchHit] {
-        guard searchState.isActive, !searchState.query.isEmpty, searchState.matchedIds.contains(messageId),
-            let message = loadedMessages.first(where: { $0.id == messageId })
-        else { return [] }
-        return TranscriptSearchIndex.hits(in: [message], query: searchState.query).hits
-    }
-
-    /// Which of `hits` (already scoped to one message by ``searchHighlights(forMessageId:)``) is
-    /// the current one, by ordinal — never by re-deriving "current" from anything else, since the
-    /// ordinal `searchState.inner` already holds is the single source of truth for it.
-    private func currentSearchHit(forMessageId messageId: Int, among hits: [TranscriptSearchHit])
-        -> TranscriptSearchHit?
-    {
-        guard messageId == searchState.currentMessageId, let ordinal = searchState.inner?.ordinal,
-            hits.indices.contains(ordinal)
-        else { return nil }
-        return hits[ordinal]
     }
 
     /// Recursive `withObservationTracking` registration — the standard way to react to an
@@ -1579,68 +1273,9 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             if conversation != nil { revealRow(hit.messageId, ringAsDeepLink: false, animated: animated) }
             return
         }
-        let environment = MeasurementEnvironment(
-            sizeCategoryToken: traitCollection.preferredContentSizeCategory.rawValue)
-        let metrics = Self.layoutMetrics(for: environment)
-        var blockOffset =
-            TranscriptRowLayout.blockOffset(
-                cardIndex: hit.cardIndex, blockIndex: hit.blockIndex, for: message, width: width,
-                environment: environment, isRevealed: revealResolver(forMessageId: hit.messageId),
-                measurer: measurer, cache: cache, metrics: metrics,
-                hasTimeSeparator: rows[index].timeSeparator != nil,
-                itemDisplays: rows[index].openItems) ?? 0
-        // A row can run to thousands of points and one block inside it can run to hundreds of
-        // lines on its own — landing on the block's own top still leaves a hit on line 300 far
-        // below the viewport. A code block (never wraps) adds its hit line's offset; an expanded
-        // Thinking card (`.preformattedText`, wraps) adds the offset of the wrapped line holding
-        // the hit, laid out at the width the block draws at. Every other block lands on its own
-        // top, which is close enough for short wrapping blocks.
-        let isRevealed = revealResolver(forMessageId: hit.messageId)
-        if let code = codeBlockText(
-            forMessage: message, cardIndex: hit.cardIndex, blockIndex: hit.blockIndex,
-            isRevealed: isRevealed)
-        {
-            let position = CodeBlockHitGeometry.position(of: hit.range, in: code)
-            let lineHeight = TextKitBlockMeasurer.codeLineHeight(for: environment)
-            blockOffset += MarkdownCodeBlockLayout.lineOffset(
-                line: position.line, lineHeight: lineHeight, padding: TranscriptRowMetrics.codeBlockPadding)
-        } else if let wrapped = preformattedBlock(
-            forMessage: message, cardIndex: hit.cardIndex, blockIndex: hit.blockIndex,
-            isRevealed: isRevealed)
-        {
-            blockOffset += TextKitBlockMeasurer.preformattedLineOffset(
-                of: hit.range, in: wrapped.text,
-                width: TranscriptRowLayout.contentWidth(for: wrapped.register, cellWidth: width),
-                environment: environment)
-        }
+        let blockOffset = offset(of: hit, in: message, row: rows[index])
         scrollToTarget(messageId: hit.messageId, blockOffset: blockOffset, animated: animated)
         reconfigureVisibleCells()
-    }
-
-    /// The wrapping text inside `cardIndex`/`blockIndex`'s block and the register its card draws
-    /// in (which sets the width it wraps at), or `nil` when that block is not a
-    /// `.preformattedText` block — the expanded Thinking card's body.
-    private func preformattedBlock(
-        forMessage message: Message, cardIndex: Int, blockIndex: Int, isRevealed: (Int) -> Bool
-    ) -> (text: String, register: TranscriptCardPlan.Register)? {
-        let cards = TranscriptRowPlan.cards(for: message, isRevealed: isRevealed)
-        guard cards.indices.contains(cardIndex), cards[cardIndex].blocks.indices.contains(blockIndex),
-            case .preformattedText(let text) = cards[cardIndex].blocks[blockIndex]
-        else { return nil }
-        return (text, cards[cardIndex].register)
-    }
-
-    /// The code inside `cardIndex`/`blockIndex`'s block, or `nil` when that block is not a code
-    /// block at all — the same card list `TranscriptRowLayout.blockOffset` just walked, read again
-    /// here rather than threaded through it, since only a code-block hit ever needs this.
-    private func codeBlockText(
-        forMessage message: Message, cardIndex: Int, blockIndex: Int, isRevealed: (Int) -> Bool
-    ) -> String? {
-        let cards = TranscriptRowPlan.cards(for: message, isRevealed: isRevealed)
-        guard cards.indices.contains(cardIndex), cards[cardIndex].blocks.indices.contains(blockIndex),
-            case .codeBlock(_, let code) = cards[cardIndex].blocks[blockIndex]
-        else { return nil }
-        return code
     }
 
     /// Lands on the row's own top (minus the 30%-from-top lead) — the honest position for a
@@ -1709,28 +1344,15 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     }
 
     /// Whether the message, or the line that folds it, is the one a link or a search stands on.
-    private func isRinged(_ rowId: Int) -> Bool {
+    override func isRinged(_ rowId: Int) -> Bool {
         [highlightedMessageId, searchState.currentMessageId].contains { messageId in
             messageId.map { conversation?.showing($0) ?? $0 } == rowId
         }
     }
 
-    /// Forces every visible cell to redraw with whatever it should show right now — search
-    /// highlighting turning on or off, or the deep-link ring beginning or fading. Shared by both
-    /// rather than each keeping its own copy, since a cell's `UIHostingConfiguration` closure
-    /// (`cellForItemAt`) already reads every one of these flags fresh on every call.
-    private func reconfigureVisibleCells() {
-        let visible = collectionView.indexPathsForVisibleItems
-        if !visible.isEmpty { collectionView.reconfigureItems(at: visible) }
-    }
-
     // MARK: - Applying a new row list
 
     private func apply(_ newRows: [TranscriptRow], intent: UpdateIntent, onSettled: (() -> Void)? = nil) {
-        let oldIds = rows.map(\.id)
-        let newIds = newRows.map(\.id)
-        let delta = RowDelta.compute(old: oldIds, new: newIds)
-
         switch intent {
         case .initialLoad(let target):
             pendingInitialLoad = nil
@@ -1801,28 +1423,15 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                 // Folded, the top row itself can go: a note shown for itself joins the work an older
                 // page brings. The first row on screen that stays is held instead, or the line where
                 // the top row was.
-                if let staying = firstVisibleRowId(among: Set(newIds)) {
+                if let staying = firstVisibleRowId(among: Set(newRows.map(\.id))) {
                     anchorId = staying
                     anchorOffsetBefore = layout.offsetTop(forRowId: staying)
                 } else {
                     anchorId = conversation.showing(top)
                 }
             }
-            if let anchorId, let anchorOffsetBefore {
-                // 🚨 The anchor is the row's CONTENT, not its cell. A separator lives inside the
-                // cell, above the first card, so a row that gains or loses one has its content
-                // move within a cell the layout compensated perfectly — and the row this happens
-                // to is the one most likely to be the anchor, since an older page arrives exactly
-                // when the reader has reached the top of what is loaded. Biasing the recorded
-                // offset by the difference makes the layout's own delta land on the content.
-                let separatorDelta =
-                    separatorHeight(forRowId: anchorId, in: rows)
-                    - separatorHeight(forRowId: anchorId, in: newRows)
-                layout.pendingAnchor = (
-                    id: anchorId, offsetTopBeforeUpdate: anchorOffsetBefore + separatorDelta
-                )
-            }
-            applyDelta(delta, newRows: newRows, oldCount: oldIds.count) { [weak self] in
+            let anchor = anchorId.flatMap { id in anchorOffsetBefore.map { (id: id, offsetTop: $0) } }
+            apply(newRows, holding: anchor) { [weak self] in
                 self?.reassertHoldIfNeeded()
                 onSettled?()
             }
@@ -1843,186 +1452,13 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             // observation makes for a batch already applied — has nothing to redraw. Going on
             // would reconfigure every visible cell for it.
             guard newRows != rows else { return settle() }
-            applyDelta(delta, newRows: newRows, oldCount: oldIds.count, completion: settle)
+            applyDelta(newRows, completion: settle)
 
         case .trimmedHeadWhileFollowing:
-            // Without animation, then one immediate write to the bottom in the same run-loop turn,
-            // so no frame shows the shortened list at the old offset — rather than depending on
-            // whether a delete-only update consults the layout's anchor.
-            layout.pendingAnchor = nil
-            UIView.performWithoutAnimation {
-                applyDelta(delta, newRows: newRows, oldCount: oldIds.count, completion: nil)
-            }
-            collectionView.layoutIfNeeded()
-            scrollToBottom(animated: false)
+            applyTrimmedHead(newRows)
             updateJumpToLatestVisibility()
             onSettled?()
         }
-    }
-
-    /// Hands `newRows` to the data source and tells UIKit what changed.
-    ///
-    /// 🚨 The model is committed **inside** the update block, never before it. `performBatchUpdates`
-    /// asks the data source for the pre-update count itself whenever its cached one is stale — a
-    /// pending `reloadData()` that no layout pass has resolved yet, which is the normal state
-    /// off screen and while the app runs in the background behind a recording. Commit first and
-    /// that question is answered with the *new* count, so UIKit sees "462 before, 462 after, three
-    /// inserts" and raises `_Bug_Detected_In_Client_Of_UICollectionView_...`. Committing inside the
-    /// block is the documented contract and makes the arithmetic true whether or not the cache was
-    /// fresh.
-    private func applyDelta(
-        _ delta: RowDelta, newRows: [TranscriptRow], oldCount: Int, completion: (() -> Void)?
-    ) {
-        // `oldCount` is this controller's own bookkeeping (`rows.count` before the update it
-        // describes) — not UIKit's, which tracks its own item count from the data source at its
-        // last completed layout pass. The two normally agree, but the `isApplyingRows` guard
-        // above exists precisely because a re-entrant layout pass could otherwise call this a
-        // second time before the first has finished mutating `rows`/the collection view, and an
-        // `insertItems(at:)` built against a count that no longer matches what UIKit actually has
-        // on screen is exactly what `_Bug_Detected_In_Client_Of_UICollectionView_...` raises for.
-        // Trust nothing the guard cannot also verify: a mismatch here falls back to a full reload,
-        // same as `.replaced`, rather than asserting an insert UIKit did not ask for.
-        let actualCount = collectionView.numberOfItems(inSection: 0)
-        guard actualCount == oldCount || delta == .unchanged || delta == .replaced else {
-            // A `reloadData()` here throws away the update `.pendingAnchor` was set for — leaving
-            // it set would apply a stale snapshot's correction to whatever update next reaches
-            // `.unchanged`, an arbitrary jump unrelated to anything that update actually moved.
-            layout.pendingAnchor = nil
-            self.commitRows(newRows)
-            collectionView.reloadData()
-            // Forces the new layout's `prepare()` to run before `completion?()` reads it — the
-            // same reason `.initialLoad` already does this right after its own `reloadData()`.
-            // Missing here, `TranscriptLayout.offsetTop(forRowId:)` still answered from the OLD
-            // window for one run-loop turn, so a `locate` landing that reached this path (a jump
-            // outside the loaded window, replacing it) read stale offsets, found its target
-            // nowhere in them, and silently gave up — see `scrollToTarget`.
-            collectionView.layoutIfNeeded()
-            completion?()
-            return
-        }
-
-        switch delta {
-        case .unchanged:
-            self.commitRows(newRows)
-            // Row ids are unchanged — an id-based diff cannot distinguish "same rows, new
-            // heights or content" (an expand/collapse toggle, a width or Dynamic Type change, a
-            // streamed edit to the last loaded message) from a true no-op, so this branch always
-            // runs for those. `reconfigureItems(at:)` re-runs `cellForItemAt` for the cells
-            // currently mounted, which is what actually redraws a card's content —
-            // `invalidateLayout()` alone only re-applies frames, since `UIHostingConfiguration`
-            // rebuilds on assignment, not on a size change.
-            //
-            // Done outside `performBatchUpdates`: its documented update-block contract is
-            // inserts/deletes/moves/reloads, and a call with none of those has no item-count
-            // change to animate, so nothing guarantees `targetContentOffset(forProposedContentOffset:)`
-            // runs — the mechanism the `.appended`/`.prepended` branches below rely on, and a call
-            // to `invalidateLayout()` with nothing to animate is a known source of layout-update
-            // exceptions. `layoutIfNeeded()` forces the new layout's `prepare()` to run
-            // synchronously, in the same run-loop turn, so the anchor's new offset can be read and
-            // the same delta correction applied directly.
-            let visible = collectionView.indexPathsForVisibleItems
-            if !visible.isEmpty {
-                collectionView.reconfigureItems(at: visible)
-            }
-            let anchor = layout.pendingAnchor
-            layout.pendingAnchor = nil
-            collectionView.collectionViewLayout.invalidateLayout()
-            collectionView.layoutIfNeeded()
-            if let anchor, let newTop = layout.offsetTop(forRowId: anchor.id) {
-                let correction = newTop - anchor.offsetTopBeforeUpdate
-                if correction != 0 {
-                    collectionView.contentOffset.y += correction
-                }
-            }
-            completion?()
-
-        case .appended(let count):
-            let indexPaths = (oldCount..<(oldCount + count)).map { IndexPath(item: $0, section: 0) }
-            collectionView.performBatchUpdates({
-                self.commitRows(newRows)
-                collectionView.insertItems(at: indexPaths)
-            }) { _ in completion?() }
-
-        case .prepended(let count):
-            let indexPaths = (0..<count).map { IndexPath(item: $0, section: 0) }
-            collectionView.performBatchUpdates({
-                self.commitRows(newRows)
-                collectionView.insertItems(at: indexPaths)
-            }) { _ in completion?() }
-
-        case .headRemoved(let count):
-            let indexPaths = (0..<count).map { IndexPath(item: $0, section: 0) }
-            collectionView.performBatchUpdates({
-                self.commitRows(newRows)
-                collectionView.deleteItems(at: indexPaths)
-            }) { _ in completion?() }
-
-        case .tailReplaced(let commonPrefix, let removed, let inserted):
-            // Deletes index into the OLD list and inserts into the NEW one, which is exactly
-            // `performBatchUpdates`' contract — so the two ranges legitimately overlap. Kept in
-            // one batch, and not a reload, so `targetContentOffset(forProposedContentOffset:)`
-            // still runs and the anchor set for this update is still honoured: everything above
-            // `commonPrefix` is untouched, and the reader is sitting in it.
-            let deletes = (commonPrefix..<(commonPrefix + removed)).map { IndexPath(item: $0, section: 0) }
-            let inserts = (commonPrefix..<(commonPrefix + inserted)).map { IndexPath(item: $0, section: 0) }
-            collectionView.performBatchUpdates({
-                self.commitRows(newRows)
-                if !deletes.isEmpty { collectionView.deleteItems(at: deletes) }
-                if !inserts.isEmpty { collectionView.insertItems(at: inserts) }
-            }) { _ in completion?() }
-
-        case .replaced:
-            // Same reasoning as the count-mismatch fallback above: this reload discards whatever
-            // update set `.pendingAnchor`, so the anchor must not survive it either.
-            let anchor = layout.pendingAnchor
-            layout.pendingAnchor = nil
-            let offsetBefore = collectionView.contentOffset.y
-            self.commitRows(newRows)
-            collectionView.reloadData()
-            if conversation != nil, let anchor {
-                // Folded, an older page joined to the top is no pure prepend when it changes what the
-                // first rows fold, so the reader's row is held through the reload.
-                collectionView.layoutIfNeeded()
-                if let newTop = layout.offsetTop(forRowId: anchor.id) {
-                    scrollTo(offsetBefore + newTop - anchor.offsetTopBeforeUpdate)
-                }
-                completion?()
-                return
-            }
-            // Same fix as the count-mismatch fallback above, and for the identical reason: a
-            // `locate` into unloaded history that does not overlap the current window always
-            // lands here (`TranscriptStore.locate`'s replace branch), so this was the exact path a
-            // far jump took to silently fail.
-            collectionView.layoutIfNeeded()
-            completion?()
-        }
-    }
-
-    /// The one place `rows` and the layout's copy of it change together — they describe the same
-    /// list to two readers, and a pass where only one of them moved is a wrong height applied to
-    /// the wrong row.
-    private func commitRows(_ newRows: [TranscriptRow]) {
-        rows = newRows
-        layout.rows = newRows.map { TranscriptLayout.Row(id: $0.id, height: $0.height) }
-    }
-
-    /// One immediate write by the app itself, within what there is to scroll.
-    private func scrollTo(_ offset: CGFloat) {
-        readerMotion.appScrolled()
-        let lowest = -collectionView.adjustedContentInset.top
-        collectionView.setContentOffset(
-            CGPoint(x: 0, y: max(lowest, min(maxContentOffsetY(), offset))), animated: false)
-    }
-
-    private func scrollToBottom(animated: Bool) {
-        guard !rows.isEmpty else { return }
-        readerMotion.appScrolled()
-        collectionView.scrollToItem(at: IndexPath(item: rows.count - 1, section: 0), at: .bottom, animated: animated)
-    }
-
-    private func measurementWidth() -> Double {
-        let width = view.bounds.width - view.safeAreaInsets.left - view.safeAreaInsets.right
-        return Double(max(0, width - layout.horizontalInset(in: width) * 2))
     }
 
     // MARK: - The two views
@@ -2064,18 +1500,8 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             readable: readableRows(), conversation: folded, isLoaded: { store.isLoaded($0, sessionId: sessionID) })
     }
 
-    /// Where a row's content is, below the top of the viewport: a time above it is not part of what is
-    /// read, and the two views do not draw the same ones.
-    private func placeOnScreen(ofRow id: Int) -> TranscriptRowPosition? {
-        guard let top = layout.offsetTop(forRowId: id) else { return nil }
-        return TranscriptRowPosition(
-            messageId: id, offset: Double(top - viewportTop) + separatorHeight(forRowId: id, in: rows))
-    }
-
-    private var viewportTop: CGFloat { collectionView.contentOffset.y + collectionView.adjustedContentInset.top }
-
     /// The rows of which enough shows to be read, top to bottom.
-    private func readableRows() -> [TranscriptRowPosition] {
+    func readableRows() -> [TranscriptRowPosition] {
         guard let top = topVisibleRowId(), let start = rows.firstIndex(where: { $0.id == top }) else { return [] }
         let height = Double(
             collectionView.bounds.height - collectionView.adjustedContentInset.top
@@ -2119,33 +1545,6 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     }
 
     // MARK: - Anchoring
-
-    /// The row currently at the top of the viewport, from the layout's last completed `prepare()`
-    /// — read before any mutation, never after.
-    ///
-    /// Rows are laid out top-to-bottom with a monotonically increasing offset (`TranscriptLayout`
-    /// never reorders or overlaps them), so a binary search finds the last one whose top is at or
-    /// above the viewport's own top edge in O(log n) — this runs on every `scrollViewDidScroll`,
-    /// the one place on the transcript path that is on the main thread inside a scroll callback,
-    /// so an O(rows-above-the-fold) scan is the one place it could show up as stutter.
-    private func topVisibleRowId() -> Int? {
-        guard !rows.isEmpty else { return nil }
-        let top = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
-        var low = 0
-        var high = rows.count - 1
-        var candidate = rows[0].id
-        while low <= high {
-            let mid = (low + high) / 2
-            guard let offset = layout.offsetTop(forRowId: rows[mid].id) else { break }
-            if offset <= top {
-                candidate = rows[mid].id
-                low = mid + 1
-            } else {
-                high = mid - 1
-            }
-        }
-        return candidate
-    }
 
     /// The first row on screen that is one of `ids`.
     private func firstVisibleRowId(among ids: Set<Int>) -> Int? {
@@ -2201,7 +1600,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// conversation (search-virtualization design's own note on `resetToTail`). Only pays for the
     /// reload when the window is not already at the tail; otherwise this is the cheap, no-network
     /// scroll it always was.
-    private func jumpToLatestTapped() {
+    func jumpToLatestTapped() {
         edgeFollow = EdgeFollowLatch(isPinned: true)
         viewSwitch.forget()
         holdController.release()
@@ -2225,13 +1624,6 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                 // and the reader can press it again.
             }
         }
-    }
-
-    private func maxContentOffsetY() -> CGFloat {
-        max(
-            0,
-            collectionView.contentSize.height - collectionView.bounds.height
-                + collectionView.adjustedContentInset.bottom)
     }
 
     private func recordCurrentAnchor() {
@@ -2291,332 +1683,9 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         }
     }
 
-    #if DEBUG
-        // MARK: - Debug bridge
-
-        /// What `GET /transcript/landing` reports. Computed from the exact same calls this
-        /// controller's own scroll and ring logic reads (`topVisibleRowId()`, `searchState`,
-        /// `highlightedMessageId`) — never a shortcut invented for this route, per this repo's own
-        /// rule that a debug endpoint must call the code the UI calls or it can report health while
-        /// the screen is broken.
-        struct LandingSnapshot: Encodable {
-            let topVisibleRowId: Int?
-            let contentOffsetY: Double
-            let currentMessageId: Int?
-            let highlightedMessageId: Int?
-            let deepLinkLandedMessageId: Int?
-            /// `edgeFollow.isPinned` — whether the next live event would carry the reader to the
-            /// bottom. `nil` with no transcript on top.
-            let isFollowingLiveEdge: Bool?
-            /// Which of the two views is on screen, and what is loaded for it.
-            var view: String?
-            var loadedMessages: Int?
-            var rows: Int?
-        }
-
-        func landingSnapshot() -> LandingSnapshot {
-            LandingSnapshot(
-                topVisibleRowId: topVisibleRowId(), contentOffsetY: Double(collectionView.contentOffset.y),
-                currentMessageId: searchState.currentMessageId, highlightedMessageId: highlightedMessageId,
-                deepLinkLandedMessageId: lastDeepLinkLandingId, isFollowingLiveEdge: edgeFollow.isPinned,
-                view: shownView.rawValue, loadedMessages: store.messages[sessionID]?.count, rows: rows.count)
-        }
-
-        /// One row's laid-out height against the height the view actually draws to.
-        ///
-        /// The transcript places every row from an analytic height and never asks a cell its
-        /// size, so a disagreement is invisible to every other check here and shows up only as
-        /// the reader being dragged around — the failure the no-jump rule
-        /// exists to rule out. `/markdown/measure` proves this for a markdown block; this proves
-        /// it for a whole row, which is where the register's own chrome, the visual clamp and the
-        /// trailer live.
-        struct RowAgreement: Encodable {
-            let messageId: Int
-            let measured: Double
-            let rendered: Double
-            /// Zero is the only value that means the row is neither too short (content clips)
-            /// nor wastefully tall.
-            let delta: Double
-
-            init(messageId: Int, measured: Double, rendered: Double) {
-                self.messageId = messageId
-                self.measured = measured
-                self.rendered = rendered
-                self.delta = measured - rendered
-            }
-        }
-
-        /// Every loaded row, measured both ways. Reads the controller's own width, environment,
-        /// cache and reveal state rather than values invented for this route — a report built
-        /// from anything else could read healthy while the screen is wrong.
-        func rowAgreementReport(limit: Int) -> [RowAgreement] {
-            let width = measurementWidth()
-            guard width > 0 else { return [] }
-            let environment = currentEnvironment()
-            let metrics = Self.layoutMetrics(for: environment)
-
-            return rows.prefix(limit).compactMap { (row: TranscriptRow) -> RowAgreement? in
-                if let line = workLine(row) {
-                    return RowAgreement(
-                        messageId: row.id, measured: row.height,
-                        rendered: Self.drawnHeight(line.frame(width: width), width: width))
-                }
-                guard let message = row.message,
-                    let measured = TranscriptRowLayout.height(
-                        for: message, width: width, environment: environment,
-                        isRevealed: revealResolver(forMessageId: row.id), measurer: measurer, cache: cache,
-                        metrics: metrics, hasTimeSeparator: row.timeSeparator != nil,
-                        itemDisplays: row.openItems)
-                else { return nil }
-
-                let content = TranscriptRowContent(
-                    message: message,
-                    cards: measuredCards(for: row),
-                    metrics: metrics,
-                    sessionID: sessionID,
-                    apiClient: apiClient,
-                    onToggleReveal: { _ in },
-                    timeSeparator: row.timeSeparator
-                )
-                return RowAgreement(
-                    messageId: row.id, measured: measured,
-                    rendered: Self.drawnHeight(
-                        content.frame(width: width).environment(store).environment(AppEnvironment.shared),
-                        width: width))
-            }
-        }
-
-        // MARK: - What only a running list can say about the two views
-
-        /// Where a row's content stood on screen.
-        struct Place: Encodable, Sendable {
-            let view: String
-            let row: Int?
-            let offset: Double
-            let isFollowing: Bool
-            let loadedMessages: Int
-            let rows: Int
-        }
-
-        /// One change of view and back, from one place.
-        struct ThereAndBack: Encodable, Sendable {
-            let from: Place
-            let there: Place
-            let back: Place
-            /// The first message of the outgoing screen that the other view draws, and how far it moved;
-            /// `nil` when only work was on screen.
-            let keptMessage: Int?
-            let keptMoved: Double?
-            /// How far the row at the top of the screen is from where it was, after there and back.
-            let backMoved: Double?
-            /// The call itself, layout included, and until two frames later.
-            let thereMs: Double
-            let thereDrawnMs: Double
-            let backMs: Double
-        }
-
-        /// Reading back through the whole session in the view on screen, page by page.
-        struct ReadingBack: Encodable, Sendable {
-            let pages: Int
-            let seconds: Double
-            /// The longest time without a frame while each page came in, first page first.
-            let frameGapsMs: [Double]
-            /// The furthest the row on screen moved while a page joined above it.
-            let worstShift: Double
-            let end: Place
-        }
-
-        /// Messages arriving one at a time.
-        struct Arrivals: Encodable, Sendable {
-            let count: Int
-            let meanMs: Double
-            let worstMs: Double
-            /// The furthest the row at the top of the screen moved; 0 while following, where it has to.
-            let worstShift: Double
-            let distanceFromEnd: Double
-            let end: Place
-        }
-
-        func place() -> Place {
-            let top = topVisibleRowId()
-            return Place(
-                view: shownView.rawValue, row: top, offset: top.flatMap(placeOnScreen)?.offset ?? 0,
-                isFollowing: edgeFollow.isPinned, loadedMessages: store.messages[sessionID]?.count ?? 0,
-                rows: rows.count)
-        }
-
-        /// Scrolls as a finger does: through the delegate calls a drag makes.
-        private func readerScroll(to offset: CGFloat) {
-            scrollViewWillBeginDragging(collectionView)
-            collectionView.setContentOffset(CGPoint(x: 0, y: max(0, min(maxContentOffsetY(), offset))), animated: false)
-            scrollViewDidEndDragging(collectionView, willDecelerate: false)
-        }
-
-        /// Waits until no page is on its way and the list has been drawn since.
-        private func settle() async {
-            var quiet = 0
-            for _ in 0..<600 where quiet < 6 {
-                _ = await DebugFrames.next()
-                let window = store.window(for: sessionID)
-                quiet = isLoadingOlder || window.loadingOlder || window.loadingNewer ? 0 : quiet + 1
-            }
-        }
-
-        private func milliseconds(_ work: () -> Void) -> Double {
-            let began = CACurrentMediaTime()
-            work()
-            return (CACurrentMediaTime() - began) * 1000
-        }
-
-        /// Changes the view and back from `count` places spread over what is loaded, and from the end.
-        func thereAndBack(places count: Int) async -> [ThereAndBack] {
-            var readings: [ThereAndBack] = []
-            let first = shownView
-            let other: TranscriptView = first == .everything ? .conversation : .everything
-            for index in 0...count {
-                if index == count {
-                    jumpToLatestTapped()
-                    try? await Task.sleep(for: .seconds(1))
-                } else {
-                    readerScroll(to: maxContentOffsetY() * (CGFloat(index) + 0.5) / CGFloat(count))
-                }
-                await settle()
-                let from = place()
-                let folded = conversation ?? Conversation(of: store.messages[sessionID] ?? [])
-                let kept = readableRows().first { folded.isRow($0.messageId) }
-
-                let thereMs = milliseconds { show(other) }
-                let there = place()
-                let keptMoved = kept.flatMap { kept in
-                    placeOnScreen(ofRow: kept.messageId).map { $0.offset - kept.offset }
-                }
-                let began = CACurrentMediaTime()
-                _ = await DebugFrames.next()
-                _ = await DebugFrames.next()
-                let drawnMs = thereMs + (CACurrentMediaTime() - began) * 1000
-                await settle()
-
-                let backMs = milliseconds { show(first) }
-                let backMoved = from.row.flatMap { placeOnScreen(ofRow: $0) }.map { $0.offset - from.offset }
-                readings.append(
-                    ThereAndBack(
-                        from: from, there: there, back: place(), keptMessage: kept?.messageId, keptMoved: keptMoved,
-                        backMoved: backMoved, thereMs: thereMs, thereDrawnMs: drawnMs, backMs: backMs))
-                await settle()
-            }
-            return readings
-        }
-
-        func readBack() async -> ReadingBack {
-            let began = CACurrentMediaTime()
-            var frameGaps: [Double] = []
-            var worstShift = 0.0
-            while store.window(for: sessionID).hasOlder, CACurrentMediaTime() - began < 50 {
-                let loaded = store.messages[sessionID]?.count ?? 0
-                let gaps = DebugFrames.Gaps()
-                readerScroll(to: 0)
-                let top = topVisibleRowId().flatMap(placeOnScreen)
-                await settle()
-                let gap = gaps.stop() * 1000
-                if let top, let now = placeOnScreen(ofRow: top.messageId) {
-                    worstShift = max(worstShift, abs(now.offset - top.offset))
-                }
-                if store.messages[sessionID]?.count == loaded { break }
-                frameGaps.append(gap)
-            }
-            return ReadingBack(
-                pages: frameGaps.count, seconds: CACurrentMediaTime() - began, frameGapsMs: frameGaps,
-                worstShift: worstShift, end: place())
-        }
-
-        /// Delivers `count` messages the way the stream does, to a reader at the end or halfway up.
-        func receive(_ count: Int, atEnd: Bool) async -> Arrivals {
-            if atEnd {
-                jumpToLatestTapped()
-            } else {
-                readerScroll(to: maxContentOffsetY() / 2)
-            }
-            try? await Task.sleep(for: .seconds(1))
-            await settle()
-            let top = topVisibleRowId().flatMap(placeOnScreen)
-            var times: [Double] = []
-            var worstShift = 0.0
-            for message in PaiFixtures.workdayArrivals(after: store.maxMessageId(for: sessionID) ?? 0, count: count) {
-                let event = SseBatchEvent(entries: [message], sessionTokens: nil)
-                times.append(milliseconds { applySseBatch(event) })
-                _ = await DebugFrames.next()
-                _ = await DebugFrames.next()
-                if !atEnd, let top, let now = placeOnScreen(ofRow: top.messageId) {
-                    worstShift = max(worstShift, abs(now.offset - top.offset))
-                }
-            }
-            try? await Task.sleep(for: .seconds(1))
-            return Arrivals(
-                count: times.count, meanMs: times.reduce(0, +) / Double(max(times.count, 1)), worstMs: times.max() ?? 0,
-                worstShift: worstShift, distanceFromEnd: Double(maxContentOffsetY() - collectionView.contentOffset.y),
-                end: place())
-        }
-
-        /// Sent bubbles with and without a microphone, measured and drawn at every width a phone or a
-        /// split window gives them: the microphone is an image inside the words, and where the two
-        /// layouts break a line around it is what could differ.
-        struct BubbleAgreement: Encodable, Sendable {
-            let text: String
-            let lineHeight: Double
-            /// How tall one line of the words is drawn, beside what the measurer takes it for.
-            let drawnLineHeight: Double
-            let widths: Int
-            let disagreeing: Int
-            let worstDelta: Double
-            let worstWidth: Double
-            /// The most a bubble is drawn taller than measured, which cuts its last words: negative.
-            let mostCut: Double
-        }
-
-        func bubbleAgreement() -> [BubbleAgreement] {
-            let environment = currentEnvironment()
-            let metrics = Self.layoutMetrics(for: environment)
-            let long = "the hinge sits lower than the plan says and the door still scrapes when it rains"
-            let marker = VoiceRecordingResult.sttPrefix
-            return [
-                long, marker + long, "Two things: \(marker)first \(long), and then \(marker)\(long)",
-                "typed line\n\(marker)\(long)\n\(marker)yes",
-                (1...12).map { "\(marker)part \($0)" }.joined(separator: " "), marker + "ok",
-            ].map { (text: String) -> BubbleAgreement in
-                let message = Message.pendingBubble(sessionId: sessionID, index: 0, text: text)
-                var deltas: [(width: Double, delta: Double)] = []
-                for width in stride(from: 240.0, through: 480.0, by: 3) {
-                    let cards = TranscriptRowLayout.measure(
-                        for: message, width: width, environment: environment, isRevealed: { _ in false },
-                        measurer: measurer, cache: cache, metrics: metrics)
-                    let measured = TranscriptRowLayout.height(of: cards, hasTimeSeparator: false, metrics: metrics)
-                    let content = TranscriptRowContent(
-                        message: message, cards: cards, metrics: metrics, sessionID: sessionID, apiClient: apiClient,
-                        onToggleReveal: { _ in })
-                    let drawn = Self.drawnHeight(
-                        content.frame(width: width).environment(store).environment(AppEnvironment.shared), width: width)
-                    deltas.append((width, (measured ?? 0) - drawn))
-                }
-                let worst = deltas.max { abs($0.delta) < abs($1.delta) }
-                return BubbleAgreement(
-                    text: String(text.prefix(40)), lineHeight: metrics.proseLineHeight,
-                    drawnLineHeight: Self.drawnHeight(Text("ok").font(PaiTypography.body.font), width: 400),
-                    widths: deltas.count,
-                    disagreeing: deltas.count { abs($0.delta) > 1 }, worstDelta: worst?.delta ?? 0,
-                    worstWidth: worst?.width ?? 0, mostCut: deltas.map(\.delta).min() ?? 0)
-            }
-        }
-
-        /// How tall `view` lays itself out at `width`.
-        private static func drawnHeight(_ view: some View, width: Double) -> Double {
-            let size = CGSize(width: width, height: .greatestFiniteMagnitude)
-            return Double(UIHostingController(rootView: view).sizeThatFits(in: size).height)
-        }
-    #endif
-
     // MARK: - UIScrollViewDelegate (via UICollectionViewDelegate)
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    override func scrollViewDidScroll(_ scrollView: UIScrollView) {
         recordCurrentAnchor()
         let distance = maxContentOffsetY() - scrollView.contentOffset.y
         edgeFollow.recordDistanceFromBottom(
@@ -2629,126 +1698,27 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         }
     }
 
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        // iOS has no wheel-delta to read a direction from at the moment a drag begins, unlike the
-        // web's asymmetric wheel/touch rule (`references/native.md`). Un-pinning unconditionally
-        // here and re-pinning from `scrollViewDidScroll`'s distance sample once the drag actually
-        // lands back within the latch's re-pin threshold reproduces the same end behaviour: a
-        // short flick up still does not snap back down, since the distance never gets there.
-        edgeFollow.recordScrollAway()
-        viewSwitch.forget()
-        readerMotion.beganDragging()
-        holdController.release()
-        // The deep-link ring's other release path — "fading out after ~4s or on the first
-        // deliberate gesture". A drag is exactly that gesture.
-        clearDeepLinkHighlight()
-    }
-
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        readerMotion.endedDragging(willDecelerate: decelerate)
-    }
-
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-        readerMotion.endedDecelerating()
-    }
-
-    /// A status-bar tap is the reader leaving the edge as surely as a drag is. Left pinned, the
-    /// next live event carried them straight back down from the top they had just asked for.
-    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
-        edgeFollow.recordScrollAway()
+    override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        super.scrollViewWillBeginDragging(scrollView)
         viewSwitch.forget()
         holdController.release()
-        return true
     }
 
-    // MARK: - UICollectionViewDataSource
-
-    func numberOfSections(in collectionView: UICollectionView) -> Int { 1 }
-
-    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        rows.count
+    override func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        viewSwitch.forget()
+        holdController.release()
+        return super.scrollViewShouldScrollToTop(scrollView)
     }
 
-    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell
-    {
-        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: Self.cellReuseIdentifier, for: indexPath)
-        // A cell is exactly as tall as the row was measured to be, and nothing it contains may
-        // paint outside that. Belt to the braces of measuring correctly: a disagreement then shows
-        // as a clipped edge on the row that caused it, never as text drawn over its neighbours,
-        // where it reads as corruption and names the wrong row.
-        cell.contentView.clipsToBounds = true
-        cell.clipsToBounds = true
-        guard indexPath.item < rows.count else { return cell }
-        let row = rows[indexPath.item]
-        let messageId = row.id
-        guard let message = row.message else {
-            configure(cell, asLine: row)
-            return cell
-        }
-        // Weak throughout: `contentConfiguration` is retained by the cell, which the collection
-        // view pools and keeps around off-screen — a strong `self` here would keep this
-        // controller (and everything it owns, including the SSE connection) alive indefinitely.
-        cell.contentConfiguration = UIHostingConfiguration { [weak self] in
-            if let self {
-                let highlights = self.searchHighlights(forMessageId: messageId)
-                TranscriptRowContent(
-                    message: message,
-                    cards: self.measuredCards(for: row),
-                    metrics: Self.layoutMetrics(for: self.currentEnvironment()),
-                    sessionID: self.sessionID,
-                    apiClient: self.apiClient,
-                    onToggleReveal: { [weak self] index in
-                        self?.toggleReveal(messageId: messageId, cardIndex: index)
-                    },
-                    onPullBackIntoComposer: self.onPullBackIntoComposer,
-                    onFork: self.onForkMessage.map { fork in { fork(messageId) } },
-                    timeSeparator: row.timeSeparator,
-                    highlights: highlights,
-                    currentHit: self.currentSearchHit(forMessageId: messageId, among: highlights),
-                    // The web rings a deep-link target and the current search hit identically —
-                    // "the two should not [visually] differ" (`MessageBubble.tsx`'s own comment) —
-                    // and a kind search has no needle at all to paint via `highlights`, so this is
-                    // the only ring a kind landing ever gets.
-                    isRinged: self.isRinged(messageId),
-                    itemActions: self.inlineItemActions()
-                )
-                // Faded, at the same 0.6 the web uses, so a message still on its way is
-                // legible but visibly not yet part of the conversation. Opacity only — it
-                // must not change the row's geometry, which was measured for a full bubble.
-                .opacity(message.isPendingBubble ? 0.6 : 1)
-                // An https link in a message gets the same accidental-tap guard notes already
-                // have — a touchscreen tap can land on one without meaning to. No `onNoteLink`:
-                // a transcript message is not known to carry an in-app note deep link, so one
-                // falls through to `.systemAction` exactly as it did before this row asked for
-                // anything at all.
-                .confirmingExternalLinks()
-                // Read by the pictures in a row, which step the full-screen viewer through the
-                // session's loaded messages, and by the open item cards in a reply, which write
-                // through the app's stores; a cell's tree does not inherit the screen's environment.
-                .environment(self.store)
-                .environment(AppEnvironment.shared)
-            } else {
-                EmptyView()
-            }
-        }
-        .margins(.all, 0)
-        return cell
+    override func content(of row: TranscriptRow) -> TranscriptRowContent? {
+        guard var content = super.content(of: row) else { return nil }
+        content.onPullBackIntoComposer = onPullBackIntoComposer
+        content.onFork = onForkMessage.map { fork in { fork(row.id) } }
+        content.itemActions = inlineItemActions()
+        return content
     }
 
-    private func configure(_ cell: UICollectionViewCell, asLine row: TranscriptRow) {
-        cell.contentConfiguration = UIHostingConfiguration { [weak self] in
-            if let self, let line = self.workLine(row) {
-                // Its own identity: a line keeps how long its words have stood, and a pooled cell goes
-                // on to another line.
-                line.id(row.id)
-            } else {
-                EmptyView()
-            }
-        }
-        .margins(.all, 0)
-    }
-
-    private func workLine(_ row: TranscriptRow) -> WorkLineView? {
+    override func workLine(_ row: TranscriptRow) -> WorkLineView? {
         guard case .work(let messages, let state) = row.content else { return nil }
         return WorkLineView(
             summary: workSummary(ofLine: row.id, messages), state: state,
