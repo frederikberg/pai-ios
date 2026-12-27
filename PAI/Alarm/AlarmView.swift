@@ -66,7 +66,6 @@ struct AlarmView: View {
             } else if let connection = environment.connection {
                 current = connection.alarm
                 store = current
-                current.isAtApp = scenePhase == .active
                 #if DEBUG
                     if PaiFixtureLaunch.isEnabled(), let named = PaiFixtureLaunch.requestedAlarmSheet() {
                         fixtureEntryMode = named == "in" ? .relative : .time
@@ -76,6 +75,9 @@ struct AlarmView: View {
             } else {
                 return
             }
+            // On every appearance, not only the one that creates the store: a second visit
+            // with the store still set must acknowledge a ringing alarm again.
+            current.isAtApp = scenePhase == .active
             await settings.registry.load()
             await current.poll()
         }
