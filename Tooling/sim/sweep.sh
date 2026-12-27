@@ -306,12 +306,13 @@ fi
 if want sessions-waiting; then
   # The waiting chip off and on. The corpus holds four conversations waiting on the reader (a
   # fifth blocked row shows an error, not a wait), so the chip reads "4 waiting on you"; the
-  # fact names the count the server's header carried and whether the filter is on.
+  # fact names the count the server's header carried, whether the filter is on, and how many rows
+  # the filter's own list holds — the ordinary list underneath keeps its own rows either way.
   screenshot sessions-waiting-off
-  fact_assert sessions-waiting-off sessionListWaiting "4 only=false"
+  fact_assert sessions-waiting-off sessionListWaiting "4 only=false rows=4"
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot sessions-waiting-on -PaiFixtureSessionsWaiting
-  fact_assert sessions-waiting-on sessionListWaiting "4 only=true"
+  fact_assert sessions-waiting-on sessionListWaiting "4 only=true rows=4"
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
