@@ -24,18 +24,8 @@ extension AppEnvironment {
         guard let connection else { return nil }
         switch entry.id {
         case AppRegistry.sessionsID:
-            let sessions = connection.sessions.syncedSessions
-            let waiting = sessions.filter { $0.displayState == .blocked }.count
-            let latestOpen =
-                sessions
-                .filter { $0.displayState != .closed }
-                .sorted { ($0.lastActivityAt ?? "") > ($1.lastActivityAt ?? "") }
-                .first?.title
             return AppStatusLines.sessions(
-                waitingCount: waiting,
-                latestOpenTitle: latestOpen,
-                hasLoaded: connection.sessions.hasLoadedSessions
-            )
+                connection.sessions.syncedSessions, hasLoaded: connection.sessions.hasLoadedSessions)
         case "todos":
             return todosStatusLine
         case "alarm":

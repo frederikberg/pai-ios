@@ -50,13 +50,18 @@ public enum AppStatusLines {
 
     /// "N waiting on you" (warn) when sessions wait for the person; else the title of the
     /// latest one that is not closed. Nil while the list has not loaded.
-    public static func sessions(waitingCount: Int, latestOpenTitle: String?, hasLoaded: Bool) -> AppStatusLine? {
+    public static func sessions(_ sessions: [Session], hasLoaded: Bool) -> AppStatusLine? {
         guard hasLoaded else { return nil }
-        if waitingCount > 0 {
-            return AppStatusLine([AppStatusPart(glued("\(waitingCount) waiting on you"), tone: .warn)])
+        let waiting = sessions.filter { $0.displayState == .blocked }.count
+        if waiting > 0 {
+            return AppStatusLine([AppStatusPart(glued("\(waiting) waiting on you"), tone: .warn)])
         }
-        guard let latestOpenTitle else { return nil }
-        return AppStatusLine([AppStatusPart(latestOpenTitle)])
+        let latestOpen =
+            sessions
+            .filter { $0.displayState != .closed }
+            .max { ($0.lastActivityAt ?? "") < ($1.lastActivityAt ?? "") }?.title
+        guard let latestOpen else { return nil }
+        return AppStatusLine([AppStatusPart(latestOpen)])
     }
 
     // MARK: Todos
