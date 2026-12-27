@@ -10,6 +10,7 @@ struct NotificationsButton: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(NotificationCenterStore.self) private var notifications
     @Environment(\.isListBeside) private var isListBeside: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
 
     private var unread: Int { notifications.unread }
 
@@ -29,6 +30,9 @@ struct NotificationsButton: View {
             } label: {
                 Image(systemName: iconName)
             }
+            // Past .xxxLarge the system badge grows until it covers the bell; the bar holds
+            // bell and badge at the size they have there. VoiceOver still reads the count.
+            .dynamicTypeSize(typeSize > .xxxLarge ? .xxxLarge : typeSize)
             .badge(count)
             // A bar item already drawn does not take a changed badge; a new item does.
             .id(showsCount ? unread : 0)
