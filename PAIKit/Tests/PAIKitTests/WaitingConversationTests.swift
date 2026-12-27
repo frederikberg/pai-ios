@@ -23,6 +23,14 @@ final class WaitingConversationTests: XCTestCase {
         XCTAssertNil(WaitingConversationRule.first(sessions: [session]))
     }
 
+    func testWaitingConversationSkipsAHiddenSession() {
+        let hidden = makeSession(
+            displayState: .blocked, blockerKind: .choicePrompt, title: "Hidden", hiddenAt: "2026-12-27T09:00:00Z")
+        XCTAssertNil(WaitingConversationRule.first(sessions: [hidden]))
+        let visible = makeSession(displayState: .blocked, blockerKind: .choicePrompt, title: "Visible")
+        XCTAssertEqual(WaitingConversationRule.first(sessions: [hidden, visible])?.title, "Visible")
+    }
+
     func testWaitingConversationUsesTheBlockersQuestion() {
         let session = makeSession(
             displayState: .blocked, blockerKind: .choicePrompt, title: "Train",
@@ -43,7 +51,8 @@ final class WaitingConversationTests: XCTestCase {
         displayState: DisplayState,
         blockerKind: BlockerKind?,
         title: String,
-        question: String? = "What should I do?"
+        question: String? = "What should I do?",
+        hiddenAt: String? = nil
     ) -> Session {
         let blocker = blockerKind.map { kind in
             Blocker(kind: kind, question: question ?? "", options: [])
@@ -56,7 +65,8 @@ final class WaitingConversationTests: XCTestCase {
             cseId: nil, createdAt: "2026-12-27T10:00:00Z", updatedAt: "2026-12-27T10:00:00Z",
             lastActivityAt: "2026-12-27T10:00:00Z", workingDir: nil, agent: nil, kind: nil,
             parentSessionId: nil, subagentName: nil, subagentType: nil, subagentDescription: nil,
-            remoteControl: nil, discovered: nil, projectId: nil, phaseId: nil, projectName: nil
+            remoteControl: nil, discovered: nil, projectId: nil, phaseId: nil, projectName: nil,
+            hiddenAt: hiddenAt
         )
     }
 }

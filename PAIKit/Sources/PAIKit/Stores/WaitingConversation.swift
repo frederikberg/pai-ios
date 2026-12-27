@@ -19,10 +19,10 @@ public struct WaitingConversation: Sendable, Equatable {
 public enum WaitingConversationRule {
     /// The first session whose display state is blocked and whose blocker is not a sign-in
     /// prompt — a session waiting for the service to be signed in again is not the person's
-    /// to answer. Nil when none waits.
+    /// to answer. A hidden session is not in the list, so no card opens one. Nil when none waits.
     public static func first(sessions: [Session]) -> WaitingConversation? {
         sessions.first { session in
-            session.displayState == .blocked && session.blocker?.kind != .loginRequired
+            session.displayState == .blocked && session.blocker?.kind != .loginRequired && !session.isHidden
         }.map { session in
             let title = session.title ?? "New session"
             let question = session.blocker?.question.trimmingCharacters(in: .whitespacesAndNewlines)
