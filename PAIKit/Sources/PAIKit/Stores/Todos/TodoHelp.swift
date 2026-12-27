@@ -139,7 +139,7 @@ public enum TodoHelp {
                     "Tags", "Labels you type as `#name`. A slash nests them: `#work/plans` is inside `#work`.",
                     symbol: "number"),
                 Entry(
-                    "Horizon",
+                    "How soon",
                     "How close it is to you: Next, This week, Soon, Whenever. A todo you never marked is Whenever.",
                     symbol: "scope"),
                 Entry(
@@ -168,7 +168,7 @@ public enum TodoHelp {
                     "Links and files",
                     "A todo can link to sessions, notes, other todos and web pages, and carry attachments.",
                     symbol: "paperclip"),
-                Entry("Status", "Open, done, dropped or deleted. See Status below.", symbol: "circle.dotted"),
+                Entry("Status", "Open, done, won't do or deleted. See Status below.", symbol: "circle.dotted"),
             ]),
         Topic(
             id: "sleep", title: "Asleep and awake", symbol: "moon.zzz", color: .indigo,
@@ -192,7 +192,7 @@ public enum TodoHelp {
                     "Open", "Still to do. This is what a search shows unless it says otherwise.", symbol: "circle"),
                 Entry("Done", "Ticked off.", symbol: "checkmark.circle"),
                 Entry(
-                    "Dropped", "Cancelled: you decided not to do it. Kept, but not done.", symbol: "xmark.circle"),
+                    "Won't do", "Cancelled: you decided not to do it. Kept, but not done.", symbol: "xmark.circle"),
                 Entry("Deleted", "In the bin. It can be restored.", symbol: "trash"),
             ],
             note: "`is:done`, `is:dropped` and `is:deleted` pick one status; `is:any` matches all of them."),

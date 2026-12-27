@@ -10,7 +10,7 @@ enum TodoPicker: String, Identifiable, CaseIterable {
     var title: String {
         switch self {
         case .when: "When"
-        case .horizon: "Horizon"
+        case .horizon: "How soon"
         case .tags: "Tags"
         case .deadline: "Deadline"
         case .more: "List and desk"
@@ -21,7 +21,7 @@ enum TodoPicker: String, Identifiable, CaseIterable {
     var railWord: String {
         switch self {
         case .when: "When"
-        case .horizon: "Horizon"
+        case .horizon: "How soon"
         case .tags: "Tags"
         case .deadline: "Deadline"
         case .more: "More"

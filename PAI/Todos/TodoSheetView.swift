@@ -288,7 +288,7 @@ struct TodoScreen: View {
             },
             setHorizon: { (horizon: TodoHorizon) in
                 guard horizon != todo.horizon else { return }
-                undoable([TodoFieldOps.horizon(id, horizon)], "Horizon changed")
+                undoable([TodoFieldOps.horizon(id, horizon)], "How soon changed")
             },
             setTag: { (name: String, on: Bool) in
                 if on {
@@ -365,7 +365,7 @@ struct TodoScreen: View {
             .foregroundStyle(PaiPalette.Semantic.errorText)
             .padding(.horizontal, 4)
         case .done, .dropped:
-            Text(todo.status == .done ? "Completed." : "Dropped.")
+            Text(todo.status == .done ? "Completed." : "Won't do.")
                 .font(.subheadline)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
                 .padding(.horizontal, 4)
@@ -526,9 +526,9 @@ struct TodoScreen: View {
             }
             if todo.status == .open && blocked == nil {
                 Button("Done on an earlier day…") { backdating = true }
-                Button("Drop it") {
+                Button("Won't do") {
                     undoable(
-                        [TodoOp.complete(todo: todo.id, dropped: true)], "Dropped \u{201C}\(todo.title)\u{201D}")
+                        [TodoOp.complete(todo: todo.id, dropped: true)], "Won't do: \(todo.title)")
                 }
                 if todo.repeat != nil {
                     Button("Skip this time") {

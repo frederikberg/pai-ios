@@ -92,7 +92,7 @@ public enum TodoBulk {
                 toast: "Put \(plural(missing.count, "todo")) on the desk")
         case .horizon(let horizon):
             return Change(
-                ops: known.map { TodoFieldOps.horizon($0, horizon) }, toast: "Changed the horizon of \(all)")
+                ops: known.map { TodoFieldOps.horizon($0, horizon) }, toast: "Changed how soon for \(all)")
         case .tag(let raw):
             var name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if name.hasPrefix("#") || name.hasPrefix("@") { name.removeFirst() }
