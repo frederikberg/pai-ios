@@ -7,6 +7,9 @@ struct AppsHomeScreen: View {
     let ask: (StartAsk) -> Void
 
     @Environment(AppEnvironment.self) private var environment
+    /// Read here because a bar item is not told the accessibility sizes. At those the system's badge
+    /// grows with the text until it covers the bell, so the icon's dot stands in for the number.
+    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
 
     /// The conversation that waits for the person, when one does.
     private var waitingConversation: WaitingConversation? {
@@ -48,7 +51,7 @@ struct AppsHomeScreen: View {
         .toolbar(removing: .title)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                NotificationsButton(showsCount: true)
+                NotificationsButton(showsCount: !typeSize.isAccessibilitySize)
                 Button {
                     environment.router.push(.settings)
                 } label: {
