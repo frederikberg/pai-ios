@@ -247,24 +247,19 @@ public struct OpenItemSections: Equatable, Sendable {
     }
 }
 
-/// The Reports tile's number: unread reports over open decisions. A part that is zero is left out;
-/// suggestions are not counted.
+/// The Reports tile's and Apps row's words: unread reports and open decisions. A part that is
+/// zero is left out; suggestions are not counted.
 public enum ReportsBadge {
-    public static func text(unread: Int, decisions: Int) -> String? {
-        switch (unread > 0, decisions > 0) {
-        case (true, true): "\(unread) / \(decisions)"
-        case (true, false): "\(unread)"
-        case (false, true): "/ \(decisions)"
-        case (false, false): nil
-        }
+    static func words(unread: Int, decisions: Int) -> [String] {
+        var parts: [String] = []
+        if unread > 0 { parts.append("\(unread) unread") }
+        if decisions > 0 { parts.append(decisions == 1 ? "1 decision" : "\(decisions) decisions") }
+        return parts
     }
 
     /// The Apps row's detail: "7 unread · 4 decisions".
     public static func detail(unread: Int, decisions: Int) -> String {
-        var parts: [String] = []
-        if unread > 0 { parts.append("\(unread) unread") }
-        if decisions > 0 { parts.append(decisions == 1 ? "1 decision" : "\(decisions) decisions") }
-        return parts.joined(separator: " · ")
+        words(unread: unread, decisions: decisions).joined(separator: " · ")
     }
 }
 

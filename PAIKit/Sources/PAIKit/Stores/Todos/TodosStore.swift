@@ -1573,6 +1573,11 @@ public final class TodosStore {
     /// The lists the person may see.
     public var lists: [TodoList] { me?.lists ?? [] }
 
+    /// The built-in Today view's page, nil until the person's views are read.
+    public var todayPage: TodoPage? {
+        me?.views.first { $0.builtin == "today" }.map { TodoPage.view($0.id) }
+    }
+
     /// The todos a queued change still touches: rows to mark as not yet saved.
     public var pendingIds: Set<String> {
         var ids = Set<String>()

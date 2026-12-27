@@ -63,8 +63,8 @@ struct AlarmView: View {
             let current: AlarmStore
             if let store {
                 current = store
-            } else if let client = environment.connection?.apiClient {
-                current = AlarmStore(api: client)
+            } else if let connection = environment.connection {
+                current = connection.alarm
                 store = current
                 current.isAtApp = scenePhase == .active
                 #if DEBUG
@@ -82,6 +82,7 @@ struct AlarmView: View {
         .onChange(of: scenePhase) { _, phase in
             store?.isAtApp = phase == .active
         }
+        .onDisappear { store?.isAtApp = false }
         .onChange(of: store?.errorMessage) { _, message in
             if let message { toasts.show(message, kind: .error) }
         }

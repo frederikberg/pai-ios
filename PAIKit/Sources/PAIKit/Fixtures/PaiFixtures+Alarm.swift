@@ -4,30 +4,37 @@ import Foundation
 /// ringing row and the list under it.
 extension PaiFixtures {
 
-    public static let alarmList = #"""
-        {
-          "alarms": [
+    /// The armed times follow the request's clock, so the start screen's next-alarm line still
+    /// has a future alarm whenever a picture is taken.
+    public static var alarmList: String {
+        let now = Date()
+        let first = AlarmTime.nextOccurrence(hour: 7, minute: 0, after: now) ?? now.addingTimeInterval(3600)
+        let second = AlarmTime.nextOccurrence(hour: 8, minute: 15, after: now) ?? now.addingTimeInterval(5400)
+        return #"""
             {
-              "id": "a1b2c3d4-0000-4c1a-8f30-2b7e5c918d01", "name": "Alarm",
-              "fire_at": "2026-09-01T05:30:00+00:00", "created_at": "2026-08-31T20:12:09.482113+00:00",
-              "source": "ios"
-            },
-            {
-              "id": "a1b2c3d4-0000-4c1a-8f30-2b7e5c918d02", "name": "Bahn nach Köln",
-              "fire_at": "2026-09-01T06:15:00+00:00", "created_at": "2026-08-31T20:14:51.120344+00:00",
-              "source": "watch"
+              "alarms": [
+                {
+                  "id": "a1b2c3d4-0000-4c1a-8f30-2b7e5c918d01", "name": "Alarm",
+                  "fire_at": "\#(AlarmTime.wireString(first))", "created_at": "2026-08-31T20:12:09.482113+00:00",
+                  "source": "ios"
+                },
+                {
+                  "id": "a1b2c3d4-0000-4c1a-8f30-2b7e5c918d02", "name": "Bahn nach Köln",
+                  "fire_at": "\#(AlarmTime.wireString(second))", "created_at": "2026-08-31T20:14:51.120344+00:00",
+                  "source": "watch"
+                }
+              ],
+              "ringing": [
+                {
+                  "id": "a1b2c3d4-0000-4c1a-8f30-2b7e5c918d00", "name": "Wecker",
+                  "fire_at": "2026-08-31T22:30:00+00:00", "started_at": "2026-08-31T22:30:00.801234+00:00",
+                  "ends_at": "2026-08-31T22:31:00.801234+00:00"
+                }
+              ],
+              "server_time": "\#(AlarmTime.wireString(now))"
             }
-          ],
-          "ringing": [
-            {
-              "id": "a1b2c3d4-0000-4c1a-8f30-2b7e5c918d00", "name": "Wecker",
-              "fire_at": "2026-08-31T22:30:00+00:00", "started_at": "2026-08-31T22:30:00.801234+00:00",
-              "ends_at": "2026-08-31T22:31:00.801234+00:00"
-            }
-          ],
-          "server_time": "2026-08-31T22:30:12.402188+00:00"
-        }
-        """#
+            """#
+    }
 
     /// `POST /api/alarm`.
     public static let alarmCreated = #"""
