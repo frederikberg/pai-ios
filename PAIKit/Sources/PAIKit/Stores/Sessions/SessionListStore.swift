@@ -268,9 +268,8 @@ public final class SessionListStore {
     /// The rows a view renders, in order, with every per-row decision already made. Building this
     /// from `syncedSessions`/`serverFilteredResults` on every read rather than caching it keeps
     /// the source-of-truth arrays as the only state that can go stale — this is always derived.
+    /// The ordinary list, whatever the waiting filter says: the filter reads `waitingRows`.
     public var rows: [SessionListRow] {
-        // The waiting filter is its own view, not a narrowing of the ordinary list.
-        if waitingOnly { return waitingRows }
         let source: [SessionSearchResult] =
             isServerFiltered
             ? serverFilteredResults : syncedSessions.map { SessionSearchResult(session: $0, score: nil, tier: nil) }
@@ -310,14 +309,19 @@ public final class SessionListStore {
     /// list holds patched in, plus live rows that wait and the page does not carry yet — such a
     /// row joins only once the page is complete, or when its activity is new enough to belong to
     /// the page (the web's browse-mode merge). Ordered like the ordinary list: pinned first,
-    /// then by placed activity.
-    private var waitingRows: [SessionListRow] {
+    /// then by placed activity. Read by the filter's own list, laid over the ordinary one.
+    public var waitingRows: [SessionListRow] {
         var byId = Dictionary(waitingSessions.map { ($0.id, $0) }, uniquingKeysWith: { _, newest in newest })
         let oldestActivity = waitingSessions.last.map { Self.activity(of: $0) }
-        for session in syncedSessions where Self.waits(session) {
+        for session in syncedSessions {
             if byId[session.id] != nil {
-                byId[session.id] = session
-            } else if !waitingHasMore || oldestActivity.map({ Self.activity(of: session) >= $0 }) == true {
+                // The live copy replaces the page's row, and leaves at once when it has stopped
+                // waiting: one conversation stopping while another starts moves no count, so
+                // without this the page would show the stale row until some refetch.
+                byId[session.id] = Self.waits(session) ? session : nil
+            } else if Self.waits(session),
+                !waitingHasMore || oldestActivity.map({ Self.activity(of: session) >= $0 }) == true
+            {
                 byId[session.id] = session
             }
         }
@@ -352,13 +356,16 @@ public final class SessionListStore {
     /// even mid-debounce.
     public var emptyState: SessionListEmptyState {
         guard rows.isEmpty else { return .none }
-        if waitingOnly {
-            return waitingLoading && waitingSessions.isEmpty ? .loadingFirstResults : .noWaitingSessions
-        }
         if isLoadingFirstResults { return .loadingFirstResults }
         if semanticStatus == .searching { return .searchingByMeaning }
         return filterQueryText.isEmpty && timeWindow == nil && !hideClosed && !holdsBackHidden
             ? .noSessionsYet : .noMatchingSessions
+    }
+
+    /// The waiting filter's own empty state, read by its own list: `.none` while it has rows.
+    public var waitingEmptyState: SessionListEmptyState {
+        guard waitingRows.isEmpty else { return .none }
+        return waitingLoading && waitingSessions.isEmpty ? .loadingFirstResults : .noWaitingSessions
     }
 
     /// Only meaningful while a server-backed fetch is the active source — the synced list has
@@ -378,24 +385,44 @@ public final class SessionListStore {
     /// Suppressed for an id query: that is a client-side pass over what is already loaded, and
     /// there is nothing server-side left to page for it.
     public var hasMoreRows: Bool {
-        if waitingOnly { return waitingHasMore }
         guard !isIdQuery else { return false }
         return isServerFiltered ? serverFilteredHasMore : hasMoreSyncedSessions
     }
 
     public var isLoadingMoreRows: Bool {
-        if waitingOnly { return waitingLoading }
-        return isServerFiltered ? serverFilteredLoading : loadingMoreSyncedSessions
+        isServerFiltered ? serverFilteredLoading : loadingMoreSyncedSessions
     }
 
+    /// The ordinary list's next page. While the waiting filter is on, the list it covers does
+    /// not page — the filter pages through `loadMoreWaitingRows()`.
     public func loadMoreRows() async {
-        if waitingOnly {
-            await loadMoreWaiting()
-        } else if isServerFiltered {
+        guard !waitingOnly else { return }
+        if isServerFiltered {
             await loadMoreServerFiltered()
         } else {
             await loadMoreSyncedSessions()
         }
+    }
+
+    /// The waiting filter's paging, read under its own names by its own list.
+    public var waitingHasMoreRows: Bool { waitingHasMore }
+
+    public var waitingIsLoadingMoreRows: Bool { waitingLoading }
+
+    public func loadMoreWaitingRows() async {
+        guard waitingHasMore, !waitingLoading, let cursor = waitingCursor else { return }
+        waitingLoading = true
+        defer { waitingLoading = false }
+        guard
+            let page = try? await api.getSessions(
+                since: nil, limit: Self.sessionsPageSize, cursor: cursor, agent: nil, kind: .listed, parent: nil,
+                q: nil, window: nil, waiting: true, waitingCount: false
+            )
+        else { return }
+        let seen = Set(waitingSessions.map(\.id))
+        waitingSessions.append(contentsOf: page.sessions.filter { !seen.contains($0.id) })
+        waitingHasMore = page.nextCursor != nil
+        waitingCursor = page.nextCursor
     }
 
     /// Looks a session up by id across every source this store has already loaded — the synced
@@ -763,8 +790,8 @@ public final class SessionListStore {
         syncedSessionsCursor = page.nextCursor
     }
 
-    // The chip's filter on/off. Turning it on fetches the server's waiting page; turning it off
-    /// hands the ordinary list back exactly as it was — its rows, order and filters never moved.
+    /// The chip's filter on/off. Turning it on fetches the server's waiting page; the ordinary
+    /// list stays mounted underneath either way, so turning it off costs no request.
     public func setWaitingOnly(_ on: Bool) async {
         guard on != waitingOnly else { return }
         waitingOnly = on
@@ -787,22 +814,6 @@ public final class SessionListStore {
         waitingSessions = page.sessions
         waitingCursor = page.nextCursor
         waitingHasMore = page.nextCursor != nil
-    }
-
-    private func loadMoreWaiting() async {
-        guard waitingHasMore, !waitingLoading, let cursor = waitingCursor else { return }
-        waitingLoading = true
-        defer { waitingLoading = false }
-        guard
-            let page = try? await api.getSessions(
-                since: nil, limit: Self.sessionsPageSize, cursor: cursor, agent: nil, kind: .listed, parent: nil,
-                q: nil, window: nil, waiting: true, waitingCount: false
-            )
-        else { return }
-        let seen = Set(waitingSessions.map(\.id))
-        waitingSessions.append(contentsOf: page.sessions.filter { !seen.contains($0.id) })
-        waitingHasMore = page.nextCursor != nil
-        waitingCursor = page.nextCursor
     }
 
     /// Records the count a source-A answer carried. While the filter is on, a moved count
