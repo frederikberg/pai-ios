@@ -1,13 +1,14 @@
-// Version defaults for local builds.
+// The public version and the build number.
 //
-// CI overrides both on the xcodebuild command line: MARKETING_VERSION from the git tag,
-// CURRENT_PROJECT_VERSION from the CI run number. The tag is the single source of truth — these
-// values exist only so a local build has something sane to use.
+// MARKETING_VERSION is what testers see and what releases carry. External testers get a build
+// only after Beta App Review, which is a full review for the first build of a version and
+// usually not for later ones, so it moves only for a significant change: a new permission
+// prompt, a new capability or entitlement, a new area of the app.
 //
-// App Store Connect requires the build number to be unique and increasing within a marketing
-// version, which is exactly what a monotonic CI run number gives for free.
+// CI overrides CURRENT_PROJECT_VERSION on the xcodebuild command line with the run number, which
+// is the unique, increasing build number App Store Connect requires.
 
-MARKETING_VERSION = 0.0.1
+MARKETING_VERSION = 1.0
 CURRENT_PROJECT_VERSION = 1
 
 PRODUCT_BUNDLE_IDENTIFIER = com.frederikberg.pai

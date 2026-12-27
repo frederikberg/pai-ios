@@ -72,13 +72,20 @@ public struct CrashRecord: Codable, Sendable, Equatable, Identifiable {
             }
         }
 
+        /// "1.0 (251)": the version alone stands for many builds.
+        private static var versionAndBuild: String? {
+            let info = Bundle.main.infoDictionary
+            guard let version = info?["CFBundleShortVersionString"] as? String else { return nil }
+            return (info?["CFBundleVersion"] as? String).map { "\(version) (\($0))" } ?? version
+        }
+
         private static func write(_ exception: NSException) {
             let record = CrashRecord(
                 name: exception.name.rawValue,
                 reason: exception.reason,
                 callStack: exception.callStackSymbols,
                 capturedAt: Date(),
-                appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+                appVersion: versionAndBuild
             )
             guard let url = fileURL, let data = try? JSONEncoder().encode(record) else { return }
             try? data.write(to: url, options: .atomic)
