@@ -77,6 +77,8 @@ struct WaitingConversationCard: View {
     let conversation: WaitingConversation
     let open: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
+
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
@@ -91,7 +93,7 @@ struct WaitingConversationCard: View {
                     Text("Waiting on you · \(conversation.title)")
                         .font(PaiTypography.caption.font)
                         .foregroundStyle(PaiPalette.Semantic.warningText)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 }
                 Spacer()
                 Image(systemName: Sign.goTo.symbol)

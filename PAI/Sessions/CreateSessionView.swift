@@ -265,7 +265,8 @@ struct CreateSessionView: View {
             showingCamera = true
         } else if dictates {
             await openDictating(store, connection.voice)
-        } else {
+        } else if !isPresentingModelPicker {
+            // Under an open sheet the keyboard would cover the sheet's rows.
             isComposerFocused = true
         }
         // A call tile on the launcher asked for this session to be spoken rather than typed.
