@@ -140,7 +140,7 @@ public enum TodoHelp {
                     symbol: "number"),
                 Entry(
                     "How soon",
-                    "How close it is to you: Next, This week, Soon, Whenever. A todo you never marked is Whenever.",
+                    "When you mean to get to it: Next, This week, Soon, Whenever. A todo you never marked is Whenever.",
                     symbol: "scope"),
                 Entry(
                     "Planned day",
@@ -192,10 +192,12 @@ public enum TodoHelp {
                     "Open", "Still to do. This is what a search shows unless it says otherwise.", symbol: "circle"),
                 Entry("Done", "Ticked off.", symbol: "checkmark.circle"),
                 Entry(
-                    "Won't do", "Cancelled: you decided not to do it. Kept, but not done.", symbol: "xmark.circle"),
+                    "Won't do", "You decided not to do it. Kept, but not done.", symbol: "xmark.circle"),
                 Entry("Deleted", "In the bin. It can be restored.", symbol: "trash"),
             ],
-            note: "`is:done`, `is:dropped` and `is:deleted` pick one status; `is:any` matches all of them."),
+            note:
+                "`is:done`, `is:dropped` and `is:deleted` pick one status (`is:dropped` finds the ones you won't do); `is:any` matches all of them."
+        ),
         Topic(
             id: "query", title: "The query language", symbol: "magnifyingglass", color: .amber,
             lead: "The same words in the search box, in a view and in a scope.",
