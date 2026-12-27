@@ -42,10 +42,15 @@ public struct TranscriptViewSwitch: Sendable {
     }
 
     private var left: Left?
+    private var isLooking = false
 
     public init() {}
 
-    public mutating func forget() { left = nil }
+    /// During a look the way back stays, whatever is read there.
+    public mutating func forget() { if !isLooking { left = nil } }
+
+    /// The view just left is only being looked away from: the reader goes back to where they were in it.
+    public mutating func beginLook() { isLooking = left != nil }
 
     /// Where the reader comes to in the other view than `shown`, which is remembered as left.
     ///
@@ -60,6 +65,7 @@ public struct TranscriptViewSwitch: Sendable {
         conversation: Conversation, isLoaded: (Int) -> Bool
     ) -> TranscriptViewLanding? {
         guard isFollowing || top != nil else { return nil }
+        isLooking = false
         let next: TranscriptView = shown == .everything ? .conversation : .everything
         let back = left?.view == next ? left : nil
         left = Left(view: shown, place: isFollowing ? nil : top)

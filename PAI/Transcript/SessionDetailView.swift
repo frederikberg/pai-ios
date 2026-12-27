@@ -20,7 +20,15 @@ struct SessionDetailView: View {
     @Environment(ToastCenter.self) private var toasts
     @Environment(VibeAccountStore.self) private var vibeAccount
     @Environment(\.isListBeside) private var isListBeside: Bool
+    @Environment(\.pageWidth) private var pageWidth: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     @State private var searchState = TranscriptSearchState()
+    /// The steps of folded work, beside the conversation or over it.
+    @State private var steps = WorkStepsState()
+    @State private var stepsAreTall = false
+    @State private var stepsCoverAll = false
+    /// The whole screen's width, the steps' room included; `nil` until it was laid out.
+    @State private var fullWidth: CGFloat?
     @State private var isPresentingActionsSheet = false
     @State private var forkTarget: MessageForkTarget?
     /// Search this session was picked in the actions sheet: the search opens once the sheet has
@@ -63,64 +71,7 @@ struct SessionDetailView: View {
     var body: some View {
         Group {
             if let connection = environment.connection {
-                VStack(spacing: 0) {
-                    headerStrip
-                    linksStrip
-                    movedBanner
-                    SessionBlockerBanner(
-                        sessionID: sessionID, sessionList: sessions, api: connection.apiClient,
-                        onOpenTerminal: { environment.router.push(.terminal(sessionID: sessionID)) })
-                    deliveryFailureBanner
-                    SessionItemsPin(sessionID: sessionID).readableColumn()
-                    TranscriptCollectionView(
-                        sessionID: sessionID, store: transcript, apiClient: connection.apiClient, settings: settings,
-                        outbox: outbox, requestFactory: connection.requestFactory, searchState: searchState,
-                        sessionItems: connection.sessionItems, drafts: drafts,
-                        initialJumpMessageID: initialJumpMessageID, jumpRequests: connection.transcriptJumps,
-                        persistedReadPosition: currentSession.map {
-                            PersistedReadPosition(
-                                messageId: $0.readPositionMessageId, offsetPx: $0.readPositionOffsetPx,
-                                atBottom: $0.readPositionAtBottom ?? false,
-                                savedAt: $0.readPositionSavedAt.flatMap(IsoTimestamp.date(from:)))
-                        },
-                        onPullBackIntoComposer: { Task { await pullPendingBackIntoComposer() } },
-                        onForkMessage: forkOpener,
-                        hidesAnswerLabels: environment.capabilities.isGuest,
-                        view: transcriptView,
-                        turn: turn
-                    )
-                    .overlay { TranscriptLoadState(sessionID: sessionID) }
-                    .overlay(alignment: .top) { TranscriptOlderPageState(sessionID: sessionID) }
-                    .overlay(alignment: .bottom) { TranscriptStreamStallBanner(sessionID: sessionID) }
-                    OutboxBubbleStack(sessionID: sessionID).readableColumn()
-                    if showsVibeSignIn { VibeSessionSignInBanner() }
-                    guestMistralBanner
-                    Divider()
-                    if searchState.isActive {
-                        TranscriptSearchBar(state: searchState)
-                    } else {
-                        ComposerBar(sessionID: sessionID)
-                    }
-                }
-                .onGeometryChange(for: CGFloat.self, of: \.size.width) { screenWidth = $0 }
-                // `.simultaneousGesture` rather than `.gesture`: this must never win exclusivity
-                // over the transcript's own UIKit scroll/pan recognizers or a code block's
-                // horizontal scroll — it only ever ADDS a recognizer alongside them. Restricted to
-                // a drag that STARTS inside the trailing edge margin (`edgeSwipeWidth`), the way
-                // iOS's own edge swipes work — that is what stops it from ever competing with a
-                // code block's or table's horizontal scroll, which is dragged from wherever the
-                // content is, essentially never from the literal screen edge. The width/height
-                // thresholds on the drag itself are what keeps an ordinary vertical scroll from
-                // satisfying it even when it does start in that margin.
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 30)
-                        .onEnded { value in
-                            guard value.startLocation.x > screenWidth - Self.edgeSwipeWidth,
-                                value.translation.width < -70, abs(value.translation.height) < 60
-                            else { return }
-                            isPresentingArcMenu = true
-                        }
-                )
+                besideSteps(column(connection), connection)
             } else {
                 // Unreachable in practice: `RootView` only shows this screen once the connection
                 // exists. A spinner rather than an empty screen, so the impossible case still
@@ -157,6 +108,7 @@ struct SessionDetailView: View {
             SessionActionsSheet(
                 sessionId: sessionID,
                 onSearch: { searchesAfterActions = true },
+                conversationOnly: (isOn: transcriptView == .conversation, toggle: { toggleConversationOnly() }),
                 onOpenTerminal: { environment.router.push(.terminal(sessionID: sessionID)) })
         }
         .sheet(item: $forkTarget) { target in
@@ -300,6 +252,89 @@ struct SessionDetailView: View {
         }
     }
 
+    /// Everything on the screen but the steps beside it.
+    private func column(_ connection: AppEnvironment.Connection) -> some View {
+        VStack(spacing: 0) {
+            headerStrip
+            linksStrip
+            movedBanner
+            SessionBlockerBanner(
+                sessionID: sessionID, sessionList: sessions, api: connection.apiClient,
+                onOpenTerminal: { environment.router.push(.terminal(sessionID: sessionID)) })
+            deliveryFailureBanner
+            SessionItemsPin(sessionID: sessionID).readableColumn()
+            transcriptList(connection)
+            OutboxBubbleStack(sessionID: sessionID).readableColumn()
+            if showsVibeSignIn { VibeSessionSignInBanner() }
+            guestMistralBanner
+            Divider()
+            if searchState.isActive {
+                TranscriptSearchBar(state: searchState)
+            } else {
+                ComposerBar(sessionID: sessionID)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { screenWidth = $0 }
+        // `.simultaneousGesture` rather than `.gesture`: this must never win exclusivity
+        // over the transcript's own UIKit scroll/pan recognizers or a code block's
+        // horizontal scroll — it only ever ADDS a recognizer alongside them. Restricted to
+        // a drag that STARTS inside the trailing edge margin (`edgeSwipeWidth`), the way
+        // iOS's own edge swipes work — that is what stops it from ever competing with a
+        // code block's or table's horizontal scroll, which is dragged from wherever the
+        // content is, essentially never from the literal screen edge. The width/height
+        // thresholds on the drag itself are what keeps an ordinary vertical scroll from
+        // satisfying it even when it does start in that margin.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 30)
+                .onEnded { value in
+                    guard value.startLocation.x > screenWidth - Self.edgeSwipeWidth,
+                        value.translation.width < -70, abs(value.translation.height) < 60
+                    else { return }
+                    isPresentingArcMenu = true
+                }
+        )
+    }
+
+    private func transcriptList(_ connection: AppEnvironment.Connection) -> some View {
+        TranscriptCollectionView(
+            sessionID: sessionID, store: transcript, apiClient: connection.apiClient, settings: settings,
+            outbox: outbox, requestFactory: connection.requestFactory, searchState: searchState,
+            sessionItems: connection.sessionItems, drafts: drafts,
+            initialJumpMessageID: initialJumpMessageID, jumpRequests: connection.transcriptJumps,
+            persistedReadPosition: currentSession.map {
+                PersistedReadPosition(
+                    messageId: $0.readPositionMessageId, offsetPx: $0.readPositionOffsetPx,
+                    atBottom: $0.readPositionAtBottom ?? false,
+                    savedAt: $0.readPositionSavedAt.flatMap(IsoTimestamp.date(from:)))
+            },
+            onPullBackIntoComposer: { Task { await pullPendingBackIntoComposer() } },
+            onForkMessage: forkOpener,
+            hidesAnswerLabels: environment.capabilities.isGuest,
+            view: transcriptView,
+            turn: turn,
+            steps: steps,
+            openLines: steps.openLines
+        )
+        .accessibilityHidden(stepsCoverAll)
+        .overlay { TranscriptLoadState(sessionID: sessionID) }
+        .overlay(alignment: .top) { TranscriptOlderPageState(sessionID: sessionID) }
+        .overlay(alignment: .bottom) { TranscriptStreamStallBanner(sessionID: sessionID) }
+        .overlay(alignment: .top) { lookBackButton }
+        .overlay { stepsSheet(connection) }
+    }
+
+    /// The screen with the room for the steps, which is there whether or not any are open, so opening
+    /// them moves nothing.
+    private func besideSteps(_ column: some View, _ connection: AppEnvironment.Connection) -> some View {
+        column
+            .padding(.trailing, stepsRoom)
+            .overlay(alignment: .trailing) { stepsPane(connection) }
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { fullWidth = $0 }
+            .onChange(of: stepsRoom > 0, initial: true) { _, isBeside in steps.covers = !isBeside }
+            .onChange(of: showsConversation) { _, shows in if !shows { steps.close() } }
+            .onChange(of: steps.isOpen) { _, isOpen in if !isOpen { stepsAreTall = false } }
+    }
+
     // MARK: - Header strip
     //
     // A `UINavigationBar` cannot carry a dot, a spinner, live tokens and a usage badge at once —
@@ -319,7 +354,7 @@ struct SessionDetailView: View {
                         monthButton(credit)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 .font(PaiTypography.caption.font)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
                 .padding(.horizontal, 14)
@@ -345,6 +380,13 @@ struct SessionDetailView: View {
                     KindPill(sign: sign)
                 }
             }
+            // Larger still: the figures take as many lines as they need, for a line wider than the
+            // screen makes everything under it as wide.
+            NoteInlineFlowLayout(spacing: 12, lineSpacing: 4) {
+                stripState(session, showLabel: false, showKind: true)
+                stripFigures(session, showModel: false)
+            }
+            .lineLimit(1)
         }
     }
 
@@ -454,76 +496,84 @@ struct SessionDetailView: View {
         -> some View
     {
         HStack(spacing: 10) {
-            SessionStateIndicator(
-                dotState: SessionListDomain.dotState(for: session), isWorking: isWorking(session)
-            )
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(SessionListDomain.sessionLabel(for: session))
-            if showLabel, let label = SessionListDomain.statusStripLabel(for: session, isWorking: isWorking(session)) {
-                Text(label).fixedSize(horizontal: true, vertical: false)
-            }
-            // The month's sentence takes the mark's place once it speaks, on a line of its own.
-            if showKind, let sign = session.kindMark, speakingCredit(session) == nil {
-                KindPill(sign: sign)
-            }
-            if session.isNoMemory { NoMemoryPill() }
-
+            stripState(session, showLabel: showLabel, showKind: showKind)
             Spacer(minLength: 8)
-
-            if let modelLabel = SessionModelSwitch.badgeLabel(
-                session, live: transcript.liveStatus[sessionID], catalog: modelCatalog)
-            {
-                if showModel {
-                    modelBadge(modelLabel, session: session)
-                } else if SessionModelSwitch.canSwitch(session) {
-                    // The narrowest layout drops the name but keeps the way into the picker.
-                    modelPickerButton {
-                        Image(systemName: Sign.model.symbol).foregroundStyle(PaiPalette.Semantic.textFaint)
-                    }
-                    .accessibilityLabel("Model: \(modelLabel)")
-                    .accessibilityIdentifier("session-model-icon")
-                }
-            }
-
-            Text(SessionListFormat.formatTokens(currentTokenCount(session)))
-                .monospacedDigit()
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(PaiPalette.Semantic.textFaint)
-
-            if let spend = transcript.hermesSpend[sessionID] {
-                SpendCounter(spend: spend)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(PaiPalette.Semantic.textFaint)
-            }
-
-            // Same figures the web's chat header carries, in the same order: model,
-            // tokens, what the session has running, then the plan windows.
-            if let counts = currentActivityCounts(session), counts.agents > 0 || counts.tasks > 0 {
-                ActivityBadges(counts: counts)
-                    .foregroundStyle(PaiPalette.Semantic.textFaint)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-
-            // A guest's ultra-fast chat spends their month instead of the plan.
-            if !spendsMonth(session), let usage = usageStore.usage, planBadgeKind(session).shows(usage) {
-                // Tapping the figure opens the Usage app, as the web's badge does. Which plan it
-                // reads follows the session's model.
-                Button {
-                    environment.router.push(.usage)
-                } label: {
-                    PlanUsageBadge(usage: usage, kind: planBadgeKind(session))
-                }
-                .buttonStyle(.plain)
-                .fixedSize(horizontal: true, vertical: false)
-            }
-
-            if let workingDir = session.workingDir, !workingDir.isEmpty {
-                WorkingFolderButton(workingDir: workingDir)
-                    .foregroundStyle(PaiPalette.Semantic.textFaint)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
+            stripFigures(session, showModel: showModel)
         }
         .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private func stripState(_ session: Session, showLabel: Bool, showKind: Bool) -> some View {
+        SessionStateIndicator(
+            dotState: SessionListDomain.dotState(for: session), isWorking: isWorking(session)
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SessionListDomain.sessionLabel(for: session))
+        if showLabel, let label = SessionListDomain.statusStripLabel(for: session, isWorking: isWorking(session)) {
+            Text(label).fixedSize(horizontal: true, vertical: false)
+        }
+        // The month's sentence takes the mark's place once it speaks, on a line of its own.
+        if showKind, let sign = session.kindMark, speakingCredit(session) == nil {
+            KindPill(sign: sign)
+        }
+        if session.isNoMemory { NoMemoryPill() }
+    }
+
+    @ViewBuilder
+    private func stripFigures(_ session: Session, showModel: Bool) -> some View {
+        if let modelLabel = SessionModelSwitch.badgeLabel(
+            session, live: transcript.liveStatus[sessionID], catalog: modelCatalog)
+        {
+            if showModel {
+                modelBadge(modelLabel, session: session)
+            } else if SessionModelSwitch.canSwitch(session) {
+                // The narrowest layout drops the name but keeps the way into the picker.
+                modelPickerButton {
+                    Image(systemName: Sign.model.symbol).foregroundStyle(PaiPalette.Semantic.textFaint)
+                }
+                .accessibilityLabel("Model: \(modelLabel)")
+                .accessibilityIdentifier("session-model-icon")
+            }
+        }
+
+        Text(SessionListFormat.formatTokens(currentTokenCount(session)))
+            .monospacedDigit()
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(PaiPalette.Semantic.textFaint)
+
+        if let spend = transcript.hermesSpend[sessionID] {
+            SpendCounter(spend: spend)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(PaiPalette.Semantic.textFaint)
+        }
+
+        // Same figures the web's chat header carries, in the same order: model,
+        // tokens, what the session has running, then the plan windows.
+        if let counts = currentActivityCounts(session), counts.agents > 0 || counts.tasks > 0 {
+            ActivityBadges(counts: counts)
+                .foregroundStyle(PaiPalette.Semantic.textFaint)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+
+        // A guest's ultra-fast chat spends their month instead of the plan.
+        if !spendsMonth(session), let usage = usageStore.usage, planBadgeKind(session).shows(usage) {
+            // Tapping the figure opens the Usage app, as the web's badge does. Which plan it
+            // reads follows the session's model.
+            Button {
+                environment.router.push(.usage)
+            } label: {
+                PlanUsageBadge(usage: usage, kind: planBadgeKind(session))
+            }
+            .buttonStyle(.plain)
+            .fixedSize(horizontal: true, vertical: false)
+        }
+
+        if let workingDir = session.workingDir, !workingDir.isEmpty {
+            WorkingFolderButton(workingDir: workingDir)
+                .foregroundStyle(PaiPalette.Semantic.textFaint)
+                .fixedSize(horizontal: true, vertical: false)
+        }
     }
 
     /// The model name, a button that opens the picker when the session has a process to switch.
@@ -575,19 +625,115 @@ struct SessionDetailView: View {
         if let text = summary.toast(announceNothing: false) { toasts.show(text) }
     }
 
+    // MARK: - The two views, and the steps of folded work
+
+    /// Whether this device reads its sessions as the conversation, with the work folded into lines.
+    private var showsConversation: Bool {
+        #if DEBUG
+            if PaiFixtureLaunch.showsConversationOnly() { return true }
+        #endif
+        return settings.conversationOnly
+    }
+
+    /// Every message its own row, or the conversation; the former also while it is only looked at.
+    private var transcriptView: TranscriptView {
+        showsConversation && steps.look == nil ? .conversation : .everything
+    }
+
+    /// Out of a look at the full view the switch goes back to the conversation.
+    private func toggleConversationOnly() {
+        if steps.look != nil { return steps.endLook() }
+        settings.setConversationOnly(!settings.conversationOnly)
+    }
+
+    /// From this width on an iPad's window holds the steps beside the conversation.
+    private static let stepsBesideFrom: CGFloat = 1000
+
+    private var stepsRoom: CGFloat {
+        let width: CGFloat = fullWidth ?? pageWidth ?? 0
+        guard DeviceKind.isPad, transcriptView == .conversation, width >= Self.stepsBesideFrom else { return 0 }
+        return min(width * 0.4, 640).rounded()
+    }
+
+    private func stepsPanel(_ shown: WorkStepsState.Steps, _ connection: AppEnvironment.Connection) -> WorkStepsPanel {
+        WorkStepsPanel(
+            sessionID: sessionID, state: steps, steps: shown, store: transcript, apiClient: connection.apiClient,
+            searchState: searchState)
+    }
+
+    @ViewBuilder
+    private func stepsPane(_ connection: AppEnvironment.Connection) -> some View {
+        if stepsRoom > 0 {
+            WorkStepsHost(state: steps) { (shown: WorkStepsState.Steps?) in
+                if let shown {
+                    besideConversation(stepsPanel(shown, connection), connection)
+                } else {
+                    NoStepsOpen()
+                }
+            }
+            .frame(width: stepsRoom)
+            .background(PaiPalette.Semantic.panelBackground.ignoresSafeArea(edges: .bottom))
+            .overlay(alignment: .leading) {
+                Rectangle().fill(PaiPalette.Semantic.borderDefault).frame(width: 1).ignoresSafeArea(edges: .bottom)
+            }
+        }
+    }
+
+    private func besideConversation(_ panel: WorkStepsPanel, _ connection: AppEnvironment.Connection) -> WorkStepsPanel
+    {
+        var panel = panel
+        panel.onShowAnswer = { (messageID: Int) in
+            steps.keep()
+            connection.transcriptJumps.request(sessionID: sessionID, messageID: messageID)
+        }
+        return panel
+    }
+
+    private func stepsSheet(_ connection: AppEnvironment.Connection) -> some View {
+        let hasPlace: Bool = stepsRoom == 0 && steps.look == nil
+        return WorkStepsHost(state: steps) { (shown: WorkStepsState.Steps?) in
+            ZStack {
+                if hasPlace, let shown {
+                    WorkStepsSheet(
+                        panel: stepsPanel(shown, connection), isTall: $stepsAreTall, coversAll: $stepsCoverAll,
+                        onClose: { steps.close() }
+                    )
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Coming up from the edge of the conversation, not over what stands below it.
+        .clipped()
+        .animation(.snappy(duration: 0.25), value: steps.isOpen && steps.look == nil)
+    }
+
+    @ViewBuilder
+    private var lookBackButton: some View {
+        if steps.look != nil {
+            Button {
+                steps.endLook()
+            } label: {
+                Label("Back to the conversation", systemImage: "arrow.uturn.backward")
+                    .font(PaiTypography.bodyEmphasized.font)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(PaiPalette.primary500, in: Capsule())
+                    .shadow(radius: 3)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 8)
+            .accessibilityHint("Where you left it")
+            .accessibilityIdentifier("work-steps-look-back")
+        }
+    }
+
     /// The transcript's own live SSE figure wins once it has reported anything for this session —
     /// same precedence as the token figure below — the session's own `displayState` (already kept
     /// in step by `applyLiveStatus` above) is the fallback for a screen just opened.
-    /// Every message its own row, or the conversation with its work folded into lines.
-    private var transcriptView: TranscriptView {
-        #if DEBUG
-            if PaiFixtureLaunch.showsConversationOnly() { return .conversation }
-        #endif
-        return .everything
-    }
-
-    private var turn: WorkLineState.Turn {
-        guard let session = currentSession else { return .finished }
+    private var turn: WorkLineState.Turn? {
+        guard let session = currentSession else { return nil }
         if isWorking(session) { return .running }
         let state = transcript.liveStatus[sessionID]?.displayState ?? session.displayState
         return state == .blocked ? .waiting : .finished

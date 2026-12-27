@@ -8,6 +8,9 @@ struct TranscriptRow: Equatable {
         case message(Message)
         /// The work between two messages as one line, in the conversation view (``Conversation``).
         case work([Message], WorkLineState)
+        /// What was written between two steps, and how the turn ended: only in a list of steps.
+        case wrote(Message)
+        case ending(Message, String)
     }
 
     let id: Int
@@ -22,7 +25,7 @@ struct TranscriptRow: Equatable {
     /// still redraws the cell.
     let openItems: [OpenItemPlace: InlineItemDisplay]
 
-    /// The message this row draws; `nil` for a line of work.
+    /// The message this row draws as itself; `nil` for a row that draws something else.
     var message: Message? {
         if case .message(let message) = content { message } else { nil }
     }
@@ -30,7 +33,7 @@ struct TranscriptRow: Equatable {
 
 /// A list of transcript rows on ``TranscriptLayout``: the measuring, drawing, anchoring and scrolling
 /// that every such list shares. What the rows are and when they change is a subclass's:
-/// ``TranscriptCollectionViewController`` shows a session.
+/// ``TranscriptCollectionViewController`` shows a session, ``WorkStepsController`` the steps of a run.
 ///
 /// Row heights are computed synchronously on the main actor, using the real ``TextKitBlockMeasurer``
 /// and a ``BlockHeightCache`` owned by this controller. A ``TranscriptRowMemo`` keeps each row's
@@ -707,6 +710,14 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
         return candidate
     }
 
+    /// The first row on screen that is one of `ids`.
+    func firstVisibleRowId(among ids: Set<Int>) -> Int? {
+        guard let top = topVisibleRowId(), let start = rows.firstIndex(where: { $0.id == top }) else { return nil }
+        let bottom = collectionView.contentOffset.y + collectionView.bounds.height
+        return rows[start...].prefix { (layout.offsetTop(forRowId: $0.id) ?? .infinity) < bottom }
+            .first { ids.contains($0.id) }?.id
+    }
+
     func maxContentOffsetY() -> CGFloat {
         max(
             0,
@@ -767,7 +778,7 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
         cell.clipsToBounds = true
         guard indexPath.item < rows.count else { return cell }
         let row = rows[indexPath.item]
-        guard row.message != nil else {
+        if case .work = row.content {
             configure(cell, asLine: row)
             return cell
         }

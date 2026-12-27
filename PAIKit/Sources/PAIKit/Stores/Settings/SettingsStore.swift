@@ -25,6 +25,7 @@ public final class SettingsStore {
         static let sentMessages = "sentMessages"
         static let recordings = "recordings"
         static let theme = "theme"
+        static let conversationOnly = "conversationOnly"
         static let showsNoteLineNumbers = "showsNoteLineNumbers"
         static let noteToolbarLayout = "noteToolbarLayout"
         static let notesCacheBudgetBytes = "notesCacheBudgetBytes"
@@ -40,6 +41,9 @@ public final class SettingsStore {
     public private(set) var recordings: [RecordingMeta]
     /// Client-side only, like the web's. Nothing about the appearance reaches the server.
     public private(set) var theme: AppTheme
+    /// Every session shows only what was said, the work between folded into lines. This device's own,
+    /// like the web's per browser.
+    public private(set) var conversationOnly: Bool
     /// The note editor's line-number gutter — off by default, since most notes are short enough
     /// that Obsidian's own gutter is a taste rather than a need.
     public private(set) var showsNoteLineNumbers: Bool
@@ -119,6 +123,7 @@ public final class SettingsStore {
         sentMessages = storage.value(forKey: Keys.sentMessages) ?? []
         recordings = storage.value(forKey: Keys.recordings) ?? []
         theme = storage.value(forKey: Keys.theme) ?? .system
+        conversationOnly = storage.value(forKey: Keys.conversationOnly) ?? false
         showsNoteLineNumbers = storage.value(forKey: Keys.showsNoteLineNumbers) ?? false
         let storedToolbarIds: [String] = storage.value(forKey: Keys.noteToolbarLayout) ?? []
         noteToolbarLayout = NoteToolbarLayout.sanitize(rawIds: storedToolbarIds)
@@ -149,6 +154,11 @@ public final class SettingsStore {
     public func setTheme(_ theme: AppTheme) {
         self.theme = theme
         storage.setValue(theme, forKey: Keys.theme)
+    }
+
+    public func setConversationOnly(_ isOn: Bool) {
+        conversationOnly = isOn
+        storage.setValue(isOn, forKey: Keys.conversationOnly)
     }
 
     public func setSilenceGate(_ settings: SilenceGateSettings) {

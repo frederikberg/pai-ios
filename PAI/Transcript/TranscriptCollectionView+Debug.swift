@@ -321,10 +321,35 @@
             }
         }
 
-        /// How tall `view` lays itself out at `width`.
-        private static func drawnHeight(_ view: some View, width: Double) -> Double {
-            let size = CGSize(width: width, height: .greatestFiniteMagnitude)
-            return Double(UIHostingController(rootView: view).sizeThatFits(in: size).height)
+        /// The font size rows are measured in at every text size there is, beside the length the same number
+        /// scales to: where they differ, a row measured by the length is not as tall as it is drawn.
+        struct LineAgreement: Encodable, Sendable {
+            let category: String
+            let style: String
+            let fontSize: Double
+            let scaledLength: Double
+        }
+
+        func lineAgreement() -> [LineAgreement] {
+            let styles: [(String, PaiTypography.Style, UIFont.TextStyle)] = [
+                ("body", PaiTypography.body, .subheadline), ("code", PaiTypography.markdownCodeBlock, .subheadline),
+                ("caption", PaiTypography.caption, .caption1), ("heading", PaiTypography.markdownHeading2, .title2),
+            ]
+            let categories: [UIContentSizeCategory] = [
+                .extraSmall, .small, .medium, .large, .extraLarge, .extraExtraLarge, .extraExtraExtraLarge,
+                .accessibilityMedium, .accessibilityLarge, .accessibilityExtraLarge, .accessibilityExtraExtraLarge,
+                .accessibilityExtraExtraExtraLarge,
+            ]
+            return categories.flatMap { category in
+                styles.map { name, style, textStyle in
+                    LineAgreement(
+                        category: category.rawValue, style: name, fontSize: Double(style.pointSize(for: category)),
+                        scaledLength: Double(
+                            UIFontMetrics(forTextStyle: textStyle).scaledValue(
+                                for: style.pointSize,
+                                compatibleWith: UITraitCollection(preferredContentSizeCategory: category))))
+                }
+            }
         }
     }
 

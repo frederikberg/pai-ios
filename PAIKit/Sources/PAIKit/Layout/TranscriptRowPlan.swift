@@ -111,6 +111,11 @@ public struct TranscriptCardPlan: Equatable, Sendable {
         /// A `<local-command-…>` wrapper from before the parser classified that tag — permanent
         /// for rows ingested then; nothing re-parses a stored message.
         case legacyCommandOutput(content: String)
+        /// What PAI (`byReader` false) or the reader wrote between two steps, in a few words: only in a
+        /// list of steps, where the message itself is not a row.
+        case wrote(byReader: Bool)
+        /// How a turn ended, the last line of its steps. It has no body.
+        case ending(String)
     }
 
     public let kind: Kind
@@ -327,6 +332,47 @@ public enum TranscriptRowPlan {
         case .assistant:
             return assistantCards(for: message, isRevealed: isRevealed)
         }
+    }
+
+    // MARK: - Between the steps of a run
+
+    /// The words a list of steps cuts a message to, and the budget it does it by.
+    private static let wroteLines = 3
+    private static let wroteCharacters = 700
+
+    /// What `message` says, as a row between steps: its first words as plain text, and once revealed all
+    /// of it as it reads in the conversation.
+    public static func wroteCard(for message: Message, isRevealed: Bool) -> TranscriptCardPlan {
+        let byReader = message.type == .user
+        let content = message.content ?? ""
+        let text: String
+        if byReader {
+            text = DictationMarkers.inline(MessageRouting.extractAttachmentPaths(content).text).plainText
+        } else {
+            text = FileMarkers.split(content).compactMap { if case .markdown(let text) = $0 { text } else { nil } }
+                .flatMap(DecisionMarkers.split)
+                .compactMap { if case .markdown(let text) = $0 { text } else { nil } }
+                .joined(separator: "\n\n")
+        }
+        let shown = isRevealed ? text : String(text.prefix(wroteCharacters))
+        let blocks: [MarkdownBlock] =
+            byReader ? [.paragraph(InlineText(runs: [InlineRun(text: shown)]))] : MarkdownParser.parse(shown)
+        let words = blocks.plainText.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return TranscriptCardPlan(
+            kind: .wrote(byReader: byReader), register: .activity,
+            preview: isRevealed
+                ? .full(totalLines: lineCount(text))
+                : TranscriptCardPlan.Preview(
+                    hiddenLines: 0, totalLines: lineCount(text), visualLines: wroteLines,
+                    wasTrimmed: shown.count < text.count),
+            isRevealed: isRevealed,
+            blocks: words.isEmpty
+                ? [] : isRevealed ? blocks : [.paragraph(InlineText(runs: [InlineRun(text: words)]))])
+    }
+
+    public static func endingCard(_ words: String) -> TranscriptCardPlan {
+        TranscriptCardPlan(
+            kind: .ending(words), register: .activity, preview: .full(totalLines: 0), isRevealed: true, blocks: [])
     }
 
     // MARK: - Assistant turns

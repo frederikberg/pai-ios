@@ -14,6 +14,10 @@ struct WorkLineView: View {
     let metrics: MessageLayoutMetrics
     /// Whether a link, a search or a change of view landed here.
     var isRinged = false
+    /// Whether its steps are shown.
+    var isOpen = false
+    /// How many of its messages the search under way finds something in.
+    var hits = 0
     /// Opens the steps; `nil` for a line that cannot be pressed.
     var onOpen: (() -> Void)?
 
@@ -31,8 +35,10 @@ struct WorkLineView: View {
         .buttonStyle(.plain)
         .allowsHitTesting(onOpen != nil)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(state.spoken(summary))
+        .accessibilityLabel(hits > 0 ? "\(state.spoken(summary)), \(hitsWords)" : state.spoken(summary))
         .accessibilityAddTraits(onOpen == nil ? [] : .isButton)
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
+        .accessibilityHint(onOpen == nil ? "" : isOpen ? "Closes its steps" : "Shows its steps")
         .accessibilityAction { onOpen?() }
         .accessibilityIdentifier("work-line")
         .task(id: summary.latest) { await nameLatest() }
@@ -45,7 +51,7 @@ struct WorkLineView: View {
             .padding(.horizontal, TranscriptRowMetrics.workLinePadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(tint.opacity(0.08), in: box)
-            .overlay { box.strokeBorder(border, lineWidth: isRinged ? 2 : 1) }
+            .overlay { box.strokeBorder(border, lineWidth: isRinged || isOpen ? 2 : 1) }
             .padding(.vertical, TranscriptRowMetrics.workLineOuterPadding)
             .padding(.leading, TranscriptRowMetrics.activityHorizontalInset)
             .padding(.trailing, TranscriptRowMetrics.activityTrailingInset)
@@ -98,12 +104,21 @@ struct WorkLineView: View {
                 .fixedSize()
                 .foregroundStyle(PaiPalette.Semantic.errorText)
             }
+            if !isCut, hits > 0 {
+                Text(hitsWords)
+                    .fixedSize()
+                    .padding(.horizontal, 6)
+                    .background(PaiPalette.yellow400.opacity(0.35), in: Capsule())
+                    .foregroundStyle(PaiPalette.Semantic.textPrimary)
+            }
             if time { timeText.fixedSize() }
             Image(systemName: "chevron.right")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(PaiPalette.Semantic.textFaint)
         }
     }
+
+    private var hitsWords: String { hits == 1 ? "1 hit" : "\(hits) hits" }
 
     private var stepsWords: String? {
         guard state.turn != .waiting else { return nil }
@@ -185,6 +200,7 @@ struct WorkLineView: View {
     private var border: Color {
         // The ring a landed message wears.
         if isRinged { return colorScheme == .dark ? PaiPalette.yellow500 : PaiPalette.yellow400 }
+        if isOpen { return PaiPalette.primary500 }
         return state.turn == .finished ? PaiPalette.Semantic.borderDefault : tint
     }
 

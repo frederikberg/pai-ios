@@ -79,10 +79,15 @@
                 /// not necessarily the live one. A synchronous height measurer that caches by size
                 /// category needs exactly this: given a category, the size it must lay text out at,
                 /// without the app actually being at that category right now.
+                ///
+                /// Read off the scaled font, which is what ``font`` draws with. `scaledValue(for:)` is a
+                /// length rather than a font size: rounded to the pixels of the screen, it came out a
+                /// fraction above the font's on a phone and gave each line a point too much.
                 public func pointSize(for category: UIContentSizeCategory) -> CGFloat {
                     let traits = UITraitCollection(preferredContentSizeCategory: category)
+                    let base = Self.resolveUIFont(pointSize: pointSize, weight: weight, design: design)
                     return UIFontMetrics(forTextStyle: relativeTo.uiKitTextStyle)
-                        .scaledValue(for: pointSize, compatibleWith: traits)
+                        .scaledFont(for: base, compatibleWith: traits).pointSize
                 }
 
                 private static func resolveUIFont(pointSize: CGFloat, weight: Font.Weight, design: Font.Design)

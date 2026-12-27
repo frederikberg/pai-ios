@@ -217,6 +217,38 @@ public struct WorkTally: Sendable {
     }
 }
 
+/// The tally of a run that is read again and again while it grows, each reading going on from the last.
+public struct GrowingTally: Sendable {
+    private var first: Int?
+    private var counted = 0
+    private var last: Int?
+    private var tally = WorkTally()
+
+    public init() {}
+
+    /// Counts what `items` has gained at its end, or all of it when it is not the same run any longer.
+    /// `step` gives the message an item counts as.
+    public mutating func count<Item>(_ items: [Item], id: (Item) -> Int, step: (Item) -> Message?) {
+        let isGrown =
+            counted > 0 && counted <= items.count && items.first.map(id) == first && id(items[counted - 1]) == last
+        if !isGrown {
+            self = GrowingTally()
+            first = items.first.map(id)
+        }
+        for item in items[counted...] { if let message = step(item) { tally.add(message) } }
+        counted = items.count
+        last = items.last.map(id)
+    }
+
+    /// `length` is a duration that stands outside of what was counted.
+    public func summary(with length: Message? = nil) -> WorkSummary {
+        guard let length else { return tally.summary }
+        var whole = tally
+        whole.add(length)
+        return whole.summary
+    }
+}
+
 // MARK: - The words a line says
 
 extension WorkSummary {

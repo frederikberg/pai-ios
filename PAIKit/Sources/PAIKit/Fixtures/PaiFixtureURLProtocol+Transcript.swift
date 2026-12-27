@@ -42,7 +42,7 @@
         /// the session plus every `system`/`compact` row is exactly what reproduces "Session
         /// start"/"Compaction" landing on the wrong place, the bug this whole fixture corpus
         /// exists to prove fixed. A text query is a plain case-insensitive substring match over
-        /// `content`/`thinking` — nothing served here needs `pg_trgm`'s own recall behaviour, and
+        /// `content`, `thinking`, what tools were asked and what they answered — nothing served here needs `pg_trgm`'s own recall behaviour, and
         /// the fixture's own job (search-virtualization design, "matching: server recall, client
         /// precision") is only ever to hand back a superset the client can narrow, not to match
         /// exactly.
@@ -99,7 +99,12 @@
             let needle = query.lowercased()
             return entries.compactMap { entry -> Int? in
                 guard let id = entry["id"] as? Int else { return nil }
-                let haystacks = [entry["content"] as? String, entry["thinking"] as? String].compactMap { $0 }
+                let calls = (entry["tool_calls"] as? [[String: Any]] ?? []).flatMap { call in
+                    (call["input"] as? [String: Any] ?? [:]).values.compactMap { $0 as? String }
+                }
+                let result = (entry["tool_result"] as? [String: Any])?["content"] as? String
+                let haystacks =
+                    [entry["content"] as? String, entry["thinking"] as? String, result].compactMap { $0 } + calls
                 return haystacks.contains { $0.lowercased().contains(needle) } ? id : nil
             }
         }
