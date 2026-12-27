@@ -13,8 +13,9 @@ public final class WorkStepsState {
     /// What the conversation view shows, as of its last pass.
     public struct Transcript {
         public let rows: [ConversationRow]
-        /// The messages they fold, as stored.
-        public let loaded: [Message]
+        /// The messages they fold, as stored. Asked for when steps are open and not held: a second owner
+        /// of that array makes every arriving message copy all of it.
+        public let loaded: () -> [Message]
         /// `nil` while nobody knows yet, which is not standing still.
         public let turn: WorkLineState.Turn?
         /// The newest message loaded is the session's newest.
@@ -25,7 +26,7 @@ public final class WorkStepsState {
         public let reading: (Message) -> Message
 
         public init(
-            rows: [ConversationRow], loaded: [Message], turn: WorkLineState.Turn?, isAtTail: Bool,
+            rows: [ConversationRow], loaded: @escaping () -> [Message], turn: WorkLineState.Turn?, isAtTail: Bool,
             openEnded: Set<Int> = [], reading: @escaping (Message) -> Message = { $0 }
         ) {
             self.rows = rows
@@ -149,7 +150,7 @@ public final class WorkStepsState {
             }
             if !openLines.contains(lineId) { open(lineId, isSought: true) }
         } else {
-            guard let message = transcript.loaded.last(where: { $0.id == wanted.messageId }),
+            guard let message = transcript.loaded().last(where: { $0.id == wanted.messageId }),
                 TranscriptStore.isDisplayable(message)
             else { return false }
             if opened?.alone?.id != message.id {
@@ -227,7 +228,7 @@ public final class WorkStepsState {
 
     private var runningLine: Int? {
         guard let transcript, transcript.turn != .finished, transcript.isAtTail else { return nil }
-        return StepsContent.runningLine(in: transcript.rows, loaded: transcript.loaded, rests: rests)
+        return StepsContent.runningLine(in: transcript.rows, loaded: transcript.loaded(), rests: rests)
     }
 
     private func refresh() {
@@ -289,7 +290,8 @@ public final class WorkStepsState {
         }
         let found = transcript.flatMap {
             StepsContent(
-                of: $0.rows, holding: opened.lineId, onward: opened.isOnward, loaded: $0.loaded, rests: rests)
+                of: $0.rows, holding: opened.lineId, onward: opened.isOnward,
+                loaded: opened.isOnward ? $0.loaded() : [], rests: rests)
         }
         return found ?? shown
     }

@@ -699,6 +699,8 @@ PY
   shoot running
   steps next-turn "do=next-turn&count=14"
   steps_assert next-turn "goes on with the next turn" "s['steps']['isOnward'] and not s['steps']['isEnded'] and len(s['steps']['lines']) == 1 and s['steps']['list']['isFollowing']"
+  steps next-turn-again "do=next-turn&count=14"
+  steps_assert next-turn-again "goes on with the one after it" "len(s['steps']['lines']) == 1 and s['steps']['list']['isFollowing']"
   steps up "do=scroll&to=0.3"
   steps_assert up "a scroll lets go of the end" "not s['list']['isFollowing']"
   steps up-receive "do=receive&count=30"
@@ -715,6 +717,11 @@ PY
   steps_assert in-place "is a look at the full view" "s['isLooking'] and s['conversation']['view'] == 'everything'"
   shoot in-place
   steps back do=back
+  python3 - <<'PY' || { echo "::error::transcript-steps: back, the conversation is not where it was"; fail=1; }
+import json, sys
+before, after = (json.load(open(f"artifacts/steps-{name}.json"))["conversation"] for name in ("finished", "back"))
+sys.exit(0 if before["row"] == after["row"] and abs(before["offset"] - after["offset"]) <= 0.5 else 1)
+PY
   steps_assert back "comes back to the conversation and the steps" "not s['isLooking'] and s['isOpen'] and s['conversation']['view'] == 'conversation'"
   steps closed do=close
   steps_assert closed "nothing is left open" "not s['isOpen'] and still(s)"
@@ -733,11 +740,11 @@ PY
   # A search and a link that end inside of folded work.
   screenshot steps-search $day -PaiFixtureSearchText "no such door"
   steps search do=state
-  steps_assert search "the hit is shown in the steps" "s['isOpen'] and s['list']['laidOut'] > 0"
+  steps_assert search "the hit is in sight in the steps" "s['isOpen'] and 0 <= s['list']['heldAt'] <= s['list']['height'] * 0.6"
   stop
   screenshot steps-link $day -PaiFixtureJumpMessage 4000
   steps link do=state
-  steps_assert link "the linked step is in view" "s['isOpen'] and s['steps'] > 50"
+  steps_assert link "the linked step is in view, and a part of the run laid out" "s['steps'] > 50 and 0 <= s['list']['heldAt'] <= s['list']['height'] * 0.6 and s['list']['laidOut'] < 400"
   steps link-up "do=walk&count=30&to=up"
   steps_assert link-up "reads back from the middle without a jump" "s['worstShift'] <= 0.5"
   stop
@@ -754,13 +761,15 @@ PY
   shoot dark-guest
   stop
   xcrun simctl ui "$udid" appearance light || true
+  screenshot steps-menu-on $day -PaiFixtureSessionActions
+  stop
 
   # Large text: the head of the steps, and the session's own header inside of the screen.
   for size in accessibility-large accessibility-extra-extra-extra-large; do
     xcrun simctl ui "$udid" content_size "$size"
     screenshot "steps-none-$size" $day
     steps "press-$size" "do=press&line=1"
-    steps_assert "press-$size" "moves nothing" "s['isOpen'] and still(s)"
+    steps_assert "press-$size" "moves nothing and leaves room to read" "s['isOpen'] and still(s) and s['list']['height'] > 150"
     shoot "$size"
     steps "rows-$size" do=rows
     steps_assert "rows-$size" "every row draws as tall as measured" "all(abs(r['delta']) <= 1 for r in s)"

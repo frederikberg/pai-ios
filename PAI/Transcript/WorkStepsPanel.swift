@@ -195,40 +195,52 @@ struct WorkStepsSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
     let panel: WorkStepsPanel
     @Binding var isTall: Bool
-    /// Whether none of the conversation is left to see.
-    @Binding var coversAll: Bool
+    @Binding var covered: Covered
+    /// How tall the decision card right above the conversation is.
+    let cardHeight: CGFloat
     let onClose: () -> Void
 
     @GestureState(resetTransaction: Transaction(animation: .snappy(duration: 0.25))) private var pull: CGFloat = 0
 
-    /// Less room than this, the keyboard being up or the phone turned, is taken whole.
+    /// What there is nothing left to see of.
+    enum Covered { case nothing, conversation, conversationAndCard }
+
+    /// Less room than this, the keyboard being up, the phone turned or the text very large, is taken
+    /// whole, and the decision card's with it: what is left would hold a step or two.
     private static let leastRoom: CGFloat = 420
     private static let leastHeight: CGFloat = 300
 
     var body: some View {
         GeometryReader { (geometry: GeometryProxy) in
             let room: CGFloat = geometry.size.height
-            let height: CGFloat = min(room, max(0, resting(in: room) - pull))
+            let most: CGFloat = isWhole(room) ? room + cardHeight : room
+            let height: CGFloat = min(most, max(0, resting(in: room) - pull))
             sheet(in: room)
                 .frame(height: height)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .onChange(of: resting(in: room) >= room, initial: true) { (_: Bool, all: Bool) in coversAll = all }
+                .frame(height: room, alignment: .bottom)
+                .onChange(of: covering(room), initial: true) { (_: Covered, now: Covered) in covered = now }
         }
         .readableColumn()
-        .onDisappear { coversAll = false }
+        .onDisappear { covered = .nothing }
+    }
+
+    private func covering(_ room: CGFloat) -> Covered {
+        if isWhole(room) { return .conversationAndCard }
+        return isTall ? .conversation : .nothing
     }
 
     private func isWhole(_ room: CGFloat) -> Bool { room < Self.leastRoom }
 
     private func low(in room: CGFloat) -> CGFloat {
-        isWhole(room) ? room : max(Self.leastHeight, room * 0.55)
+        isWhole(room) ? room + cardHeight : max(Self.leastHeight, room * 0.55)
     }
 
-    private func resting(in room: CGFloat) -> CGFloat { isTall ? room : low(in: room) }
+    private func resting(in room: CGFloat) -> CGFloat { isTall && !isWhole(room) ? room : low(in: room) }
 
     private func sheet(in room: CGFloat) -> some View {
         VStack(spacing: 0) {
-            handle(in: room)
+            // Without room to be taller there is nothing to take hold of; the head still pulls it away.
+            if !isWhole(room) { handle.highPriorityGesture(pulling(in: room)) }
             pulled(in: room)
         }
         .background(PaiPalette.Semantic.panelBackground, in: shape)
@@ -249,7 +261,7 @@ struct WorkStepsSheet: View {
 
     private var shape: UnevenRoundedRectangle { UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16) }
 
-    private func handle(in room: CGFloat) -> some View {
+    private var handle: some View {
         Button {
             settle { isTall.toggle() }
         } label: {
@@ -261,10 +273,7 @@ struct WorkStepsSheet: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isWhole(room))
-        .highPriorityGesture(pulling(in: room))
         .accessibilityLabel(isTall ? "Make the steps lower" : "Make the steps taller")
-        .accessibilityHidden(isWhole(room))
         .accessibilityIdentifier("work-steps-handle")
     }
 
