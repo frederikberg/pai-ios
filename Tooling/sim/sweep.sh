@@ -707,6 +707,10 @@ PY
   steps_assert up-receive "nothing moves while it grows" "s['worstShift'] <= 0.5"
   steps up-ended "do=next-turn&count=4"
   steps_assert up-ended "a finished turn stays with a reader who scrolled up" "s['worstShift'] <= 0.5 and s['steps']['isEnded'] and s['steps']['latestLine']"
+  # What arrived meanwhile is laid out as the reader nears it: the first scroll ends where that begins, the
+  # second at the end.
+  steps to-end-near "do=scroll&to=1"
+  steps_assert to-end-near "what is not laid out yet is no end" "not s['list']['isFollowing'] and s['latestLine']"
   steps to-end "do=scroll&to=1"
   steps_assert to-end "the end leads on to the running turn" "s['isOnward'] and not s['isEnded'] and s['list']['isFollowing']"
   steps waiting "do=turn&to=blocked"
