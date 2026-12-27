@@ -8,6 +8,13 @@ struct AppsHomeScreen: View {
 
     @Environment(AppEnvironment.self) private var environment
 
+    /// The conversation that waits for the person, when one does.
+    private var waitingConversation: WaitingConversation? {
+        guard let connection = environment.connection else { return nil }
+        guard environment.arrangedApps.all.contains(where: { $0.id == AppRegistry.sessionsID }) else { return nil }
+        return WaitingConversationRule.first(sessions: connection.sessions.syncedSessions)
+    }
+
     var body: some View {
         let apps = environment.arrangedApps
         ScrollView {
@@ -17,6 +24,11 @@ struct AppsHomeScreen: View {
                 AppTileGrid(
                     apps: apps, identifierPrefix: "apps-tile", withoutBadge: AppRegistry.notificationsID
                 ) { environment.open($0) }
+                if let waiting = waitingConversation {
+                    WaitingConversationCard(conversation: waiting) {
+                        environment.router.openSession(id: waiting.sessionId, messageID: nil)
+                    }
+                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
@@ -41,5 +53,47 @@ struct AppsHomeScreen: View {
         .accessibilityIdentifier("apps-home")
         .fixtureFact("appsPinned", apps.pinned.map(\.id).joined(separator: ","))
         .fixtureFact("appsMore", apps.more.map(\.id).joined(separator: ","))
+    }
+}
+
+/// The conversation that waits for the person, as a card under the tiles: its question, a
+/// "Waiting on you" line with the session's title, and a tap that opens the session.
+struct WaitingConversationCard: View {
+    let conversation: WaitingConversation
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 12) {
+                Image(systemName: Sign.session.filled)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(Sign.session.hue.color)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(conversation.question)
+                        .font(PaiTypography.bodyEmphasized.font)
+                        .foregroundStyle(PaiPalette.Semantic.textPrimary)
+                        .lineLimit(2)
+                    Text("Waiting on you · \(conversation.title)")
+                        .font(PaiTypography.caption.font)
+                        .foregroundStyle(PaiPalette.Semantic.warningText)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: Sign.goTo.symbol)
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.textFaint)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(PaiPalette.Semantic.raisedSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(PaiPalette.Semantic.warningBackground, lineWidth: 1.5)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .contentShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("waiting-conversation")
     }
 }
