@@ -43,6 +43,7 @@
         static let meDayFlag = "-PaiFixtureMeDay"
         static let alarmSheetFlag = "-PaiFixtureAlarmSheet"
         static let sessionFiltersFlag = "-PaiFixtureSessionFilters"
+        static let sessionsWaitingFlag = "-PaiFixtureSessionsWaiting"
         static let quickMoreFlag = "-PaiFixtureQuickMore"
         static let quickEditFlag = "-PaiFixtureQuickEdit"
         static let quickShortcutsFlag = "-PaiFixtureQuickShortcuts"
@@ -404,6 +405,11 @@
             -> String?
         {
             value(for: sessionFiltersFlag, in: arguments)
+        }
+
+        /// `-PaiFixtureSessionsWaiting`: the session list starts with the waiting filter on.
+        public static func sessionsWaitingOn(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains(sessionsWaitingFlag)
         }
 
         /// `-PaiFixtureMeDay <n>`: the 14-day grid opens with the day `n` days before today picked.
