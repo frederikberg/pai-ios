@@ -164,6 +164,7 @@ struct SessionListView: View {
                     .font(PaiTypography.caption.font)
                     .foregroundStyle(PaiPalette.Semantic.textMuted)
                     .listRowSeparator(.hidden)
+                    .listRowBackground(PaiPalette.Semantic.screenBackground)
                     .accessibilityIdentifier("search-truncated")
             }
             content
@@ -197,7 +198,9 @@ struct SessionListView: View {
 
     /// The waiting filter's own list: the server's waiting page under the store's `waitingRows`,
     /// with its own empty state and paging. Its ground is opaque, so the covered list shows
-    /// neither through it nor to a finger or VoiceOver.
+    /// neither through it nor to a finger or VoiceOver. It reports a finger on its rows
+    /// (`setListTouching`) and nothing else: where the list stands and its scrolling say
+    /// something about the ORDINARY list, which this list covers.
     private var waitingList: some View {
         List {
             waitingContent
@@ -207,16 +210,10 @@ struct SessionListView: View {
         .background(PaiPalette.Semantic.screenBackground)
         .contentMargins(.bottom, 64, for: .scrollContent)
         .accessibilityIdentifier("session-list-waiting")
-        .onScrollGeometryChange(for: Double.self, of: { Double($0.contentOffset.y + $0.contentInsets.top) }) {
-            _, offset in
-            sessions.setListAwayFromTop(offset > SessionOrderSettler.awayFromTopPoints)
-            sessions.noteListInteraction()
-        }
         .onScrollPhaseChange { _, phase in
             sessions.setListTouching(phase == .tracking || phase == .interacting)
         }
         .animation(.easeOut(duration: 0.22), value: sessions.orderRevision)
-        .onDisappear { sessions.releaseListHold() }
     }
 
     @ViewBuilder
@@ -287,11 +284,14 @@ struct SessionListView: View {
     }
 
     /// One conversation's row, with its swipe actions and its long-press menu: the ordinary list
-    /// and the waiting filter's list draw the same row.
+    /// and the waiting filter's list draw the same row. The row stands on the screen's ground
+    /// rather than the black a plain list's rows paint themselves in the dark; `marksOpenBeside`
+    /// comes after it so the open row's accent still wins on an iPad.
     private func sessionRow(_ row: SessionListRow) -> some View {
         SessionRowButton(row: row) {
             environment.router.show(.session(id: row.id), from: listColumn)
         }
+        .listRowBackground(PaiPalette.Semantic.screenBackground)
         .marksOpenBeside(environment.router.openSessionID == row.id)
         // The text matches wait, muted, for the tiered result to replace them.
         .opacity(sessions.semanticStatus == .searching ? 0.5 : 1)
@@ -379,6 +379,7 @@ struct SessionListView: View {
             .font(PaiTypography.caption.font)
             .foregroundStyle(PaiPalette.Semantic.textMuted)
             .listRowSeparator(.hidden)
+            .listRowBackground(PaiPalette.Semantic.screenBackground)
             .accessibilityIdentifier("semantic-status")
     }
 
@@ -389,6 +390,7 @@ struct SessionListView: View {
         }
         .font(PaiTypography.caption.font)
         .foregroundStyle(PaiPalette.Semantic.errorText)
+        .listRowBackground(PaiPalette.Semantic.screenBackground)
     }
 
     private var filterTextBinding: Binding<String> {
