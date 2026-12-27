@@ -166,13 +166,17 @@ extension TranscriptStore {
     public func pendingBubbleTexts(sessionId: String, excludingOutboxIds: Set<Int> = []) -> [String] {
         let localPending = pendingMessages[sessionId] ?? []
         let localOutboxIds = Set(localPending.compactMap(\.outboxId))
-        let confirmedOutboxIds = Set((messages[sessionId] ?? []).compactMap(\.outboxId))
+        // Read whether or not a send is waiting: a caller observing this redraws for every change to
+        // the messages. Walked only when there is one to look for.
+        let loaded = messages[sessionId] ?? []
+        let pendingSends = delivery(for: sessionId).pendingSends
+        let confirmedOutboxIds = pendingSends.isEmpty ? [] : Set(loaded.compactMap(\.outboxId))
         let bridging = localPending.contains { $0.outboxId == nil }
 
         let serverPending: [String] =
             bridging
             ? []
-            : delivery(for: sessionId).pendingSends
+            : pendingSends
                 .filter {
                     !localOutboxIds.contains($0.id) && !confirmedOutboxIds.contains($0.id)
                         && !excludingOutboxIds.contains($0.id)

@@ -19,7 +19,7 @@ final class ConversationTests: XCTestCase {
         let objects = try XCTUnwrap(raw as? [[String: Any]]).map { $0.merging(["session_id": "s"]) { own, _ in own } }
         let messages = try JSONDecoder().decode([Message].self, from: JSONSerialization.data(withJSONObject: objects))
         XCTAssertFalse(messages.isEmpty)
-        return TranscriptStore.displayMessages(messages)
+        return messages
     }
 
     /// The rows as the cases write them.
@@ -73,9 +73,40 @@ final class ConversationTests: XCTestCase {
         for entry in growth {
             var shown: Conversation?
             for (index, step) in try XCTUnwrap(entry["steps"] as? [[String: Any]]).enumerated() {
-                let conversation = Conversation(of: try messages(step["messages"]), shown: shown)
+                let conversation = Conversation(of: try messages(step["messages"]), continuing: shown)
                 XCTAssertEqual(written(conversation), step["rows"] as? NSArray, "\(entry["name"] ?? "") step \(index)")
                 shown = conversation
+            }
+        }
+    }
+
+    /// Folding on from where the last fold stopped gives what folding everything at once gives,
+    /// wherever the arrivals are cut: every case after the other as one session, in pieces of any size.
+    func testArrivalsFoldLikeTheWholeSession() async throws {
+        let cases = try XCTUnwrap(Self.cases["cases"] as? [[String: Any]])
+        var session: [[String: Any]] = []
+        for fields in cases.flatMap({ $0["messages"] as? [[String: Any]] ?? [] }) {
+            session.append(fields.merging(["id": session.count + 1]) { $1 })
+        }
+        let messages = try messages(session)
+        XCTAssertGreaterThan(messages.count, 100)
+        for size in [1, 2, 3, 7, 50] {
+            var grown: Conversation?
+            for end in stride(from: size, through: messages.count + size, by: size) {
+                let loaded = Array(messages.prefix(end))
+                let next = Conversation(of: loaded, continuing: grown)
+                XCTAssertEqual(contents(next), contents(Conversation(of: loaded)), "\(size) at a time, up to \(end)")
+                grown = next
+            }
+        }
+    }
+
+    /// The messages each row holds. A line's id is left out: it says how the line was first shown.
+    private func contents(_ conversation: Conversation) -> [[Int]] {
+        conversation.rows.map { row in
+            switch row {
+            case .message(let message): [message.id]
+            case .line(_, let messages): [0] + messages.map(\.id)
             }
         }
     }

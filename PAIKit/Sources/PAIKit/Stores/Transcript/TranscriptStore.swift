@@ -228,6 +228,14 @@ public final class TranscriptStore {
     /// session — appends, prepends and overlaps (an SSE reconnect replaying rows already in the
     /// store) all just fall out of "merge by id, then sort".
     func merge(_ entries: [Message], into sessionId: String) {
+        // What the stream delivers, nearly always: newer than everything there. Joined at the end, its
+        // cost does not grow with what is loaded.
+        if let newest = messages[sessionId]?.last?.id, let first = entries.first?.id, first > newest,
+            zip(entries, entries.dropFirst()).allSatisfy({ $0.id < $1.id })
+        {
+            messages[sessionId]?.append(contentsOf: entries)
+            return
+        }
         let existing = messages[sessionId] ?? []
         messages[sessionId] = Self.merged(existing, with: entries)
     }
@@ -488,7 +496,7 @@ public final class TranscriptStore {
         messages.contains(where: isDisplayable)
     }
 
-    private static func isDisplayable(_ message: Message) -> Bool {
+    nonisolated static func isDisplayable(_ message: Message) -> Bool {
         guard message.type == .assistant else { return true }
         return hasVisibleText(message.content) || !(message.toolCalls?.isEmpty ?? true)
             || hasVisibleText(message.thinking)

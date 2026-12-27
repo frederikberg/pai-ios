@@ -44,7 +44,7 @@
             private var nextId: Int
             private var turn = 0
             private var step = 0
-            private var now = Date(timeIntervalSince1970: 1_798_351_200)
+            private var now = Date(timeIntervalSince1970: 1_798_264_800)
 
             init(nextId: Int = 1) { self.nextId = nextId }
 

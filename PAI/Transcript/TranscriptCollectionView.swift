@@ -152,9 +152,11 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
 
     /// Which of the two views is on screen; changed by ``show(_:)``.
     private(set) var shownView: TranscriptView
-    /// The rows of the conversation view as last folded, which is what keeps a line's id. `nil` in
-    /// the full view, where every message is its own row.
-    private var conversation: Conversation?
+    /// The rows of the conversation view; `nil` in the full view, where every message is its own row.
+    private var conversation: Conversation? { shownView == .conversation ? folded : nil }
+    /// The conversation as last folded, kept while the full view is shown: it is what keeps a line's
+    /// id, and what the next fold goes on from.
+    private var folded: Conversation?
     private var viewSwitch = TranscriptViewSwitch()
     /// What a change to the full view cut off the loaded window, for the conversation to have back.
     private var setAside: TranscriptStretch?
@@ -965,30 +967,33 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         // Sends with no entry of their own yet ride along at the tail as ordinary rows — see
         // `Message.pendingBubble(sessionId:index:text:)` for why they are synthesised messages
         // rather than a row kind of their own.
-        let serverMessages = TranscriptStore.displayMessages(loadedMessages)
-        let displayMessages =
-            serverMessages
-            + asRead(
-                store.pendingBubbleTexts(sessionId: sessionID, excludingOutboxIds: excludedOutboxIds())
-                    .enumerated().map { index, text in
-                        Message.pendingBubble(sessionId: sessionID, index: index, text: text)
-                    })
+        let pendingBubbles = asRead(
+            store.pendingBubbleTexts(sessionId: sessionID, excludingOutboxIds: excludedOutboxIds())
+                .enumerated().map { index, text in
+                    Message.pendingBubble(sessionId: sessionID, index: index, text: text)
+                })
         let width = measurementWidth()
         guard width > 0 else { return }
         let environment = MeasurementEnvironment(
             sizeCategoryToken: traitCollection.preferredContentSizeCategory.rawValue)
         let metrics = Self.layoutMetrics(for: environment)
         let revealedByMessage = revealedCardsByMessage()
-        let itemsByRow = rowItems(for: serverMessages)
         let calendar = Calendar.current
 
-        conversation = shownView == .conversation ? Conversation(of: serverMessages, shown: conversation) : nil
-        let shownRows: [ConversationRow]
-        if let conversation {
-            shownRows = conversation.rows + displayMessages[serverMessages.count...].map(ConversationRow.message)
+        let loaded = store.messages[sessionID] ?? []
+        var shownRows: [ConversationRow]
+        if shownView == .conversation {
+            let conversation = Conversation(of: loaded, continuing: folded, reading: asRead)
+            folded = conversation
+            shownRows = conversation.rows
         } else {
-            shownRows = displayMessages.map(ConversationRow.message)
+            shownRows = TranscriptStore.displayMessages(asRead(loaded)).map(ConversationRow.message)
         }
+        let itemsByRow = rowItems(
+            for: shownRows.compactMap { row in
+                if case .message(let message) = row { message } else { nil }
+            })
+        shownRows += pendingBubbles.map(ConversationRow.message)
 
         var newRows: [TranscriptRow] = []
         newRows.reserveCapacity(shownRows.count)
@@ -1026,8 +1031,8 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             isFirstRow = false
         }
         // What a change of view set aside is expected back, and its rows are measured already.
-        if setAside == nil, rowMemo.count > displayMessages.count + Self.rowMemoSlack {
-            let ids = Set(displayMessages.map(\.id))
+        if setAside == nil, rowMemo.count > loaded.count + Self.rowMemoSlack {
+            let ids = Set(loaded.map(\.id)).union(pendingBubbles.map(\.id))
             rowMemo.retain(only: ids)
             embeddedItems = embeddedItems.filter { ids.contains($0.key) }
         }
@@ -1039,7 +1044,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             // three.
             DebugLogBuffer.shared.append(
                 .info, "transcript",
-                "recomputeRows width=\(Int(width)) messages=\(displayMessages.count) "
+                "recomputeRows width=\(Int(width)) messages=\(loaded.count) "
                     + "rows=\(newRows.count) totalHeight=\(Int(newRows.reduce(0) { $0 + $1.height }))")
         #endif
 
@@ -1288,6 +1293,10 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
 
     private func asRead(_ messages: [Message]) -> [Message] {
         hidesAnswerLabels ? messages.map(MessageRouting.withoutAnswerLabels) : messages
+    }
+
+    private func asRead(_ message: Message) -> Message {
+        hidesAnswerLabels ? MessageRouting.withoutAnswerLabels(message) : message
     }
 
     /// Every occurrence of the current query inside `messageId`'s own rendered text, computed
@@ -2049,12 +2058,10 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
     /// open has landed.
     private func leaveView() -> TranscriptViewLanding? {
         guard hasLanded, !isResolvingLanding, !rows.isEmpty, measurementWidth() > 0 else { return nil }
-        let messages = TranscriptStore.displayMessages(loadedMessages)
-        let folded = conversation ?? Conversation(of: messages)
-        let loaded = Set(messages.map(\.id))
+        let folded = conversation ?? Conversation(of: store.messages[sessionID] ?? [], reading: asRead)
         return viewSwitch.leave(
             shownView, isFollowing: edgeFollow.isPinned, top: topVisibleRowId().flatMap(placeOnScreen),
-            readable: readableRows(), conversation: folded, isLoaded: { loaded.contains($0) })
+            readable: readableRows(), conversation: folded, isLoaded: { store.isLoaded($0, sessionId: sessionID) })
     }
 
     /// Where a row's content is, below the top of the viewport: a time above it is not part of what is
@@ -2412,7 +2419,8 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         struct ReadingBack: Encodable, Sendable {
             let pages: Int
             let seconds: Double
-            let longestFrameGapMs: Double
+            /// The longest time without a frame while each page came in, first page first.
+            let frameGapsMs: [Double]
             /// The furthest the row on screen moved while a page joined above it.
             let worstShift: Double
             let end: Place
@@ -2474,7 +2482,7 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                 }
                 await settle()
                 let from = place()
-                let folded = conversation ?? Conversation(of: TranscriptStore.displayMessages(loadedMessages))
+                let folded = conversation ?? Conversation(of: store.messages[sessionID] ?? [])
                 let kept = readableRows().first { folded.isRow($0.messageId) }
 
                 let thereMs = milliseconds { show(other) }
@@ -2501,22 +2509,23 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
 
         func readBack() async -> ReadingBack {
             let began = CACurrentMediaTime()
-            let gaps = DebugFrames.Gaps()
-            var pages = 0
+            var frameGaps: [Double] = []
             var worstShift = 0.0
             while store.window(for: sessionID).hasOlder, CACurrentMediaTime() - began < 50 {
                 let loaded = store.messages[sessionID]?.count ?? 0
+                let gaps = DebugFrames.Gaps()
                 readerScroll(to: 0)
                 let top = topVisibleRowId().flatMap(placeOnScreen)
                 await settle()
+                let gap = gaps.stop() * 1000
                 if let top, let now = placeOnScreen(ofRow: top.messageId) {
                     worstShift = max(worstShift, abs(now.offset - top.offset))
                 }
                 if store.messages[sessionID]?.count == loaded { break }
-                pages += 1
+                frameGaps.append(gap)
             }
             return ReadingBack(
-                pages: pages, seconds: CACurrentMediaTime() - began, longestFrameGapMs: gaps.stop() * 1000,
+                pages: frameGaps.count, seconds: CACurrentMediaTime() - began, frameGapsMs: frameGaps,
                 worstShift: worstShift, end: place())
         }
 
@@ -2553,11 +2562,18 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
         /// layouts break a line around it is what could differ.
         struct BubbleAgreement: Encodable, Sendable {
             let text: String
+            let lineHeight: Double
+            /// How tall one line of the words is drawn, beside what the measurer takes it for.
+            let drawnLineHeight: Double
             let widths: Int
             let disagreeing: Int
             let worstDelta: Double
             let worstWidth: Double
+            /// The most a bubble is drawn taller than measured, which cuts its last words: negative.
+            let mostCut: Double
         }
+
+        func signHeights() -> [String: Double] { SignVariants.heights(environment: currentEnvironment()) }
 
         func bubbleAgreement() -> [BubbleAgreement] {
             let environment = currentEnvironment()
@@ -2585,9 +2601,11 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
                 }
                 let worst = deltas.max { abs($0.delta) < abs($1.delta) }
                 return BubbleAgreement(
-                    text: String(text.prefix(40)), widths: deltas.count,
+                    text: String(text.prefix(40)), lineHeight: metrics.proseLineHeight,
+                    drawnLineHeight: Self.drawnHeight(Text("ok").font(PaiTypography.body.font), width: 400),
+                    widths: deltas.count,
                     disagreeing: deltas.count { abs($0.delta) > 1 }, worstDelta: worst?.delta ?? 0,
-                    worstWidth: worst?.width ?? 0)
+                    worstWidth: worst?.width ?? 0, mostCut: deltas.map(\.delta).min() ?? 0)
             }
         }
 
