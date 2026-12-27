@@ -184,6 +184,18 @@ struct TodoScreen: View {
         .task(id: store.readTick) { await store.loadSheet(todoId) }
         .task { openFixtureState() }
         .fixtureFact("todosSheet", todo?.ref ?? "")
+        .fixtureFact("todosSheetFields", fixtureFieldsFact)
+    }
+
+    /// The block's one-source answer, for a sweep's fact_assert: the fields that hold a value,
+    /// the chips drawn for them, and whether the todo may be edited at all.
+    private var fixtureFieldsFact: String {
+        guard let todo else { return "" }
+        let fields = editing(todo)
+        let set = TodoAddChip.setBlockFields(fields.values, today: today, listName: nil)
+        let chips = TodoAddChip.fields(fields.values, today: today, listName: nil).filter { $0.kind != "desk" }
+        let names = set.map(\.rawValue).sorted().joined(separator: ",")
+        return "set=\(names) chips=\(chips.count) canEdit=\(fields.canEdit)"
     }
 
     /// The parent the todo has now, so a move shows at once; the title handed in covers a parent

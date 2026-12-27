@@ -23,7 +23,7 @@ SECTIONS="none routes measure note-bench auth-rejected fullscreen-image fullscre
 new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
-camera-import-result me-screens session-filters new-session-usage usage-guest guest-ultrafast feedback quick-actions apps settings-owner settings-guest sleep-mode
+camera-import-result me-screens session-filters sessions-waiting todo-page new-session-usage usage-guest guest-ultrafast feedback quick-actions apps settings-owner settings-guest sleep-mode
 reminders-feed reminders-scheduler me-where todos-screens report-bar goes-along start-root start-home session-actions app-switch arrival-banner
 encryption trainer kinds"
 # The iPad's sections, and what a run on one does when it is asked for nothing else. A phone runs
@@ -300,6 +300,41 @@ if want session-filters; then
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot session-filters-both -PaiFixtureSessionFilters both
   fact_assert session-filters-both sessionListFilters "manual hideClosed=true machine=laptop"
+  xcrun simctl terminate "$udid" "$bundle" || true
+fi
+
+if want sessions-waiting; then
+  # The waiting chip off and on. The corpus holds four conversations waiting on the reader (a
+  # fifth blocked row shows an error, not a wait), so the chip reads "4 waiting on you"; the
+  # fact names the count the server's header carried and whether the filter is on.
+  screenshot sessions-waiting-off
+  fact_assert sessions-waiting-off sessionListWaiting "4 only=false"
+  xcrun simctl terminate "$udid" "$bundle" || true
+  screenshot sessions-waiting-on -PaiFixtureSessionsWaiting
+  fact_assert sessions-waiting-on sessionListWaiting "4 only=true"
+  xcrun simctl terminate "$udid" "$bundle" || true
+fi
+
+if want todo-page; then
+  # The todo's own page in its three states: every field set (at the largest text size, where
+  # the labels must still read as one line and hit), none set, and one read-only. The facts
+  # name the block's one-source answer — the fields that hold a value, the chips drawn for
+  # them, and whether the todo may be edited — so a field can never stand in both rows or in
+  # neither. The read-only todo lives in a list the caller may only read.
+  xcrun simctl spawn "$udid" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
+  xcrun simctl ui "$udid" content_size accessibility-extra-extra-extra-large
+  screenshot todo-page-all-fields -PaiFixtureRoute todosList -PaiFixtureTodosOpenRef T-90
+  fact_assert todo-page-all-fields todosSheet "T-90"
+  fact_assert todo-page-all-fields todosSheetFields "set=deadline,desk,horizon,tags,when chips=7 canEdit=true"
+  xcrun simctl terminate "$udid" "$bundle" || true
+  xcrun simctl ui "$udid" content_size large
+  screenshot todo-page-no-fields -PaiFixtureRoute todosList -PaiFixtureTodosOpenRef T-91
+  fact_assert todo-page-no-fields todosSheet "T-91"
+  fact_assert todo-page-no-fields todosSheetFields "set= chips=0 canEdit=true"
+  xcrun simctl terminate "$udid" "$bundle" || true
+  screenshot todo-page-read-only -PaiFixtureRoute todosList -PaiFixtureTodosOpenRef T-92
+  fact_assert todo-page-read-only todosSheet "T-92"
+  fact_assert todo-page-read-only todosSheetFields "set=horizon chips=1 canEdit=false"
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 

@@ -57,7 +57,7 @@
                 url: request.url ?? URL(string: "https://fixture.invalid")!,
                 statusCode: match.status,
                 httpVersion: "HTTP/1.1",
-                headerFields: ["Content-Type": contentType]
+                headerFields: ["Content-Type": contentType].merging(match.headers) { _, new in new }
             )!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: match.body())
@@ -86,6 +86,7 @@
 
         struct Match {
             let status: Int
+            var headers: [String: String] = [:]
             let body: () -> Data
         }
 
@@ -150,6 +151,21 @@
             // Voice samples are a silent file, whichever voice is asked for.
             if method == "GET", path == "/api/playback/voices/sample" {
                 return Match(status: 200) { PaiFixtures.silentWav(seconds: 2) }
+            }
+            // The session list answers the waiting filter and the waiting count the way the server
+            // does: `waiting=true` keeps only the conversations waiting on the reader, and
+            // `waiting_count=true` carries that count in the X-Waiting-Count header. Both read
+            // the one filtered corpus, so the page and the header never disagree.
+            if method == "GET", path == "/api/sessions" {
+                let waiting = query.first { $0.name == "waiting" }?.value == "true"
+                let wantsCount = query.first { $0.name == "waiting_count" }?.value == "true"
+                if waiting || wantsCount {
+                    let (page, count) = waitingSessions(from: sessionsFixtureBody())
+                    let headers = wantsCount ? ["X-Waiting-Count": "\(count)"] : [:]
+                    return Match(status: 200, headers: headers) {
+                        PaiFixtures.data(waiting ? page : sessionsFixtureBody())
+                    }
+                }
             }
             // The feed is filtered by the query the way the server filters it, so a screenshot of a kind's or
             // the Scheduled or Not scheduled view shows the rows that view keeps.
@@ -333,6 +349,23 @@
         private static func sessionsFixtureBody() -> String {
             PaiFixtureLaunch.showsSecretPrompt()
                 ? PaiFixtures.sessionsWithSecretPrompt : PaiFixtures.sessions
+        }
+
+        /// The corpus's conversations waiting on the reader, filtered out of the same body the
+        /// ordinary list gets: blocked, not hidden, and a row of the ordinary list at all. The
+        /// waiting page and the X-Waiting-Count header both read this one filter.
+        private static func waitingSessions(from body: String) -> (page: String, count: Int) {
+            let all = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [[String: Any]] ?? []
+            let waiting = all.filter { session in
+                (session["display_state"] as? String) == "blocked"
+                    && (session["hidden_at"] as? String) == nil
+                    && !["subagent", "supervisor"].contains(session["kind"] as? String ?? "")
+                    && (session["app"] as? String) == nil
+            }
+            let page =
+                String(data: (try? JSONSerialization.data(withJSONObject: waiting)) ?? Data(), encoding: .utf8)
+                ?? "[]"
+            return (page, waiting.count)
         }
 
         /// A request for one note, or for one of its sub-resources (`/api/notes/{id}/links`).

@@ -55,6 +55,7 @@
         static let todosAddFlag = "-PaiFixtureTodosAdd"
         static let todosExpandFlag = "-PaiFixtureTodosExpand"
         static let todosOpenFlag = "-PaiFixtureTodosOpen"
+        static let todosOpenRefFlag = "-PaiFixtureTodosOpenRef"
         static let todosSearchFlag = "-PaiFixtureTodosSearch"
         static let todosArrangeFlag = "-PaiFixtureTodosArrange"
         static let todosDescribeFlag = "-PaiFixtureTodosDescribe"
@@ -287,6 +288,12 @@
         /// `-PaiFixtureTodosOpen`: a Todos page opens the sheet of the corpus todo with subtasks.
         public static func opensTodosSheet(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
             arguments.contains(todosOpenFlag)
+        }
+
+        /// `-PaiFixtureTodosOpenRef <ref>`: a Todos page opens the sheet of the corpus todo with
+        /// this ref (`T-90`, say) — the todo page's own states are photographed this way.
+        public static func requestedTodosOpenRef(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
+            value(for: todosOpenRefFlag, in: arguments)
         }
 
         /// `-PaiFixtureTodosSearch <text>`: Todos' search opens with this typed.
