@@ -431,6 +431,12 @@
             arguments.contains("-PaiFixtureNewSessionEmpty")
         }
 
+        /// `-PaiFixtureModelPicker`: the new-session screen opens with its model picker up,
+        /// reading a catalogue with a Preview model on the Mistral API (`sessionModelsWithPreview`).
+        public static func modelPicker(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            arguments.contains("-PaiFixtureModelPicker")
+        }
+
         /// `-PaiFixtureUltrafastSession`: the corpus session is an ultra-fast chat.
         public static func ultrafastSession(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
             arguments.contains("-PaiFixtureUltrafastSession")

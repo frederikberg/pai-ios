@@ -164,6 +164,19 @@ final class PaiFixturesTests: XCTestCase {
         XCTAssertEqual(models.models.first { $0.id == "hermes:kimi" }?.engine, "hermes")
     }
 
+    func testThePreviewModelFixtureDecodesIntoTheRealModel() throws {
+        let models = try JSONDecoder().decode(
+            SessionModelsResponse.self, from: Data(PaiFixtures.sessionModelsWithPreview.utf8))
+        let preview = models.ultrafast?.models.first { $0.preview == true }
+        XCTAssertEqual(preview?.payerLabel, "Mistral API")
+        XCTAssertEqual(
+            preview?.previewNote,
+            "On the Mistral API, Mistral may train on what is sent to a Preview model, whatever your privacy setting.")
+        // The note's model sits in the group the picker draws the note under.
+        let group = models.ultrafast?.sections.first { $0.group?.payer == "mistral_api" }
+        XCTAssertEqual(group?.models.map(\.id), ["mistral/magistral-small-3-2"])
+    }
+
     /// The secret-prompt variant is built by rewriting a line of the ordinary page, which is
     /// exactly the edit that stops a fixture parsing without anything noticing — the screenshot
     /// run would then photograph an error screen and still report success.

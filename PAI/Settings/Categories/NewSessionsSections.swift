@@ -33,7 +33,7 @@ struct NewSessionsSections: View {
     private var startWith: some View {
         Section {
             ModelChoiceRow(
-                title: defaultTitle, tag: nil, previewNote: nil, spoken: nil, isSelected: registry.startModel == nil,
+                title: defaultTitle, tag: nil, spoken: nil, isSelected: registry.startModel == nil,
                 isDisabled: false, identifier: "start-model-default",
                 onSelect: { Task { await registry.setStart(model: nil, thinking: nil) } })
         } header: {
@@ -73,7 +73,7 @@ struct NewSessionsSections: View {
 
     private func thinkingRow(id: String?, label: String, entry: SessionModelInfo) -> some View {
         ModelChoiceRow(
-            title: label, tag: nil, previewNote: nil, spoken: nil, isSelected: registry.startThinking == id,
+            title: label, tag: nil, spoken: nil, isSelected: registry.startThinking == id,
             isDisabled: false, identifier: "start-thinking-\(id ?? "default")",
             onSelect: { Task { await registry.setStart(model: entry.id, thinking: id) } })
     }

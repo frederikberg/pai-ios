@@ -35,13 +35,12 @@ struct ModelGroupHeader: View {
     }
 }
 
-/// One tappable model row: its name, the payer's chip where the server sent one, a check, and the
-/// preview note under it where the model is a preview. The spoken form says where it runs and who
-/// pays, in the server's parts.
+/// One tappable model row: its name, the payer's chip where the server sent one, and a check.
+/// A preview's note stands once under its group, not under every row; the spoken form still
+/// carries it, in the server's parts.
 struct ModelChoiceRow: View {
     let title: String
     let tag: String?
-    let previewNote: String?
     let spoken: String?
     let isSelected: Bool
     let isDisabled: Bool
@@ -50,20 +49,12 @@ struct ModelChoiceRow: View {
 
     var body: some View {
         Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(title).foregroundStyle(PaiPalette.Semantic.textPrimary)
-                    if let tag { PayerChip(tag: tag) }
-                    Spacer()
-                    if isSelected {
-                        Image(systemName: "checkmark").foregroundStyle(PaiPalette.primary500)
-                    }
-                }
-                if let previewNote {
-                    Text(previewNote)
-                        .font(PaiTypography.caption.font)
-                        .foregroundStyle(PaiPalette.Semantic.textMuted)
-                        .multilineTextAlignment(.leading)
+            HStack(spacing: 6) {
+                Text(title).foregroundStyle(PaiPalette.Semantic.textPrimary)
+                if let tag { PayerChip(tag: tag) }
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark").foregroundStyle(PaiPalette.primary500)
                 }
             }
         }
@@ -71,6 +62,30 @@ struct ModelChoiceRow: View {
         .accessibilityLabel(spoken ?? title)
         .accessibilityIdentifier(identifier)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+}
+
+/// Each different preview note of a group's models once, in their order: the sentence stands
+/// under the group, as the web draws it, not under every row that carries it.
+private func distinctNotes<Model>(of models: [Model], _ note: (Model) -> String?) -> [String] {
+    var seen: Set<String> = []
+    return models.compactMap(note).filter { seen.insert($0).inserted }
+}
+
+/// A group's footer: its preview notes, each different sentence once, in the quiet style. The
+/// rows keep the note in what VoiceOver reads.
+struct ModelGroupFooter: View {
+    let notes: [String]
+
+    var body: some View {
+        ForEach(notes, id: \.self) { note in
+            Text(note)
+                .font(PaiTypography.caption.font)
+                .foregroundStyle(PaiPalette.Semantic.textMuted)
+                .multilineTextAlignment(.leading)
+                .accessibilityIdentifier("model-group-preview-note")
+        }
+        .fixtureFact("modelPreviewNotes", notes.joined(separator: " | "))
     }
 }
 
@@ -102,6 +117,9 @@ struct GroupedModelRows: View {
                     if let header = block.header {
                         ModelGroupHeader(label: header.label, caption: header.caption)
                     }
+                } footer: {
+                    let notes = distinctNotes(of: block.models, { $0.isPreview ? $0.previewNote : nil })
+                    if !notes.isEmpty { ModelGroupFooter(notes: notes) }
                 }
             }
         }
@@ -112,7 +130,7 @@ struct GroupedModelRows: View {
         // other row says where it runs and who pays when it is read out.
         let spoken: String? = model.isOtherEngine || model.isPreview ? model.explanation(groupLabel: groupLabel) : nil
         return ModelChoiceRow(
-            title: title(model), tag: model.payerTag, previewNote: model.isPreview ? model.previewNote : nil,
+            title: title(model), tag: model.payerTag,
             spoken: spoken, isSelected: isSelected(model),
             isDisabled: isDisabled(model), identifier: identifier(model), onSelect: { onSelect(model) })
     }
@@ -133,12 +151,14 @@ struct GroupedUltraFastRows: View {
                 ForEach(section.models) { model in
                     ModelChoiceRow(
                         title: model.pickerLabel, tag: nil,
-                        previewNote: model.preview == true ? model.previewNote : nil,
                         spoken: model.explanation, isSelected: isSelected(model), isDisabled: isDisabled,
                         identifier: identifier(model), onSelect: { onSelect(model) })
                 }
             } header: {
                 if let group = section.group { Text(group.label) }
+            } footer: {
+                let notes = distinctNotes(of: section.models, { $0.preview == true ? $0.previewNote : nil })
+                if !notes.isEmpty { ModelGroupFooter(notes: notes) }
             }
         }
     }
