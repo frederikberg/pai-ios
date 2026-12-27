@@ -219,7 +219,10 @@ struct AppTile: View {
         var attributed = AttributedString()
         for (index, part) in line.parts.enumerated() {
             if index > 0 {
-                attributed.append(AttributedString(" · "))
+                // The dot between two parts is a separator, not a word: the plain tone.
+                var separator = AttributedString(" · ")
+                separator.foregroundColor = color(for: .plain)
+                attributed.append(separator)
             }
             var partString = AttributedString(part.text)
             partString.foregroundColor = color(for: part.tone)
