@@ -24,13 +24,6 @@ struct SessionListView: View {
     @State private var isPresentingCreateSession = false
     @State private var isSearching = false
     @State private var actionsSheetTarget: SessionActionsTarget?
-    /// The topmost row on screen, read through `scrollPosition`; the waiting filter's way back
-    /// scrolls through `ScrollViewReader` instead, so exactly one thing moves the list at a time.
-    @State private var topRowID: String?
-    /// The ordinary list's top row, held from the moment the waiting filter goes on until the
-    /// list it hands back has laid out — a tap off, or the last waiting session stopping,
-    /// returns to the place it was scrolled to.
-    @State private var savedOrdinaryTopRowID: String?
 
     /// How many rows before the end trigger the next page — a screen or so at this row's fixed
     /// height, never at the last row itself.
@@ -54,7 +47,7 @@ struct SessionListView: View {
         .fixtureFact("sessionListRows", "\(sessions.rows.count)")
         .fixtureFact(
             "sessionListWaiting",
-            "\(sessions.waitingCount.map(String.init) ?? "-") only=\(sessions.waitingOnly)"
+            "\(sessions.waitingCount.map(String.init) ?? "-") only=\(sessions.waitingOnly) rows=\(sessions.waitingRows.count)"
         )
         .fixtureFact(
             "sessionListFilters",
@@ -143,60 +136,87 @@ struct SessionListView: View {
 
     // MARK: - The list
 
+    /// The ordinary list, mounted whatever the waiting filter says, and — while the filter is
+    /// on — the filter's own list laid over it on an opaque ground. The covered list is out of
+    /// VoiceOver and of hit testing, so nothing scrolls it and nothing re-lays it out: the place
+    /// it was scrolled to is kept because nothing moved, and a second tap on the chip uncovers
+    /// exactly that list.
     private var list: some View {
-        ScrollViewReader { proxy in
-            List {
-                if let error = sessions.searchError {
-                    searchErrorRow(error)
-                        .listRowSeparator(.hidden)
-                }
-                semanticStatusRow
-                if let notice = sessions.truncationNotice {
-                    Text(notice)
-                        .font(PaiTypography.caption.font)
-                        .foregroundStyle(PaiPalette.Semantic.textMuted)
-                        .listRowSeparator(.hidden)
-                        .accessibilityIdentifier("search-truncated")
-                }
-                content
+        ZStack(alignment: .top) {
+            ordinaryList
+                .allowsHitTesting(!sessions.waitingOnly)
+                .accessibilityHidden(sessions.waitingOnly)
+            if sessions.waitingOnly {
+                waitingList
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            // The floating search pill is translucent: room under the last row lets it scroll clear.
-            .contentMargins(.bottom, 64, for: .scrollContent)
-            .refreshable {
-                // Server-filtered results (a machine chip or a query) go stale by design while
-                // active — nothing pushes into them, and this pull only ever refreshes the synced
-                // list, matching how the web restores the live picture: by clearing filters, not by
-                // this gesture.
-                await sessions.pollSyncedSessions()
-            }
-            .accessibilityIdentifier("session-list")
-            // Row content updates live, positions do not: the store holds the order while the list is
-            // touched, scrolling, or scrolled away from its top, and renews it in one step once it
-            // is quiet. These report the three conditions, and the step is animated as one move.
-            .onScrollGeometryChange(for: Double.self, of: { Double($0.contentOffset.y + $0.contentInsets.top) }) {
-                _, offset in
-                sessions.setListAwayFromTop(offset > SessionOrderSettler.awayFromTopPoints)
-                sessions.noteListInteraction()
-            }
-            .onScrollPhaseChange { _, phase in
-                sessions.setListTouching(phase == .tracking || phase == .interacting)
-            }
-            .animation(.easeOut(duration: 0.22), value: sessions.orderRevision)
-            // The waiting filter handed the ordinary list back — by a tap on the chip or because
-            // the last waiting session stopped waiting. The anchor has been held since the filter
-            // went on, so it is set before this change either way: scroll to the row that was on
-            // top then, and let go of it. The chip itself lives in the filter row above, whose
-            // height nothing here changes, so it never moves the list under a scrolling finger.
-            .onChange(of: sessions.rows.map(\.id)) { _, _ in
-                guard !sessions.waitingOnly, let anchor = savedOrdinaryTopRowID else { return }
-                savedOrdinaryTopRowID = nil
-                proxy.scrollTo(anchor, anchor: .top)
-            }
-            .scrollPosition(id: $topRowID)
-            .onDisappear { sessions.releaseListHold() }
         }
+    }
+
+    private var ordinaryList: some View {
+        List {
+            if let error = sessions.searchError {
+                searchErrorRow(error)
+                    .listRowSeparator(.hidden)
+            }
+            semanticStatusRow
+            if let notice = sessions.truncationNotice {
+                Text(notice)
+                    .font(PaiTypography.caption.font)
+                    .foregroundStyle(PaiPalette.Semantic.textMuted)
+                    .listRowSeparator(.hidden)
+                    .accessibilityIdentifier("search-truncated")
+            }
+            content
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        // The floating search pill is translucent: room under the last row lets it scroll clear.
+        .contentMargins(.bottom, 64, for: .scrollContent)
+        .refreshable {
+            // Server-filtered results (a machine chip or a query) go stale by design while
+            // active — nothing pushes into them, and this pull only ever refreshes the synced
+            // list, matching how the web restores the live picture: by clearing filters, not by
+            // this gesture.
+            await sessions.pollSyncedSessions()
+        }
+        .accessibilityIdentifier("session-list")
+        // Row content updates live, positions do not: the store holds the order while the list is
+        // touched, scrolling, or scrolled away from its top, and renews it in one step once it
+        // is quiet. These report the three conditions, and the step is animated as one move.
+        .onScrollGeometryChange(for: Double.self, of: { Double($0.contentOffset.y + $0.contentInsets.top) }) {
+            _, offset in
+            sessions.setListAwayFromTop(offset > SessionOrderSettler.awayFromTopPoints)
+            sessions.noteListInteraction()
+        }
+        .onScrollPhaseChange { _, phase in
+            sessions.setListTouching(phase == .tracking || phase == .interacting)
+        }
+        .animation(.easeOut(duration: 0.22), value: sessions.orderRevision)
+        .onDisappear { sessions.releaseListHold() }
+    }
+
+    /// The waiting filter's own list: the server's waiting page under the store's `waitingRows`,
+    /// with its own empty state and paging. Its ground is opaque, so the covered list shows
+    /// neither through it nor to a finger or VoiceOver.
+    private var waitingList: some View {
+        List {
+            waitingContent
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(PaiPalette.Semantic.screenBackground)
+        .contentMargins(.bottom, 64, for: .scrollContent)
+        .accessibilityIdentifier("session-list-waiting")
+        .onScrollGeometryChange(for: Double.self, of: { Double($0.contentOffset.y + $0.contentInsets.top) }) {
+            _, offset in
+            sessions.setListAwayFromTop(offset > SessionOrderSettler.awayFromTopPoints)
+            sessions.noteListInteraction()
+        }
+        .onScrollPhaseChange { _, phase in
+            sessions.setListTouching(phase == .tracking || phase == .interacting)
+        }
+        .animation(.easeOut(duration: 0.22), value: sessions.orderRevision)
+        .onDisappear { sessions.releaseListHold() }
     }
 
     @ViewBuilder
@@ -224,65 +244,96 @@ struct SessionListView: View {
                 if row.startsLessLikely {
                     LessLikelyDividerRow()
                 }
-                SessionRowButton(row: row) {
-                    environment.router.show(.session(id: row.id), from: listColumn)
-                }
-                .id(row.id)
-                .marksOpenBeside(environment.router.openSessionID == row.id)
-                // The text matches wait, muted, for the tiered result to replace them.
-                .opacity(sessions.semanticStatus == .searching ? 0.5 : 1)
-                // The only two swipe actions left: pin/unpin on the trailing edge (a thumb's
-                // right-to-left swipe), close on the leading edge below. The full options menu —
-                // Subagents, Spec and everything else — moved to long-press only, so a swipe
-                // can never open it by accident.
-                .swipeActions(edge: .trailing) {
-                    Button {
-                        sessions.togglePinned(id: row.id)
-                    } label: {
-                        Label(
-                            row.session.pinnedAt == nil ? "Pin" : "Unpin",
-                            systemImage: row.session.pinnedAt == nil ? Sign.pin.symbol : "pin.slash")
+                sessionRow(row)
+                    .onAppear {
+                        guard sessions.hasMoreRows, !sessions.isLoadingMoreRows,
+                            index >= sessions.rows.count - Self.loadMoreLeadRows
+                        else { return }
+                        Task { await sessions.loadMoreRows() }
                     }
-                    .tint(PaiPalette.primary500)
-                }
-                // Closing from the other edge, on the same terms the trailing set keeps: the
-                // swipe reveals a button rather than firing on its own (`allowsFullSwipe: false`),
-                // because a full swipe is what a thumb produces by accident while scrolling, and
-                // closing a session kills its process. A session already closed offers nothing.
-                .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                    if row.session.state != .closed {
-                        Button {
-                            sessions.closeSession(id: row.id) { message in
-                                toasts.show(message, kind: .error)
-                            }
-                        } label: {
-                            Label("Close", systemImage: Sign.closeSession.symbol)
-                        }
-                        .tint(PaiPalette.Semantic.errorText)
-                    }
-                }
-                // `.highPriorityGesture`, not `.onLongPressGesture`: the row is a `Button`, and a
-                // bare gesture modifier competes with the button's own tap recognition rather than
-                // taking precedence over it — which resolves inconsistently, and the way it goes
-                // wrong is a long press that opens the sheet *and* navigates into the session on
-                // release. A long press that never reaches its duration still fails cleanly and
-                // leaves the tap to the button.
-                .highPriorityGesture(
-                    LongPressGesture(minimumDuration: 0.45)
-                        .onEnded { _ in actionsSheetTarget = SessionActionsTarget(id: row.id) }
-                )
-                .onAppear {
-                    guard sessions.hasMoreRows, !sessions.isLoadingMoreRows,
-                        index >= sessions.rows.count - Self.loadMoreLeadRows
-                    else { return }
-                    Task { await sessions.loadMoreRows() }
-                }
             }
 
             if sessions.isLoadingMoreRows {
                 centeredRow { ProgressView() }
             }
         }
+    }
+
+    /// The waiting filter's rows, empty state and paging, each read under its own name.
+    @ViewBuilder
+    private var waitingContent: some View {
+        switch sessions.waitingEmptyState {
+        case .none:
+            EmptyView()
+        case .loadingFirstResults:
+            centeredRow { ProgressView() }
+        case .noWaitingSessions:
+            centeredRow { emptyStateText("No sessions waiting on you") }
+        default:
+            EmptyView()
+        }
+        ForEach(Array(sessions.waitingRows.enumerated()), id: \.element.id) { index, row in
+            sessionRow(row)
+                .onAppear {
+                    guard sessions.waitingHasMoreRows, !sessions.waitingIsLoadingMoreRows,
+                        index >= sessions.waitingRows.count - Self.loadMoreLeadRows
+                    else { return }
+                    Task { await sessions.loadMoreWaitingRows() }
+                }
+        }
+        if sessions.waitingIsLoadingMoreRows {
+            centeredRow { ProgressView() }
+        }
+    }
+
+    /// One conversation's row, with its swipe actions and its long-press menu: the ordinary list
+    /// and the waiting filter's list draw the same row.
+    private func sessionRow(_ row: SessionListRow) -> some View {
+        SessionRowButton(row: row) {
+            environment.router.show(.session(id: row.id), from: listColumn)
+        }
+        .marksOpenBeside(environment.router.openSessionID == row.id)
+        // The text matches wait, muted, for the tiered result to replace them.
+        .opacity(sessions.semanticStatus == .searching ? 0.5 : 1)
+        // The only two swipe actions left: pin/unpin on the trailing edge (a thumb's
+        // right-to-left swipe), close on the leading edge below. The full options menu —
+        // Subagents, Spec and everything else — moved to long-press only, so a swipe can never
+        // open it by accident.
+        .swipeActions(edge: .trailing) {
+            Button {
+                sessions.togglePinned(id: row.id)
+            } label: {
+                Label(
+                    row.session.pinnedAt == nil ? "Pin" : "Unpin",
+                    systemImage: row.session.pinnedAt == nil ? Sign.pin.symbol : "pin.slash")
+            }
+            .tint(PaiPalette.primary500)
+        }
+        // Closing from the other edge, on the same terms the trailing set keeps: the swipe
+        // reveals a button rather than firing on its own (`allowsFullSwipe: false`), because a
+        // full swipe is what a thumb produces by accident while scrolling, and closing a session
+        // kills its process. A session already closed offers nothing.
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            if row.session.state != .closed {
+                Button {
+                    sessions.closeSession(id: row.id) { message in
+                        toasts.show(message, kind: .error)
+                    }
+                } label: {
+                    Label("Close", systemImage: Sign.closeSession.symbol)
+                }
+                .tint(PaiPalette.Semantic.errorText)
+            }
+        }
+        // `.highPriorityGesture`, not `.onLongPressGesture`: the row is a `Button`, and a bare
+        // gesture modifier competes with the button's own tap recognition rather than taking
+        // precedence over it — which resolves inconsistently, and the way it goes wrong is a long
+        // press that opens the sheet *and* navigates into the session on release. A long press
+        // that never reaches its duration still fails cleanly and leaves the tap to the button.
+        .highPriorityGesture(
+            LongPressGesture(minimumDuration: 0.45)
+                .onEnded { _ in actionsSheetTarget = SessionActionsTarget(id: row.id) }
+        )
     }
 
     @ViewBuilder
@@ -435,9 +486,10 @@ struct SessionListView: View {
     }
 
     /// "N waiting on you", only while the server counts conversations waiting on the reader —
-    /// no header, no chip. A tap shows only those, a second tap returns to the list as it was.
-    /// It sits in this row, whose height the fixed-height controls beside it set, so the chip
-    /// coming or going changes only the row's horizontal layout and never moves the list.
+    /// no header, no chip. A tap shows only those, a second tap uncovers the list as it was.
+    /// It sits in this row, whose height the fixed-height controls beside it set; its text size
+    /// is capped at the default category, so the chip changes only the row's horizontal layout
+    /// and never its height — at any text size.
     @ViewBuilder
     private var waitingChip: some View {
         if let count = sessions.waitingCount, count > 0 {
@@ -461,6 +513,7 @@ struct SessionListView: View {
                 .foregroundStyle(PaiPalette.Semantic.warningText)
             }
             .buttonStyle(.plain)
+            .dynamicTypeSize(...DynamicTypeSize.large)
             .padding(.leading, 12)
             .accessibilityLabel("\(count) waiting on you")
             .accessibilityHint(
@@ -472,15 +525,10 @@ struct SessionListView: View {
         }
     }
 
-    /// The chip's tap. On: hold the row on top and filter to the waiting sessions. Off: hand the
-    /// ordinary list back — the list's own onChange scrolls to the held row once it has laid out.
+    /// The chip's tap: the filter's own list covers the ordinary one or uncovers it. The ordinary
+    /// list underneath never moved, so there is no position to restore.
     private func toggleWaiting() {
-        if sessions.waitingOnly {
-            Task { await sessions.setWaitingOnly(false) }
-        } else {
-            savedOrdinaryTopRowID = topRowID
-            Task { await sessions.setWaitingOnly(true) }
-        }
+        Task { await sessions.setWaitingOnly(!sessions.waitingOnly) }
     }
 
     /// Only what is set, each clearable with a tap: the machine, "Closed hidden" and the time
