@@ -390,9 +390,7 @@ extension TodoAddChip {
             shown["until"] = nil
             chips.append(TodoAddChip(key: "repeat", kind: "repeat", label: TodoWords.repeatRule(shown)))
         }
-        // Whenever is the absence of a horizon, not a value: no chip stands for it and the rail keeps
-        // its button, as `TodoFieldEditing.isSet(.horizon)` already rules.
-        if let horizon = values.horizon, horizon != .whenever {
+        if let horizon = values.horizon {
             let mark = TodoHorizonMark.of(horizon)
             chips.append(TodoAddChip(key: "horizon", kind: "horizon", label: mark.label, color: mark.color))
         }
@@ -420,12 +418,28 @@ extension TodoAddChip {
         }
     }
 
-    /// The fields of a todo's block that hold a value, read off the very chips the block shows:
-    /// one source for the chip row and the rail, so a field is never in both rows or in neither.
+    /// The chips of a todo's own block: what `fields` returns, without the chip a Whenever
+    /// horizon stands for. Whenever is the absence of a horizon, not a value, so the block shows
+    /// no label for it and the rail keeps its button.
+    public static func blockChips(
+        _ values: TodoEntryValues, today: String, listName: String?
+    ) -> [TodoAddChip] {
+        fields(values, today: today, listName: listName).filter { chip in
+            chip.kind != "horizon" || values.horizon != .whenever
+        }
+    }
+
+    /// The fields of a todo's block that hold a value, read off the very chips the block shows
+    /// (`blockChips`): one source for the chip row and the rail, so a field is never in both rows
+    /// or in neither. A nudge's bell opens the When panel but stands for no day, repeat or
+    /// length, so it hides no rail button.
     public static func setBlockFields(
         _ values: TodoEntryValues, today: String, listName: String?
     ) -> Set<TodoBlockField> {
-        Set(fields(values, today: today, listName: listName).compactMap { blockField(chipKind: $0.kind) })
+        Set(
+            blockChips(values, today: today, listName: listName).compactMap { chip in
+                chip.kind == "nudge" ? nil : blockField(chipKind: chip.kind)
+            })
     }
 }
 
