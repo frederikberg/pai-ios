@@ -24,7 +24,6 @@ struct FeedbackButton: View {
             isPresenting = true
         } label: {
             Image(systemName: Sign.reportProblem.symbol)
-                .foregroundStyle(Sign.reportProblem.color)
                 .overlay(alignment: .topTrailing) {
                     if hasFailed || hasDraft {
                         Circle()
