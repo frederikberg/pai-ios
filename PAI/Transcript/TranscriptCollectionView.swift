@@ -1524,7 +1524,8 @@ final class TranscriptCollectionViewController: TranscriptListController {
         if let look, landing != nil {
             viewSwitch.beginLook()
             let top = view.convert(CGPoint.zero, to: nil).y + collectionView.adjustedContentInset.top
-            let offset = max(8, min(look.offset - Double(top), Double(collectionView.bounds.height) * 0.7))
+            // Clear of the button that leads back, and with something of the step in sight.
+            let offset = max(56, min(look.offset - Double(top), Double(collectionView.bounds.height) * 0.7))
             landing = .at(TranscriptRowPosition(messageId: look.messageId, offset: offset), ring: true)
         }
         if next == .everything {
