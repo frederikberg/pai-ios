@@ -111,10 +111,15 @@ public enum AppStatusLines {
     // MARK: Alarm
 
     /// The next alarm's day and clock, e.g. "Tomorrow 07:00". Nil when no alarm is armed.
-    /// The clock follows the phone's 12/24-hour setting, as the app's other times do.
-    public static func alarm(nextFireDate: Date?, now: Date, calendar: Calendar = .current) -> AppStatusLine? {
+    /// The clock follows the phone's 12/24-hour setting, as the app's other times do; a day
+    /// further out than tomorrow is a weekday within the coming week and otherwise its date,
+    /// with the year when it is not this one — a bare weekday further out would mean the
+    /// coming one. Android's `PaiTime.day` words.
+    public static func alarm(
+        nextFireDate: Date?, now: Date, calendar: Calendar = .current, locale: Locale = .current
+    ) -> AppStatusLine? {
         guard let nextFireDate else { return nil }
-        let time = nextFireDate.formatted(date: .omitted, time: .shortened)
+        let time = nextFireDate.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
         if calendar.isDate(nextFireDate, inSameDayAs: now) {
             return AppStatusLine([AppStatusPart(glued("Today \(time)"))])
         }
@@ -123,7 +128,19 @@ public enum AppStatusLines {
         {
             return AppStatusLine([AppStatusPart(glued("Tomorrow \(time)"))])
         }
-        let day = nextFireDate.formatted(.dateTime.weekday(.abbreviated))
+        let daysAway =
+            calendar.dateComponents(
+                [.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: nextFireDate)
+            ).day ?? 0
+        if (-6...6).contains(daysAway) {
+            let day = nextFireDate.formatted(.dateTime.weekday(.abbreviated).locale(locale))
+            return AppStatusLine([AppStatusPart(glued("\(day) \(time)"))])
+        }
+        let sameYear = calendar.component(.year, from: nextFireDate) == calendar.component(.year, from: now)
+        let day =
+            sameYear
+            ? nextFireDate.formatted(.dateTime.day().month(.abbreviated).locale(locale))
+            : nextFireDate.formatted(.dateTime.day().month(.abbreviated).year().locale(locale))
         return AppStatusLine([AppStatusPart(glued("\(day) \(time)"))])
     }
 
