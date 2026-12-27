@@ -504,6 +504,8 @@ public struct PaiApiClient: Sendable {
 
     /// The browse form with a time window: only sessions whose last activity falls inside it.
     /// `since` keeps meaning the incremental sync, so the window travels under its own names.
+    /// `waiting` asks for the server's own waiting filter, `waitingCount` for the
+    /// `X-Waiting-Count` header to ride along — the count of conversations waiting on the reader.
     public func getSessions(
         since: String? = nil,
         limit: Int? = nil,
@@ -512,7 +514,9 @@ public struct PaiApiClient: Sendable {
         kind: SessionKindFilter? = nil,
         parent: String? = nil,
         q: String? = nil,
-        window: TimeBounds?
+        window: TimeBounds?,
+        waiting: Bool = false,
+        waitingCount: Bool = false
     ) async throws -> SessionsPage {
         var query: [URLQueryItem] = []
         if let since { query.append(URLQueryItem(name: "since", value: since)) }
@@ -522,6 +526,8 @@ public struct PaiApiClient: Sendable {
         if let kind { query.append(URLQueryItem(name: "kind", value: kind.queryValue)) }
         if let parent { query.append(URLQueryItem(name: "parent", value: parent)) }
         if let q { query.append(URLQueryItem(name: "q", value: q)) }
+        if waiting { query.append(URLQueryItem(name: "waiting", value: "true")) }
+        if waitingCount { query.append(URLQueryItem(name: "waiting_count", value: "true")) }
         if let window {
             query += window.queryItems(
                 sinceName: Self.browseWindowSinceName, untilName: Self.browseWindowUntilName)
@@ -536,8 +542,10 @@ public struct PaiApiClient: Sendable {
         } catch {
             throw PaiError.decoding("\(error)")
         }
-        let nextCursor = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Next-Cursor")
-        return SessionsPage(sessions: sessions, nextCursor: nextCursor)
+        let http = response as? HTTPURLResponse
+        let nextCursor = http?.value(forHTTPHeaderField: "X-Next-Cursor")
+        let waitingCountHeader = http?.value(forHTTPHeaderField: "X-Waiting-Count").flatMap { Int($0) }
+        return SessionsPage(sessions: sessions, nextCursor: nextCursor, waitingCount: waitingCountHeader)
     }
 
     /// `GET /api/sessions` reads `since` as the incremental sync, so its time window is a pair of

@@ -16,6 +16,8 @@ actor FakeSessionListApi: SessionListApiClient {
         let kind: SessionKindFilter?
         let q: String?
         let window: TimeBounds?
+        let waiting: Bool
+        let waitingCount: Bool
     }
 
     struct SearchCall: Equatable {
@@ -50,10 +52,11 @@ actor FakeSessionListApi: SessionListApiClient {
 
     func getSessions(
         since: String?, limit: Int?, cursor: String?, agent: String?, kind: SessionKindFilter?, parent: String?,
-        q: String?, window: TimeBounds?
+        q: String?, window: TimeBounds?, waiting: Bool = false, waitingCount: Bool = false
     ) async throws -> SessionsPage {
         let call = GetSessionsCall(
-            since: since, limit: limit, cursor: cursor, agent: agent, kind: kind, q: q, window: window)
+            since: since, limit: limit, cursor: cursor, agent: agent, kind: kind, q: q, window: window,
+            waiting: waiting, waitingCount: waitingCount)
         getSessionsCalls.append(call)
         await gate.wait(for: Self.gateKey(call))
         guard let getSessionsResult else { return SessionsPage(sessions: [], nextCursor: nil) }
