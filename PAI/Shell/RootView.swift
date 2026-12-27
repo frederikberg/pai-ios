@@ -380,8 +380,14 @@ struct RootView: View {
                         // open transcript replace a connection the OS suspended while away.
                         connection.sessions.requestSync()
                         LocationReporter.shared.foregroundFix()
-                        // A guest's switches may have been turned meanwhile.
-                        Task { await environment.refreshOffer() }
+                        // A guest's switches may have been turned meanwhile. Over the start
+                        // screen its refresh reads the offer with everything else, so one
+                        // foreground never reads it twice.
+                        if isOnStart {
+                            Task { await environment.refreshStartStatus() }
+                        } else {
+                            Task { await environment.refreshOffer() }
+                        }
                         // A file shared into a session from another app is on its draft by now.
                         Task { await connection.drafts.syncFromServer() }
                         StreamWake.post(force: false)
