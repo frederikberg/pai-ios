@@ -574,6 +574,7 @@ public final class SessionListStore {
     /// answers immediately (no debounce, no server round trip for the id case); anything else
     /// schedules a debounced commit, cancelling whatever commit was already pending.
     public func updateFilterText(_ text: String) {
+        endWaitingFilter()
         filterQueryText = text
         debounceTask?.cancel()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -601,7 +602,10 @@ public final class SessionListStore {
     }
 
     /// A machine chip — `nil` for "All". A discrete choice, so it answers immediately.
-    public func setMachineFilter(_ slug: String?) {
+    /// `endsWaitingFilter` is false only for re-applying a persisted choice, which is not a
+    /// new ask.
+    public func setMachineFilter(_ slug: String?, endsWaitingFilter: Bool = true) {
+        if endsWaitingFilter { endWaitingFilter() }
         machineFilter = slug
         machineRestoreDone = true
         if let slug {
@@ -620,7 +624,7 @@ public final class SessionListStore {
         machineRestoreDone = true
         guard let slug = storage?.string(forKey: Self.machineKey) else { return }
         if knownSlugs.contains(slug) {
-            setMachineFilter(slug)
+            setMachineFilter(slug, endsWaitingFilter: false)
         } else {
             storage?.removeObject(forKey: Self.machineKey)
         }
@@ -629,6 +633,7 @@ public final class SessionListStore {
     /// The Manual / Scheduled / Both choice. Never issues a request: it re-filters the rows already
     /// in memory.
     public func setScope(_ newScope: SessionListScope) {
+        endWaitingFilter()
         scope = newScope
         storage?.set(newScope.rawValue, forKey: Self.scopeKey)
     }
@@ -636,6 +641,7 @@ public final class SessionListStore {
     /// "Hide closed sessions": drops every session whose dot is grey. Like the scope it only
     /// re-filters rows already in memory.
     public func setHideClosed(_ hide: Bool) {
+        endWaitingFilter()
         hideClosed = hide
         storage?.set(hide, forKey: Self.hideClosedKey)
     }
@@ -643,6 +649,7 @@ public final class SessionListStore {
     /// "Show hidden": draws the sessions the reader hid. Like the scope it only re-filters rows
     /// already in memory.
     public func setShowHidden(_ show: Bool) {
+        endWaitingFilter()
         showHidden = show
         storage?.set(show, forKey: Self.showHiddenKey)
     }
@@ -651,12 +658,14 @@ public final class SessionListStore {
     /// currently-irrelevant refetch when no query is active, which is harmless and matches the
     /// web's own effect dependencies firing on this regardless.
     public func setSemanticMode(_ enabled: Bool) {
+        endWaitingFilter()
         semanticMode = enabled
         refetchServerFiltered()
     }
 
     /// The time picker's choice, `nil` to clear it. A discrete choice, so it answers immediately.
     public func setTimeWindow(_ window: TimeWindow?) {
+        endWaitingFilter()
         timeWindow = window
         windowCameWithSearch = false
         refetchServerFiltered()
@@ -670,6 +679,7 @@ public final class SessionListStore {
     /// any other, and leaves with the search when it was not touched.
     public func setSearching(_ searching: Bool) {
         guard searching != isSearching else { return }
+        endWaitingFilter()
         isSearching = searching
         if searching, timeWindow == nil {
             timeWindow = Self.searchWindow
@@ -797,6 +807,13 @@ public final class SessionListStore {
         waitingOnly = on
         guard on else { return }
         await fetchWaitingPage()
+    }
+
+    /// A person asked for something else — a search, a scope, a machine, the closed, hidden or
+    /// time filters: the waiting filter ends, so what was asked for shows instead of changing
+    /// the covered list unseen. Re-applying a persisted choice is not a new ask.
+    private func endWaitingFilter() {
+        waitingOnly = false
     }
 
     /// Page one of the conversations waiting on the reader — the server's own filter
@@ -1317,14 +1334,24 @@ public final class SessionListStore {
 
     // MARK: - Holding the order while the list is in use
 
-    /// A finger is on the list; the order is held for as long as it stays there.
+    /// A finger is on the list; the order is held for as long as it stays there. The waiting
+    /// filter's own list reports through this alone — a finger on its rows holds the order too.
     public func setListTouching(_ touching: Bool) { orderSettler.setTouching(touching) }
 
-    /// The list is moving under the reader.
-    public func noteListInteraction() { orderSettler.noteInteraction() }
+    /// The list is moving under the reader. Says where the ORDINARY list stands: while the
+    /// waiting filter covers it, a report comes from the filter's own list and is ignored.
+    public func noteListInteraction() {
+        guard !waitingOnly else { return }
+        orderSettler.noteInteraction()
+    }
 
     /// Whether the list is scrolled away from its top; the rows in view stay where they are.
-    public func setListAwayFromTop(_ away: Bool) { orderSettler.setAwayFromTop(away) }
+    /// Says where the ORDINARY list stands — ignored while the waiting filter covers it, so the
+    /// covered list keeps the hold it had and comes back with the same rows under the eye.
+    public func setListAwayFromTop(_ away: Bool) {
+        guard !waitingOnly else { return }
+        orderSettler.setAwayFromTop(away)
+    }
 
     /// The list left the screen: nothing is being looked at, so the order catches up.
     public func releaseListHold() { orderSettler.releaseHold() }
