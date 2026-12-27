@@ -171,7 +171,7 @@ struct TodoFieldChip: View {
             } else if let icon {
                 Image(systemName: icon).imageScale(.small)
             }
-            Text(label).lineLimit(1)
+            Text(label).lineLimit(2)
             if isNewTag { newMark }
             if isDefault { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
         }
@@ -275,8 +275,11 @@ struct TodoFlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
         let rows = place(subviews, in: bounds.width)
         for (index, origin) in rows.origins.enumerated() {
+            // At most the block's width, measured and placed: a chip never runs out of the
+            // block — a long label wraps to two lines or gives way at its end.
             subviews[index].place(
-                at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified)
+                at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
+                proposal: ProposedViewSize(width: bounds.width, height: nil))
         }
     }
 
@@ -288,7 +291,7 @@ struct TodoFlowLayout: Layout {
         var lineHeight: CGFloat = 0
         var widest: CGFloat = 0
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
             if x > 0, x + size.width > width {
                 x = 0
                 y += lineHeight + spacing
@@ -324,8 +327,13 @@ struct TodoFieldRail<Trailing: View>: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 2) {
-            ForEach([TodoPicker.when, .horizon, .tags, .deadline].filter { !hiddenPickers.contains($0) }, id: \.self) {
-                picker in
+            // A field button offers to set an empty field; where the todo cannot be edited there
+            // is nothing to offer, so only what still does something (More) stays.
+            ForEach(
+                [TodoPicker.when, .horizon, .tags, .deadline].filter {
+                    !hiddenPickers.contains($0) && editing.canEdit
+                }, id: \.self
+            ) { picker in
                 icon(picker)
             }
             if let onPhoto, let onFile {
