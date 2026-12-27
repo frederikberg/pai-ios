@@ -390,7 +390,9 @@ extension TodoAddChip {
             shown["until"] = nil
             chips.append(TodoAddChip(key: "repeat", kind: "repeat", label: TodoWords.repeatRule(shown)))
         }
-        if let horizon = values.horizon {
+        // Whenever is the absence of a horizon, not a value: no chip stands for it and the rail keeps
+        // its button, as `TodoFieldEditing.isSet(.horizon)` already rules.
+        if let horizon = values.horizon, horizon != .whenever {
             let mark = TodoHorizonMark.of(horizon)
             chips.append(TodoAddChip(key: "horizon", kind: "horizon", label: mark.label, color: mark.color))
         }
@@ -402,6 +404,35 @@ extension TodoAddChip {
         if values.onDesk { chips.append(TodoAddChip(key: "desk", kind: "desk", label: "Desk")) }
         return chips
     }
+
+    /// The block field a chip kind stands for; nil for a chip that is no field of the block (a
+    /// parsed parent, say). Repeat, nudges and a cleared day are all edited in the When panel,
+    /// so they stand for `.when`.
+    public static func blockField(chipKind: String) -> TodoBlockField? {
+        switch chipKind {
+        case "when", "repeat", "nudge", "clear": .when
+        case "horizon": .horizon
+        case "tag": .tags
+        case "deadline": .deadline
+        case "list": .list
+        case "desk": .desk
+        default: nil
+        }
+    }
+
+    /// The fields of a todo's block that hold a value, read off the very chips the block shows:
+    /// one source for the chip row and the rail, so a field is never in both rows or in neither.
+    public static func setBlockFields(
+        _ values: TodoEntryValues, today: String, listName: String?
+    ) -> Set<TodoBlockField> {
+        Set(fields(values, today: today, listName: listName).compactMap { blockField(chipKind: $0.kind) })
+    }
+}
+
+/// A field of a todo's block that a chip can stand for. The block says each fact once: a set
+/// field shows as its chip, an empty one as a rail button, and the two rows read this one list.
+public enum TodoBlockField: String, CaseIterable, Sendable {
+    case when, horizon, tags, deadline, list, desk
 }
 
 /// What a sheet for a new todo holds while it is open: the line, the description, what the
