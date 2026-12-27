@@ -365,7 +365,7 @@ struct TodoScreen: View {
             .foregroundStyle(PaiPalette.Semantic.errorText)
             .padding(.horizontal, 4)
         case .done, .dropped:
-            Text(todo.status == .done ? "Completed." : "Won't do.")
+            Text(todo.status == .done ? "Completed." : "Marked as won't do.")
                 .font(.subheadline)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
                 .padding(.horizontal, 4)
