@@ -13,6 +13,10 @@ processing when that job ends and fastlane cannot attach anything. A build left 
 `VALID` in App Store Connect, listed by every query, and installable by nobody — a state that
 looks exactly like a successful release from the outside.
 
+`--catch-up` takes the newest build and submits it to Beta App Review only if it is still waiting
+to be submitted: Apple takes one build of a version into review at a time and caps submissions,
+so a build released while another is in review is left behind until something asks again.
+
 Needs no Apple hardware: it is authenticated HTTPS and nothing else.
 
 Credentials come from the environment, the same three every other App Store Connect call uses:
@@ -50,9 +54,10 @@ class AscError(SystemExit):
         self.body = body
 
 
-# Apple caps how many builds may be waiting for beta review at once. The build is already with the
-# Internal group; it goes out with the next submission once a slot is free.
-SUBMISSION_LIMIT_CODE = "SUBMISSION_LIMIT_REACHED"
+# Apple caps how many builds may be submitted, and takes one build of a version into review at a
+# time. Either way the build is already with the Internal group and `--catch-up` submits the newest
+# one once there is room.
+DEFERRED_CODES = ("SUBMISSION_LIMIT_REACHED", "ANOTHER_BUILD_IN_REVIEW")
 
 
 def token() -> str:
@@ -107,8 +112,8 @@ def distribute_external(app: str, build: dict) -> None:
     Test" text, and submit it to Beta App Review when it has not been reviewed yet.
 
     External testers install only reviewed builds. Apple reviews the first build of each
-    marketing version and passes later builds of that version without another review, so a
-    build already in a reviewed state needs no submission. The invite emails and the public link
+    marketing version in full and later builds of that version usually not, so every build is
+    submitted unless it is in a reviewed state already. The invite emails and the public link
     work on their own once the build is approved; nothing here invites anyone.
     """
     group = external_group_id(app)
@@ -168,12 +173,10 @@ def distribute_external(app: str, build: dict) -> None:
                 },
             )
         except AscError as error:
-            if SUBMISSION_LIMIT_CODE not in error.body:
+            deferred = next((code for code in DEFERRED_CODES if code in error.body), None)
+            if deferred is None:
                 raise
-            print(
-                f"::warning::build {version} not submitted to Beta App Review: Apple's submission limit is "
-                "reached; it waits for the next submission"
-            )
+            print(f"::warning::build {version} not submitted to Beta App Review yet: {deferred}")
             return
         print(f"build {version} submitted to Beta App Review")
     elif state in {"WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW", "READY_FOR_BETA_TESTING", "IN_BETA_TESTING"}:
@@ -184,7 +187,22 @@ def distribute_external(app: str, build: dict) -> None:
         raise SystemExit(f"build {version} cannot reach external testers: {state}")
 
 
+def catch_up() -> None:
+    builds = call("GET", f"builds?filter[app]={APP_ID}&sort=-uploadedDate&limit=1").get("data", [])
+    if not builds or builds[0]["attributes"].get("processingState") != "VALID":
+        print("no processed build to catch up on")
+        return
+    state = call("GET", f"builds/{builds[0]['id']}/buildBetaDetail")["data"]["attributes"].get("externalBuildState")
+    if state != "READY_FOR_BETA_SUBMISSION":
+        print(f"build {builds[0]['attributes'].get('version')} needs no submission: {state}")
+        return
+    distribute_external(APP_ID, builds[0])
+
+
 def main() -> None:
+    if sys.argv[1:] == ["--catch-up"]:
+        catch_up()
+        return
     wanted = sys.argv[1] if len(sys.argv) > 1 else None
     group = group_id()
 

@@ -19,8 +19,8 @@ APP_IDENTIFIER = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifi
 SHARE_APP_IDENTIFIER = "#{APP_IDENTIFIER}.share"
 CONTROLS_APP_IDENTIFIER = "#{APP_IDENTIFIER}.controls"
 
-# Marketing version is injected by CI from the git tag. A local build with none set is "dev",
-# which is deliberately not a valid version so it can never be mistaken for a release.
+# CI passes the version on from Config/Version.xcconfig. A local build with none set is "dev",
+# so its file can never be mistaken for a release's.
 def ipa_name
   "pai-#{ENV.fetch('MARKETING_VERSION', 'dev')}.ipa"
 end
@@ -122,9 +122,9 @@ platform :ios do
           CONTROLS_APP_IDENTIFIER => CONTROLS_PROFILE_NAME
         }
       },
-      # The git tag is the single source of truth for the marketing version; the build number is
-      # the CI run number. Overriding on the command line keeps the checked-in project file
-      # untouched, which `agvtool` would not.
+      # Config/Version.xcconfig holds the marketing version; the build number is the CI run
+      # number. Overriding on the command line keeps the checked-in project file untouched,
+      # which `agvtool` would not.
       #
       # Passed ONLY when CI actually set them. Passing them unconditionally with defaults would
       # override Config/Version.xcconfig on every local build too, making that file dead while
