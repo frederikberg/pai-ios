@@ -68,30 +68,37 @@ struct WorkLineView: View {
                 row(EmptyView(), steps: true, time: false)
             }
             row(EmptyView(), steps: false, time: false)
-            row(EmptyView(), steps: false, time: false, failed: false)
+            row(EmptyView(), steps: false, time: false, failed: false, isCut: true)
         }
         .font(PaiTypography.caption.font)
         .foregroundStyle(PaiPalette.Semantic.textMuted)
         .lineLimit(1)
     }
 
-    private func row(_ middle: some View, steps: Bool, time: Bool, failed: Bool = true) -> some View {
+    /// Every piece is as wide as what it says: a stack offers a flexible one only its share of the room,
+    /// which cuts it beside free space. What gives way is a running step's detail, and the headline of
+    /// the last row (`isCut`).
+    private func row(_ middle: some View, steps: Bool, time: Bool, failed: Bool = true, isCut: Bool = false)
+        -> some View
+    {
         HStack(spacing: 6) {
             sign
             Text(state.headline(summary))
                 .font(PaiTypography.bodyEmphasized.font)
                 .foregroundStyle(state.turn == .finished ? PaiPalette.Semantic.textPrimary : tint)
-            if steps, let words = stepsWords { Text(words) }
-            middle
+                .fixedSize(horizontal: !isCut, vertical: false)
+            if steps, let words = stepsWords { Text(words).fixedSize() }
+            middle.layoutPriority(1)
             Spacer(minLength: 0)
             if failed, let words = state.failedText(summary) {
                 HStack(spacing: 3) {
                     Image(systemName: Sign.warning.outline)
                     Text(words)
                 }
+                .fixedSize()
                 .foregroundStyle(PaiPalette.Semantic.errorText)
             }
-            if time { timeText }
+            if time { timeText.fixedSize() }
             Image(systemName: "chevron.right")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(PaiPalette.Semantic.textFaint)
@@ -131,7 +138,7 @@ struct WorkLineView: View {
     private func running(detail: Bool) -> some View {
         HStack(spacing: 4) {
             if let step = named ?? summary.latest {
-                Text(step.kind.doing)
+                Text(step.kind.doing).fixedSize()
                 if detail, let words = step.detail {
                     Text("· \(words)")
                         .font(.system(size: 11, design: .monospaced))
@@ -162,6 +169,7 @@ struct WorkLineView: View {
                 }
             }
         }
+        .fixedSize()
     }
 
     // MARK: - Colour is state

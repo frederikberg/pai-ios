@@ -248,7 +248,6 @@ struct PAIApp: App {
                     case "there-and-back": return .encoding(await controller.thereAndBack(places: count))
                     case "read-back": return .encoding(await controller.readBack())
                     case "receive": return .encoding(await controller.receive(count, atEnd: atEnd))
-                    case "signs": return .encoding(controller.signHeights())
                     case "bubbles": return .encoding(controller.bubbleAgreement())
                     default: return .message("unknown step \(step)", status: 400)
                     }

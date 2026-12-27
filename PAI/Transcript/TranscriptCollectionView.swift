@@ -2573,8 +2573,6 @@ final class TranscriptCollectionViewController: UIViewController, UICollectionVi
             let mostCut: Double
         }
 
-        func signHeights() -> [String: Double] { SignVariants.heights(environment: currentEnvironment()) }
-
         func bubbleAgreement() -> [BubbleAgreement] {
             let environment = currentEnvironment()
             let metrics = Self.layoutMetrics(for: environment)
