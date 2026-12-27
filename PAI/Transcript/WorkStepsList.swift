@@ -28,6 +28,9 @@ final class WorkStepsController: TranscriptListController {
     private var askedEnd = 0
     private var lastHeight: CGFloat = 0
     private var pullsFromStart = false
+    /// What a search or a link brought into view, held there while the list changes its height (the
+    /// keyboard comes with a search) until the reader moves it.
+    private(set) var held: WorkStepsState.Target?
 
     #if DEBUG
         static weak var current: WorkStepsController?
@@ -127,6 +130,7 @@ final class WorkStepsController: TranscriptListController {
         }
         isApplyingRows = false
 
+        held = nil
         switch landing {
         case .start:
             follow(false)
@@ -139,7 +143,9 @@ final class WorkStepsController: TranscriptListController {
             if let top = layout.offsetTop(forRowId: position.messageId) { scrollTo(top - CGFloat(position.offset)) }
         case .target(let target):
             follow(false)
+            held = target
             scroll(to: target)
+            if target.isLink { beginDeepLinkHighlight(for: target.messageId) }
         }
         hasLanded = true
         notePlace()
@@ -155,14 +161,19 @@ final class WorkStepsController: TranscriptListController {
 
     /// As the conversation lands on a hit: a third of the way down.
     private func scroll(to target: WorkStepsState.Target) {
+        guard let offset = offset(of: target) else { return }
+        scrollTo(offset - collectionView.bounds.height * 0.3)
+    }
+
+    /// Where in the list the target is: the words found, or the top of the row.
+    func offset(of target: WorkStepsState.Target) -> CGFloat? {
         guard let row = rows.first(where: { $0.id == target.messageId }), let top = layout.offsetTop(forRowId: row.id)
-        else { return }
+        else { return nil }
         var offset = top
         if let hit = target.hit, let message = row.message {
             offset += CGFloat(self.offset(of: hit, in: message, row: row))
         }
-        scrollTo(offset - collectionView.bounds.height * 0.3)
-        if target.isLink { beginDeepLinkHighlight(for: target.messageId) }
+        return offset
     }
 
     /// The end is followed, or no longer: here and for whoever shows it.
@@ -263,6 +274,7 @@ final class WorkStepsController: TranscriptListController {
 
     /// A row opened or closed by hand is being read: nothing may carry it away.
     override func toggleReveal(messageId: Int, cardIndex: Int) {
+        held = nil
         follow(false)
         super.toggleReveal(messageId: messageId, cardIndex: cardIndex)
     }
@@ -282,8 +294,9 @@ final class WorkStepsController: TranscriptListController {
             }
             return
         }
+        if edgeFollow.isPinned { stretch = stretch.reachingEnd(of: ids) }
         let newRows = measuredRows()
-        guard newRows != rows else { return }
+        guard newRows != rows else { return fit() }
         isApplyingRows = true
         defer { isApplyingRows = false }
         if edgeFollow.isPinned {
@@ -340,6 +353,7 @@ final class WorkStepsController: TranscriptListController {
         guard view.bounds.height != lastHeight else { return }
         lastHeight = view.bounds.height
         if hasLanded, edgeFollow.isPinned { scrollToEnd() }
+        if hasLanded, let held { scroll(to: held) }
         fit()
     }
 
@@ -370,6 +384,7 @@ final class WorkStepsController: TranscriptListController {
 
     override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         super.scrollViewWillBeginDragging(scrollView)
+        held = nil
         pullsFromStart = scrollView.contentOffset.y <= 1
         state.follow(false)
     }
@@ -380,6 +395,7 @@ final class WorkStepsController: TranscriptListController {
     }
 
     override func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        held = nil
         state.follow(false)
         // The first step may not be among those laid out.
         if hasLanded, stretch.extent(in: ids).lowerBound > 0 {

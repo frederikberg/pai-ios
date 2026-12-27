@@ -22,11 +22,13 @@ struct SessionDetailView: View {
     @Environment(\.isListBeside) private var isListBeside: Bool
     @Environment(\.pageWidth) private var pageWidth: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize: DynamicTypeSize
     @State private var searchState = TranscriptSearchState()
     /// The steps of folded work, beside the conversation or over it.
     @State private var steps = WorkStepsState()
     @State private var stepsAreTall = false
-    @State private var stepsCoverAll = false
+    @State private var stepsCover = WorkStepsSheet.Covered.nothing
+    @State private var itemsPinHeight: CGFloat = 0
     /// The whole screen's width, the steps' room included; `nil` until it was laid out.
     @State private var fullWidth: CGFloat?
     @State private var isPresentingActionsSheet = false
@@ -263,6 +265,8 @@ struct SessionDetailView: View {
                 onOpenTerminal: { environment.router.push(.terminal(sessionID: sessionID)) })
             deliveryFailureBanner
             SessionItemsPin(sessionID: sessionID).readableColumn()
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { itemsPinHeight = $0 }
+                .accessibilityHidden(stepsCover == .conversationAndCard)
             transcriptList(connection)
             OutboxBubbleStack(sessionID: sessionID).readableColumn()
             if showsVibeSignIn { VibeSessionSignInBanner() }
@@ -315,7 +319,7 @@ struct SessionDetailView: View {
             steps: steps,
             openLines: steps.openLines
         )
-        .accessibilityHidden(stepsCoverAll)
+        .accessibilityHidden(stepsCover != .nothing)
         .overlay { TranscriptLoadState(sessionID: sessionID) }
         .overlay(alignment: .top) { TranscriptOlderPageState(sessionID: sessionID) }
         .overlay(alignment: .bottom) { TranscriptStreamStallBanner(sessionID: sessionID) }
@@ -380,13 +384,17 @@ struct SessionDetailView: View {
                     KindPill(sign: sign)
                 }
             }
-            // Larger still: the figures take as many lines as they need, for a line wider than the
-            // screen makes everything under it as wide.
-            NoteInlineFlowLayout(spacing: 12, lineSpacing: 4) {
-                stripState(session, showLabel: false, showKind: true)
-                stripFigures(session, showModel: false)
+            // A line wider than the screen makes everything under it as wide. At the largest text sizes
+            // the figures take as many lines as they need, otherwise they move closer.
+            if dynamicTypeSize.isAccessibilitySize {
+                NoteInlineFlowLayout(spacing: 12, lineSpacing: 4) {
+                    stripState(session, showLabel: false, showKind: true)
+                    stripFigures(session, showModel: false)
+                }
+                .lineLimit(1)
+            } else {
+                stripContent(session, showLabel: false, showModel: false, spacing: 6)
             }
-            .lineLimit(1)
         }
     }
 
@@ -492,12 +500,12 @@ struct SessionDetailView: View {
         }
     }
 
-    private func stripContent(_ session: Session, showLabel: Bool, showModel: Bool, showKind: Bool = true)
-        -> some View
-    {
-        HStack(spacing: 10) {
+    private func stripContent(
+        _ session: Session, showLabel: Bool, showModel: Bool, showKind: Bool = true, spacing: CGFloat = 10
+    ) -> some View {
+        HStack(spacing: spacing) {
             stripState(session, showLabel: showLabel, showKind: showKind)
-            Spacer(minLength: 8)
+            Spacer(minLength: spacing - 2)
             stripFigures(session, showModel: showModel)
         }
         .lineLimit(1)
@@ -695,7 +703,8 @@ struct SessionDetailView: View {
             ZStack {
                 if hasPlace, let shown {
                     WorkStepsSheet(
-                        panel: stepsPanel(shown, connection), isTall: $stepsAreTall, coversAll: $stepsCoverAll,
+                        panel: stepsPanel(shown, connection), isTall: $stepsAreTall, covered: $stepsCover,
+                        cardHeight: itemsPinHeight,
                         onClose: { steps.close() }
                     )
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom))
@@ -704,7 +713,7 @@ struct SessionDetailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Coming up from the edge of the conversation, not over what stands below it.
-        .clipped()
+        .mask { Rectangle().padding(.top, -itemsPinHeight - 40) }
         .animation(.snappy(duration: 0.25), value: steps.isOpen && steps.look == nil)
     }
 

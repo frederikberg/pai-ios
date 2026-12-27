@@ -2,7 +2,8 @@ import XCTest
 
 /// The steps of folded work under a finger: presses on lines, the sheet pulled up and away, a fling
 /// through thousands of steps, a turn going on meanwhile, the keyboard, the phone turned, the app left
-/// and come back to. The pictures are written to `PAI_SHOTS`.
+/// and come back to. The pictures are written to `PAI_SHOTS`. Buttons of the session's own screen go by
+/// their labels: its identifier stands in place of theirs.
 final class WorkStepsTests: XCTestCase {
 
     @MainActor private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
@@ -29,7 +30,7 @@ final class WorkStepsTests: XCTestCase {
         XCTAssertTrue(steps.waitForExistence(timeout: 5))
 
         if !isPad {
-            let handle = app.buttons["work-steps-handle"]
+            let handle = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Make the steps'")).firstMatch
             let low = steps.frame.height
             drag(handle, by: -300)
             XCTAssertTrue(eventually { steps.frame.height > low + 100 }, "pulled up, it is no taller")
@@ -109,7 +110,7 @@ final class WorkStepsTests: XCTestCase {
     @MainActor
     func testSearchStepsIntoFoldedWork() throws {
         let app = launch(["-PaiFixtureSearchText", "hinge"])
-        let next = app.buttons["transcript-search-next"]
+        let next = app.buttons["Next hit"].firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 60))
         dismissKeyboardIntroduction(app)
         let steps = app.collectionViews["work-steps-list"]
@@ -177,6 +178,12 @@ final class WorkStepsTests: XCTestCase {
         shot("pressed-menu")
         toggle.tap()
         XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: 10), "the switch changes nothing")
+        menu.tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertTrue(toggle.isSelected, "the switch does not say that it is on")
+        shot("pressed-menu-on")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(eventually { menu.isHittable })
         defer { if lines.count > 0 { menu.tap(); if toggle.waitForExistence(timeout: 5) { toggle.tap() } } }
 
         let line = try olderLine(in: app)
@@ -186,7 +193,7 @@ final class WorkStepsTests: XCTestCase {
         XCTAssertTrue(look.waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1)
         look.tap()
-        let back = app.buttons["work-steps-look-back"]
+        let back = app.buttons["Back to the conversation"].firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         XCTAssertTrue(eventually { lines.count == 0 })
         shot("pressed-look")

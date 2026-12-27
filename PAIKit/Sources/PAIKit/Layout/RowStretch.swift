@@ -1,7 +1,7 @@
 import Foundation
 
-/// The part of a long list that is laid out: one contiguous stretch of its rows, named by their ids so
-/// that rows joining the list at either side move nothing.
+/// The part of a long list that is laid out: one contiguous stretch of its rows, named by its first and
+/// last one, so that rows joining the list at either side are not in it until the reader nears them.
 ///
 /// A row has to be measured before it can be laid out, and a run of work can be thousands of rows: all of
 /// them at once would hold the screen for seconds. The stretch starts where the reader does and takes in
@@ -16,14 +16,17 @@ public struct RowStretch: Equatable, Sendable {
     static let keptFollowed = 120
 
     private let first: Int
-    /// `nil` while the stretch reaches the list's end, and then takes in whatever is added there.
-    private let last: Int?
+    private let last: Int
 
     /// `ids` are the list's, rising; two rows may share one.
     private init(_ ids: [Int], from: Int, to: Int) {
-        let start = max(0, from)
-        first = start == 0 ? .min : ids[start]
-        last = to >= ids.count ? nil : ids[max(start, to - 1)]
+        guard !ids.isEmpty else {
+            (first, last) = (0, 0)
+            return
+        }
+        let start = min(max(0, from), ids.count - 1)
+        first = ids[start]
+        last = ids[max(start, min(to, ids.count) - 1)]
     }
 
     public static func atStart(of ids: [Int]) -> RowStretch { RowStretch(ids, from: 0, to: page) }
@@ -41,8 +44,12 @@ public struct RowStretch: Equatable, Sendable {
     /// Where the stretch lies in the list as it is now.
     public func extent(in ids: [Int]) -> Range<Int> {
         let from = Self.index(from: first, in: ids)
-        guard let last, last < .max else { return from..<ids.count }
         return from..<max(from, Self.index(from: last + 1, in: ids))
+    }
+
+    /// This stretch with all that has been added at the list's end, for a reader who follows it.
+    public func reachingEnd(of ids: [Int]) -> RowStretch {
+        RowStretch(ids, from: extent(in: ids).lowerBound, to: ids.count)
     }
 
     /// The stretch for a reader near its top or its bottom edge or neither; the same one where nothing

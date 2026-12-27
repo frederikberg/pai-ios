@@ -18,6 +18,8 @@
             let topOffset: Double
             let distanceFromEnd: Double
             let isFollowing: Bool
+            /// How far below the top of the list what a search or a link led to stands.
+            let heldAt: Double?
             /// Where the list stands in the window.
             let y: Double
             let height: Double
@@ -31,7 +33,9 @@
                 entries: shown?.content.entries.count ?? 0, laidOut: rows.count, firstRow: rows.first?.id, topRow: top,
                 topOffset: top.flatMap(placeOnScreen)?.offset ?? 0,
                 distanceFromEnd: Double(maxContentOffsetY() - collectionView.contentOffset.y),
-                isFollowing: edgeFollow.isPinned, y: Double(frame.minY), height: Double(frame.height),
+                isFollowing: edgeFollow.isPinned,
+                heldAt: held.flatMap(offset(of:)).map { Double($0 - collectionView.contentOffset.y) },
+                y: Double(frame.minY), height: Double(frame.height),
                 width: Double(frame.width))
         }
 

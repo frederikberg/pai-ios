@@ -829,7 +829,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
             let conversation = Conversation(of: loaded, continuing: folded, reading: asRead)
             folded = conversation
             shownRows = conversation.rows
-            handOver(conversation, loaded: loaded)
+            handOver(conversation)
         } else {
             shownRows = TranscriptStore.displayMessages(asRead(loaded)).map(ConversationRow.message)
         }
@@ -929,12 +929,13 @@ final class TranscriptCollectionViewController: TranscriptListController {
     // MARK: - The steps of a line
 
     /// Tells the steps what the conversation holds now, so that what is open goes on with it.
-    private func handOver(_ conversation: Conversation, loaded: [Message]) {
+    private func handOver(_ conversation: Conversation) {
         noteRest()
         let rows = conversation.rows
         steps.update(
             WorkStepsState.Transcript(
-                rows: rows, loaded: loaded, turn: turn, isAtTail: !store.window(for: sessionID).hasNewer,
+                rows: rows, loaded: { [weak self] in self.flatMap { $0.store.messages[$0.sessionID] } ?? [] },
+                turn: turn, isAtTail: !store.window(for: sessionID).hasNewer,
                 openEnded: Set(
                     [0, rows.count - 1].filter { rows.indices.contains($0) && isOpenEnded(rowAt: $0, of: rows.count) }
                         .map { rows[$0].id }),

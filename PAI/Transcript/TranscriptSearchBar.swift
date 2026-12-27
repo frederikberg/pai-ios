@@ -88,6 +88,7 @@ struct TranscriptSearchBar: View {
                     Image(systemName: "chevron.up")
                 }
                 .disabled(state.total == 0)
+                .accessibilityLabel("Previous hit")
                 .accessibilityIdentifier("transcript-search-previous")
 
                 Button {
@@ -96,6 +97,7 @@ struct TranscriptSearchBar: View {
                     Image(systemName: "chevron.down")
                 }
                 .disabled(state.total == 0)
+                .accessibilityLabel("Next hit")
                 .accessibilityIdentifier("transcript-search-next")
             }
             .font(.system(size: 16, weight: .semibold))

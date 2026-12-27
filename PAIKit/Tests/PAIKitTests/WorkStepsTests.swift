@@ -40,7 +40,7 @@ final class WorkStepsTests: XCTestCase {
         if !goesOn, let newest = messages.last { state.noteRest(at: newest.id) }
         state.update(
             WorkStepsState.Transcript(
-                rows: conversation.rows, loaded: messages, turn: goesOn ? .running : .finished, isAtTail: true))
+                rows: conversation.rows, loaded: { messages }, turn: goesOn ? .running : .finished, isAtTail: true))
     }
 
     private func line(_ index: Int) -> Int {
@@ -297,11 +297,15 @@ final class WorkStepsTests: XCTestCase {
         // An older page joins the list's start: the same rows.
         ids = Array(-99...5000)
         XCTAssertEqual(found.extent(in: ids), 3069..<3129)
+        // Nor does a stretch at the start or the end take in what joins it there, thousands of rows maybe.
+        XCTAssertEqual(start.extent(in: ids), 100..<160)
+        XCTAssertEqual(RowStretch.atEnd(of: Array(1...3000)).extent(in: ids), 3040..<3100)
 
         var end = RowStretch.atEnd(of: ids)
         for next in 5001...5400 {
             ids.append(next)
-            end = end.fitted(to: ids, nearTop: false, nearBottom: true, isFollowing: true)
+            end = end.reachingEnd(of: ids)
+                .fitted(to: ids, nearTop: false, nearBottom: true, isFollowing: true)
             XCTAssertEqual(end.extent(in: ids).upperBound, ids.count)
             XCTAssertLessThanOrEqual(end.extent(in: ids).count, 400)
         }
