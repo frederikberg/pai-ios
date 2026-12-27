@@ -24,23 +24,58 @@ public final class Conversation {
     /// The newest message the full transcript would draw, which may be one no row here shows.
     public let newestId: Int?
 
-    /// `messages` as ``TranscriptStore/displayMessages(_:)`` leaves them: a reply with nothing in it
-    /// is neither talk nor work.
+    /// Folds the messages a session has loaded, oldest first. One no view displays, a reply with
+    /// nothing in it, is neither talk nor work.
     ///
-    /// `shown` is the conversation last made of the same transcript. A line keeps the id it was first
+    /// `previous` is the conversation last made of the same session. A line keeps the id it was first
     /// shown under for as long as that message is part of it: while it grows, when a reply closes it
     /// and when an older page is joined to its start. A line not shown before is named by its first
     /// message while nothing follows it, and by its last one otherwise, the ends that do not move.
-    public init(of messages: [Message], shown: Conversation? = nil) {
-        rows = Fold(messages, shownLines: shown?.lineIds ?? []).rows
-        newestId = messages.last?.id
+    ///
+    /// Messages that only arrived at the end of what `previous` was made of are folded on from there,
+    /// so an arrival costs the same whether a page is loaded or a whole day.
+    ///
+    /// - Parameter reading: The message as this reader reads it.
+    public init(
+        of loaded: [Message], continuing previous: Conversation? = nil, reading: (Message) -> Message = { $0 }
+    ) {
+        var fold = Fold(shownLines: previous?.lineIds ?? [])
+        var folded = 0
+        if let previous, previous.isStart(of: loaded) {
+            fold = previous.fold
+            fold.shownLines = previous.lineIds
+            folded = previous.loadedCount
+        }
+        var newestId = folded > 0 ? previous?.newestId : nil
+        for message in loaded[folded...] where TranscriptStore.isDisplayable(message) {
+            fold.add(reading(message))
+            newestId = message.id
+        }
+        self.fold = fold
+        self.newestId = newestId
+        rows = fold.closed()
         lineIds = Set(
             rows.compactMap { row in
                 if case .line(let id, _) = row { id } else { nil }
             })
+        loadedCount = loaded.count
+        firstLoadedId = loaded.first?.id
+        lastLoadedId = loaded.last?.id
     }
 
+    /// The fold with its last run still open, which is where it goes on.
+    private let fold: Fold
     private let lineIds: Set<Int>
+    private let loadedCount: Int
+    private let firstLoadedId: Int?
+    private let lastLoadedId: Int?
+
+    /// Whether `loaded` begins with exactly the messages this was made of. Their ids rise without a
+    /// gap being closed later, so the same ends at the same places are the same stretch.
+    private func isStart(of loaded: [Message]) -> Bool {
+        loadedCount > 0 && loaded.count >= loadedCount && loaded[0].id == firstLoadedId
+            && loaded[loadedCount - 1].id == lastLoadedId
+    }
 
     // MARK: - Which row stands for a message
 
@@ -126,43 +161,50 @@ extension Conversation {
     }
 
     private struct Fold {
-        let messages: [Message]
-        let shownLines: Set<Int>
-        var rows: [ConversationRow] = []
+        var shownLines: Set<Int>
+        /// Every row before the open run.
+        private var rows: [ConversationRow] = []
+        /// What has come since the last thing said.
+        private var run: [Message] = []
+        private var parts: [Part] = []
 
-        init(_ messages: [Message], shownLines: Set<Int>) {
-            self.messages = messages
-            self.shownLines = shownLines
-            var parts: [Part] = []
-            for (index, message) in messages.enumerated() {
-                let part = Conversation.part(of: message)
-                if part != .talk {
-                    parts.append(part)
-                    continue
-                }
-                close(parts, before: index)
-                parts.removeAll(keepingCapacity: true)
+        init(shownLines: Set<Int>) { self.shownLines = shownLines }
+
+        mutating func add(_ message: Message) {
+            let part = Conversation.part(of: message)
+            if part == .talk {
+                closeRun(isLast: false)
                 rows.append(.message(message))
+            } else {
+                run.append(message)
+                parts.append(part)
             }
-            close(parts, before: messages.count)
         }
 
-        /// Ends the run of work whose `parts` stand right before the message at `end`.
-        private mutating func close(_ parts: [Part], before end: Int) {
-            let start = end - parts.count
-            if parts.contains(.work) { return addLine(Array(messages[start..<end]), before: end) }
+        /// The rows with nothing following the open run.
+        func closed() -> [ConversationRow] {
+            var fold = self
+            fold.closeRun(isLast: true)
+            return fold.rows
+        }
+
+        private mutating func closeRun(isLast: Bool) {
+            defer {
+                run = []
+                parts = []
+            }
+            if parts.contains(.work) { return addLine(run, isLast: isLast) }
             var checks: [Message] = []
             var hasFailed = false
-            func closeChecks(_ fold: inout Fold, before end: Int) {
-                if hasFailed { fold.addLine(checks, before: end) }
+            func closeChecks(_ fold: inout Fold, isLast: Bool) {
+                if hasFailed { fold.addLine(checks, isLast: isLast) }
                 checks = []
                 hasFailed = false
             }
-            for (offset, part) in parts.enumerated() {
-                let message = messages[start + offset]
+            for (message, part) in zip(run, parts) {
                 switch part {
                 case .note:
-                    closeChecks(&self, before: start + offset)
+                    closeChecks(&self, isLast: false)
                     rows.append(.message(message))
                 case .duration: joinDuration(message)
                 default:
@@ -170,12 +212,12 @@ extension Conversation {
                     hasFailed = hasFailed || part == .failed
                 }
             }
-            closeChecks(&self, before: end)
+            closeChecks(&self, isLast: isLast)
         }
 
-        private mutating func addLine(_ folded: [Message], before end: Int) {
+        private mutating func addLine(_ folded: [Message], isLast: Bool) {
             let known = folded.first { shownLines.contains($0.id) }
-            let named = known ?? (end == messages.count ? folded.first : folded.last)
+            let named = known ?? (isLast ? folded.first : folded.last)
             if let named { rows.append(.line(id: named.id, messages: folded)) }
         }
 

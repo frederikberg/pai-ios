@@ -85,9 +85,11 @@ struct WorkLineView: View {
             middle
             Spacer(minLength: 0)
             if failed, let words = state.failedText(summary) {
-                Label(words, systemImage: Sign.warning.outline)
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(PaiPalette.Semantic.errorText)
+                HStack(spacing: 3) {
+                    Image(systemName: Sign.warning.outline)
+                    Text(words)
+                }
+                .foregroundStyle(PaiPalette.Semantic.errorText)
             }
             if time { timeText }
             Image(systemName: "chevron.right")

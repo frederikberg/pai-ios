@@ -1021,14 +1021,16 @@ private struct SentText: View {
                 pieces.append(Text(AttributedString(attributed[piece])))
             }
         }
-        return TranscriptTextHighlighting.joined(pieces)
+        return TranscriptTextHighlighting.joined(pieces).font(PaiTypography.body.font)
     }
 
     private var microphone: Text {
         let environment = MeasurementEnvironment(
             sizeCategoryToken: UIContentSizeCategory(dynamicTypeSize).rawValue)
         let image = Image(uiImage: DictationMicrophone.image(for: environment)).renderingMode(.template)
-        return Text("\(image)").accessibilityLabel(Text("dictated"))
+        // In the font of the words around it: a piece without one takes the system's body font, whose
+        // taller line makes the whole line taller.
+        return Text("\(image)").font(PaiTypography.body.font).accessibilityLabel(Text("dictated"))
     }
 }
 
