@@ -33,8 +33,6 @@ struct StartHeader: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text(words)
                 .font(.largeTitle.bold())
-                // Past this a word of the greeting is wider than a phone.
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .foregroundStyle(PaiPalette.Semantic.textStrong)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("start-greeting")
@@ -42,6 +40,8 @@ struct StartHeader: View {
                 .font(.subheadline)
                 .foregroundStyle(PaiPalette.Semantic.textMuted)
         }
+        // Past this a word of the greeting is wider than a phone.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 4)
     }

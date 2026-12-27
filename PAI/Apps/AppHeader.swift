@@ -30,6 +30,8 @@ struct NotificationsButton: View {
                 Image(systemName: iconName)
             }
             .badge(count)
+            // A bar item already drawn does not take a changed badge; a new item does.
+            .id(showsCount ? unread : 0)
             .accessibilityLabel(spokenLabel)
             .accessibilityIdentifier("open-notifications")
         }
