@@ -592,7 +592,6 @@ PY
   xcrun simctl ui "$udid" appearance light || true
   screenshot transcript-day $day
   row_agreement full-rows "moved(s, 'delta') <= 1"
-  views signs do=signs
   views bubbles do=bubbles
   views_assert bubbles "bubbles draw as tall as measured" "all(b['disagreeing'] == 0 for b in s)"
   views full "do=there-and-back&count=8"
@@ -635,7 +634,7 @@ PY
   screenshot conversation-day-dark $day -PaiFixtureConversationOnly
   xcrun simctl terminate "$udid" "$bundle" || true
   xcrun simctl ui "$udid" appearance light || true
-  screenshot conversation-search $day -PaiFixtureConversationOnly -PaiFixtureSearchText hinge
+  screenshot conversation-search $day -PaiFixtureConversationOnly -PaiFixtureSearchText "paint, which"
   xcrun simctl terminate "$udid" "$bundle" || true
   screenshot conversation-corpus -PaiFixtureRoute session -PaiFixtureConversationOnly
   xcrun simctl terminate "$udid" "$bundle" || true
@@ -649,7 +648,6 @@ PY
   row_agreement conversation-rows-large "min(r['delta'] for r in s) >= -1"
   views bubbles-large do=bubbles
   views_assert bubbles-large "no bubble is cut" "all(b['mostCut'] >= -1 for b in s)"
-  views signs-large do=signs
   xcrun simctl terminate "$udid" "$bundle" || true
   xcrun simctl ui "$udid" content_size large
 fi
