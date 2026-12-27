@@ -318,10 +318,10 @@ fi
 
 if want todo-page; then
   # The todo's own page in its three states: every field set (at the largest text size, where
-  # the labels must still read as one line and hit), none set, and one read-only. The facts
-  # name the block's one-source answer — the fields that hold a value, the chips drawn for
-  # them, and whether the todo may be edited — so a field can never stand in both rows or in
-  # neither. The read-only todo lives in a list the caller may only read.
+  # the labels must stay inside the block, and at the ordinary size), none set, and one
+  # read-only. The facts name the block's one-source answer — the fields that hold a value, the
+  # chips drawn for them, and whether the todo may be edited — so a field can never stand in
+  # both rows or in neither. The read-only todo lives in a list the caller may only read.
   xcrun simctl spawn "$udid" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
   xcrun simctl ui "$udid" content_size accessibility-extra-extra-extra-large
   screenshot todo-page-all-fields -PaiFixtureRoute todosList -PaiFixtureTodosOpenRef T-90
@@ -329,6 +329,10 @@ if want todo-page; then
   fact_assert todo-page-all-fields todosSheetFields "set=deadline,desk,horizon,tags,when chips=7 canEdit=true"
   xcrun simctl terminate "$udid" "$bundle" || true
   xcrun simctl ui "$udid" content_size large
+  screenshot todo-page-all-fields-ordinary -PaiFixtureRoute todosList -PaiFixtureTodosOpenRef T-90
+  fact_assert todo-page-all-fields-ordinary todosSheet "T-90"
+  fact_assert todo-page-all-fields-ordinary todosSheetFields "set=deadline,desk,horizon,tags,when chips=7 canEdit=true"
+  xcrun simctl terminate "$udid" "$bundle" || true
   screenshot todo-page-no-fields -PaiFixtureRoute todosList -PaiFixtureTodosOpenRef T-91
   fact_assert todo-page-no-fields todosSheet "T-91"
   fact_assert todo-page-no-fields todosSheetFields "set= chips=0 canEdit=true"
