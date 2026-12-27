@@ -212,8 +212,9 @@ struct AppTile: View {
         .accessibilityIdentifier(identifier)
     }
 
-    /// The status line: parts set apart by a dot, each in its own colour. At the largest text
-    /// sizes the line wraps to two; a non-breaking space keeps every number with its word.
+    /// The status line: parts set apart by a dot, each in its own colour. The line wraps to two
+    /// at every text size — a long allowance sentence must not be cut — and keeps clear of the
+    /// tile's edge; a non-breaking space keeps every number with its word.
     private func statusLineView(_ line: AppStatusLine) -> some View {
         var attributed = AttributedString()
         for (index, part) in line.parts.enumerated() {
@@ -227,7 +228,8 @@ struct AppTile: View {
         return Text(attributed)
             .font(PaiTypography.caption.font)
             .multilineTextAlignment(.center)
-            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            .lineLimit(2)
+            .padding(.horizontal, 8)
     }
 
     private func color(for tone: AppStatusTone) -> Color {
