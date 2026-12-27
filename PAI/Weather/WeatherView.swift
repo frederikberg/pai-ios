@@ -28,8 +28,8 @@ struct WeatherView: View {
             let current: WeatherStore
             if let store {
                 current = store
-            } else if let client = environment.connection?.apiClient {
-                current = WeatherStore(api: client)
+            } else if let connection = environment.connection {
+                current = connection.weather
                 store = current
             } else {
                 return

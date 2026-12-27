@@ -223,7 +223,8 @@ extension PaiFixtures {
         case todosTodayView:
             rows = todosCorpus.filter { todo in
                 !todo.desk
-                    && (todo.when == todosDay || todo.deadline.map { TodoDates.dayDiff(todosDay, $0) <= 3 } == true)
+                    && (todo.when.map { $0 <= todosDay } == true
+                        || todo.deadline.map { TodoDates.dayDiff(todosDay, $0) <= 3 } == true)
             }
         case todosHomeView: rows = todosCorpus.filter { $0.tags.contains { $0 == "home" || $0.hasPrefix("home/") } }
         case String(format: "0190f000-0000-7000-8000-00000000b%03d", 7):

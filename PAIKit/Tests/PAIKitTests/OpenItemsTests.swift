@@ -72,10 +72,10 @@ final class OpenItemsTests: XCTestCase {
         XCTAssertEqual(sections.youCould.map(\.id), ["report:new"])
     }
 
-    func testTheBadgeLeavesAZeroPartOut() {
-        XCTAssertEqual(ReportsBadge.text(unread: 7, decisions: 4), "7 / 4")
-        XCTAssertEqual(ReportsBadge.text(unread: 0, decisions: 4), "/ 4")
-        XCTAssertNil(ReportsBadge.text(unread: 0, decisions: 0))
+    func testTheReportsWordsLeaveAZeroPartOut() {
+        XCTAssertEqual(ReportsBadge.detail(unread: 7, decisions: 4), "7 unread · 4 decisions")
+        XCTAssertEqual(ReportsBadge.detail(unread: 0, decisions: 4), "4 decisions")
+        XCTAssertEqual(ReportsBadge.detail(unread: 0, decisions: 0), "")
     }
 
     // MARK: The store

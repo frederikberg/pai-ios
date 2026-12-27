@@ -181,6 +181,12 @@ final class AppEnvironment {
         let selfReports: SelfReportStore
         /// The words of the welcome guide and Settings → Help, and whether the guide is up.
         let help: HelpStore
+        /// The armed alarms, shared with the Alarm screen so the start screen's line follows its
+        /// changes. Startup reads with `isAtApp` false; the screen sets it while it is open.
+        let alarm: AlarmStore
+        /// The weather answer, shared with the Weather screen and read once at startup for the
+        /// start screen's status line.
+        let weather: WeatherStore
     }
 
     nonisolated private static let backendURLKey = "backendURL"
@@ -660,7 +666,13 @@ final class AppEnvironment {
                 },
                 capabilities: { [weak me] in me?.capabilities ?? .unknown }),
             selfReports: selfReports,
-            help: HelpStore(api: client, storage: Self.persistentFilterStorage(defaults))
+            help: HelpStore(api: client, storage: Self.persistentFilterStorage(defaults)),
+            alarm: {
+                let store = AlarmStore(api: client)
+                store.isAtApp = false
+                return store
+            }(),
+            weather: WeatherStore(api: client)
         )
         PlaybackController.shared.configure(
             api: client, transcript: transcript, sessions: sessions, toasts: toasts,
@@ -682,8 +694,11 @@ final class AppEnvironment {
         // installed in the view tree.
         connection.outbox.resume()
         // Todos: everything read again (so a cold start without a network still had the cache),
-        // then whatever waits is sent.
-        Task { [todos] in await todos.refresh() }
+        // then whatever waits is sent. The Today page feeds the start screen's line, as on Android.
+        Task { [todos] in
+            await todos.refresh()
+            if let page = todos.todayPage { await todos.loadPage(page) }
+        }
         // Diary entries written offline go out the same way.
         Task { [selfReports = connection.selfReports] in await selfReports.flush() }
         // Edits left on disk by the last run go out too; not awaited, since they need nothing
@@ -710,6 +725,18 @@ final class AppEnvironment {
         await connection.machines.refresh()
         await connection.staging.loadPersisted()
         await connection.notifications.refreshSummary()
+        // The start screen's status lines read these once; a store that has not answered yet
+        // gives no line rather than a wrong one.
+        Task { await connection.usage.refresh() }
+        if connection.me.capabilities.canOpenReports {
+            Task { await connection.reports.load() }
+        }
+        if connection.me.capabilities.canOpenAlarm {
+            Task { await connection.alarm.load() }
+        }
+        if connection.me.capabilities.canOpenWeather {
+            Task { await connection.weather.load() }
+        }
         // Synchronous and disk-only — no reason to make a take the user is trying to find wait on
         // anything above it. See `VoiceRecorderController.reconcileTakes()`.
         connection.voice.reconcileTakes()
