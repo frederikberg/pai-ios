@@ -10,18 +10,13 @@ struct NotificationsButton: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(NotificationCenterStore.self) private var notifications
     @Environment(\.isListBeside) private var isListBeside: Bool
-    @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
 
     private var unread: Int { notifications.unread }
 
-    /// The number is drawn only below the accessibility sizes: there the system's badge grows with
-    /// the text until it covers the bell and nothing caps it, so the icon's dot takes its place.
-    private var drawsNumber: Bool { showsCount && !typeSize.isAccessibilitySize }
-
-    private var iconName: String { unread > 0 && !drawsNumber ? "bell.badge" : "bell" }
+    private var iconName: String { unread > 0 && !showsCount ? "bell.badge" : "bell" }
 
     private var count: Text? {
-        drawsNumber ? NotificationsBadge.text(unread: unread).map { Text($0) } : nil
+        showsCount ? NotificationsBadge.text(unread: unread).map { Text($0) } : nil
     }
 
     private var spokenLabel: String { unread > 0 ? "Notifications, \(unread) unread" : "Notifications" }
