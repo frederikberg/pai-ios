@@ -702,6 +702,10 @@ final class AppEnvironment {
         // Edits left on disk by the last run go out too; not awaited, since they need nothing
         // below and nothing below needs them.
         Task { [notes = connection.notes] in await notes.resumeSync() }
+        // Todos written offline and a guest's offer cannot wait for the start screen: an app opened
+        // by a notification goes straight into its session. The gate merges this with the read the
+        // start screen asks for when it does appear.
+        Task { await refreshStartStatus() }
         // Who is signed in comes first: every call below that only the owner may make waits on
         // the answer, and a guest's request for one would be refused.
         await connection.me.refresh()
@@ -722,10 +726,6 @@ final class AppEnvironment {
         await connection.machines.refresh()
         await connection.staging.loadPersisted()
         await connection.notifications.refreshSummary()
-        // The start screen's status lines read what they show when the screen appears and when
-        // the app comes to the front over it — `refreshStartStatus()`, called from there, not
-        // from here: an iPhone keeps an app alive for days, and a line read once at launch
-        // would soon say yesterday's weather.
         // Synchronous and disk-only — no reason to make a take the user is trying to find wait on
         // anything above it. See `VoiceRecorderController.reconcileTakes()`.
         connection.voice.reconcileTakes()
