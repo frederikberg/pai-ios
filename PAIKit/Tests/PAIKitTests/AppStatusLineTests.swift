@@ -9,29 +9,39 @@ final class AppStatusLineTests: XCTestCase {
     // MARK: Sessions
 
     func testSessionsSaysHowManyWaitWhenAnyDo() {
-        let line = AppStatusLines.sessions(waitingCount: 3, latestOpenTitle: "Some title", hasLoaded: true)
+        let line = AppStatusLines.sessions(
+            [
+                makeSession(displayState: .blocked), makeSession(displayState: .blocked),
+                makeSession(displayState: .blocked), makeSession(displayState: .working, title: "Some title"),
+            ], hasLoaded: true)
         XCTAssertEqual(line?.parts.count, 1)
         XCTAssertEqual(line?.parts[0].text, "3\u{00A0}waiting on you")
         XCTAssertEqual(line?.parts[0].tone, .warn)
     }
 
     func testSessionsSaysOneWaitingWithSingularWord() {
-        let line = AppStatusLines.sessions(waitingCount: 1, latestOpenTitle: nil, hasLoaded: true)
+        let line = AppStatusLines.sessions([makeSession(displayState: .blocked)], hasLoaded: true)
         XCTAssertEqual(line?.parts[0].text, "1\u{00A0}waiting on you")
     }
 
     func testSessionsShowsLatestOpenTitleWhenNoneWait() {
-        let line = AppStatusLines.sessions(waitingCount: 0, latestOpenTitle: "Train to Hamburg", hasLoaded: true)
+        let line = AppStatusLines.sessions(
+            [
+                makeSession(displayState: .working, title: "Older", lastActivityAt: "2026-12-26T10:00:00Z"),
+                makeSession(displayState: .working, title: "Train to Hamburg", lastActivityAt: "2026-12-27T10:00:00Z"),
+                makeSession(displayState: .closed, title: "Closed", lastActivityAt: "2026-12-27T11:00:00Z"),
+            ], hasLoaded: true)
         XCTAssertEqual(line?.parts[0].text, "Train to Hamburg")
         XCTAssertEqual(line?.parts[0].tone, .plain)
     }
 
     func testSessionsGivesNoLineWhileTheListHasNotLoaded() {
-        XCTAssertNil(AppStatusLines.sessions(waitingCount: 5, latestOpenTitle: "T", hasLoaded: false))
+        XCTAssertNil(AppStatusLines.sessions([makeSession(displayState: .blocked)], hasLoaded: false))
     }
 
     func testSessionsGivesNoLineWhenNothingIsOpenAndNoneWait() {
-        XCTAssertNil(AppStatusLines.sessions(waitingCount: 0, latestOpenTitle: nil, hasLoaded: true))
+        XCTAssertNil(AppStatusLines.sessions([makeSession(displayState: .closed)], hasLoaded: true))
+        XCTAssertNil(AppStatusLines.sessions([], hasLoaded: true))
     }
 
     // MARK: Todos
@@ -216,6 +226,23 @@ final class AppStatusLineTests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    private func makeSession(
+        displayState: DisplayState, title: String? = "A session",
+        lastActivityAt: String? = "2026-12-27T10:00:00Z", hiddenAt: String? = nil
+    ) -> Session {
+        Session(
+            id: UUID().uuidString, sessionType: "default", status: .active, state: .ready,
+            blocker: nil, displayState: displayState,
+            title: title, titleLocked: nil, initialMessage: nil, sessionTokens: 0,
+            claudeSessionId: nil, idleTimeoutMinutes: nil, effectiveIdleTimeoutMinutes: nil,
+            cseId: nil, createdAt: "2026-12-27T10:00:00Z", updatedAt: "2026-12-27T10:00:00Z",
+            lastActivityAt: lastActivityAt, workingDir: nil, agent: nil, kind: nil,
+            parentSessionId: nil, subagentName: nil, subagentType: nil, subagentDescription: nil,
+            remoteControl: nil, discovered: nil, projectId: nil, phaseId: nil, projectName: nil,
+            hiddenAt: hiddenAt
+        )
+    }
 
     private func makeTodo(id: String, date: String, status: TodoStatus = .open) throws -> Todo {
         var todo = try TodosWireSamples.decode(TodosQueryAnswer.self, "query-open").todos[0]
