@@ -111,7 +111,7 @@
       "web": "graduation-cap",
       "ios": "graduationcap",
       "android": null,
-      "hue": "neutral"
+      "hue": "fuchsia"
     },
     {
       "id": "kind:supervisor",
@@ -165,7 +165,7 @@
       "web": "calendar-clock",
       "ios": "calendar.badge.clock",
       "android": "calendar_clock",
-      "hue": "neutral"
+      "hue": "sky"
     },
     {
       "id": "transfer",
@@ -301,7 +301,7 @@
       "web": "leaf",
       "ios": "leaf",
       "android": null,
-      "hue": "neutral"
+      "hue": "rose"
     },
     {
       "id": "self-report",
@@ -319,7 +319,7 @@
       "web": "footprints",
       "ios": null,
       "android": null,
-      "hue": "neutral"
+      "hue": "green"
     },
     {
       "id": "app:notes",
@@ -328,7 +328,7 @@
       "web": "sticky-note",
       "ios": "note.text",
       "android": null,
-      "hue": "neutral"
+      "hue": "amber"
     },
     {
       "id": "app:memory",
@@ -337,7 +337,7 @@
       "web": "brain",
       "ios": null,
       "android": null,
-      "hue": "neutral"
+      "hue": "violet"
     },
     {
       "id": "app:arc",
@@ -346,7 +346,7 @@
       "web": "workflow",
       "ios": "point.3.connected.trianglepath.dotted",
       "android": null,
-      "hue": "neutral"
+      "hue": "indigo"
     },
     {
       "id": "app:canteen",
@@ -355,7 +355,7 @@
       "web": "utensils-crossed",
       "ios": "fork.knife",
       "android": null,
-      "hue": "neutral"
+      "hue": "green"
     },
     {
       "id": "app:browser",
@@ -364,7 +364,7 @@
       "web": "globe",
       "ios": "globe",
       "android": null,
-      "hue": "neutral"
+      "hue": "blue"
     },
     {
       "id": "app:map",
@@ -373,7 +373,7 @@
       "web": "map",
       "ios": null,
       "android": null,
-      "hue": "neutral"
+      "hue": "teal"
     },
     {
       "id": "settings",
@@ -600,7 +600,7 @@
       "web": "message-square-warning",
       "ios": "exclamationmark.bubble",
       "android": "feedback",
-      "hue": "amber"
+      "hue": "neutral"
     },
     {
       "id": "plan-alert",
