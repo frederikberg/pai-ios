@@ -133,7 +133,7 @@ extension PaiFixtures {
     /// this corpus should be able to leak a real address into a screenshot or a committed file.
     public static let me: String = #"""
         { "identity": "owner@pai.local", "role": "owner", "user_id": "7f0c1d52-5a53-4b53-8f55-0a5a2b3c4d5e",
-          "display_name": "Owner", "allowed_session_ids": ["305df4d3-1554-4fc3-be04-39a354a9e619"] }
+          "display_name": "Sam Rivers", "allowed_session_ids": ["305df4d3-1554-4fc3-be04-39a354a9e619"] }
         """#
 
     /// `GET /api/health` — everything connected.

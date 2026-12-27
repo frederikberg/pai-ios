@@ -34,6 +34,12 @@ final class WideSplitTests: XCTestCase {
         let note = try split([.note(id: "n")])
         XCTAssertEqual(note.list, .notes)
         XCTAssertEqual(note.detail, [.note(id: "n")])
+
+        // A session started on the start screen: the list beside it, and leaving the list goes back there.
+        let started = try split([.apps, a])
+        XCTAssertEqual(started.list, .sessions)
+        XCTAssertEqual(started.detail, [a])
+        XCTAssertEqual(started.pathBeforeList(asleep: false), [.apps])
     }
 
     func testAnAppWithoutAListStandsBesideTheAppsList() throws {

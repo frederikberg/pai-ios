@@ -24,11 +24,11 @@ new-session-landing notes-filtering notifications-filter scheduler-task-push set
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
 camera-import-result me-screens session-filters new-session-usage usage-guest guest-ultrafast feedback quick-actions apps settings-owner settings-guest sleep-mode
-reminders-feed reminders-scheduler me-where todos-screens report-bar goes-along start-root session-actions app-switch arrival-banner
+reminders-feed reminders-scheduler me-where todos-screens report-bar goes-along start-root start-home session-actions app-switch arrival-banner
 encryption trainer kinds"
 # The iPad's sections, and what a run on one does when it is asked for nothing else. A phone runs
 # none of them.
-IPAD_SECTIONS="ipad-landscape ipad-portrait ipad-narrow ipad-sheets"
+IPAD_SECTIONS="ipad-start ipad-landscape ipad-portrait ipad-narrow ipad-sheets"
 
 mkdir -p artifacts
 udid="${SIM_UDID:?SIM_UDID is required}"
@@ -1158,6 +1158,38 @@ if want start-root; then
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
+# The start screen's greeting, bar, bell and tiles for the owner and a guest, light, dark and at the
+# largest text size; then the bar and its microphone really pressed, and a session started there
+# left again. `$1` goes before every picture's name.
+start_home() {
+  local side=$1 role look size flag
+  for role in owner guest; do
+    flag=()
+    [ "$role" = guest ] && flag=(-PaiFixtureRole guest)
+    for look in light dark; do
+      xcrun simctl ui "$udid" appearance "$look"
+      screenshot "${side}start-$role-$look" -PaiFixtureRoute apps "${flag[@]}"
+      curl -sS --max-time 5 "$BRIDGE/window" -o "artifacts/window-${side}start-$role-$look.json" || true
+      xcrun simctl terminate "$udid" "$bundle" || true
+    done
+    for size in extra-extra-extra-large accessibility-extra-extra-extra-large; do
+      xcrun simctl ui "$udid" content_size "$size"
+      screenshot "${side}start-$role-$size" -PaiFixtureRoute apps "${flag[@]}"
+      curl -sS --max-time 5 "$BRIDGE/window" -o "artifacts/window-${side}start-$role-$size.json" || true
+      xcrun simctl terminate "$udid" "$bundle" || true
+    done
+    xcrun simctl ui "$udid" content_size large
+  done
+}
+start_pressed() {
+  sim_uitest "$udid" StartScreenTests || fail=1
+  xcrun simctl terminate "$udid" "$bundle" || true
+}
+if want start-home; then
+  start_home ""
+  start_pressed
+fi
+
 # Which app the Apps list marks after arriving from outside: Todos opened from the start screen,
 # the arrival banner tapped, a session opened from the notification centre, then the list, which
 # must mark the Notifications (a screen pushed inside an app stays that app's); then the double tap's second tap, back to Todos. Owner and guest. Then a
@@ -1347,6 +1379,14 @@ if [ "$SIM_FAMILY" = ipad ]; then
     ipad_screen "$side-quick-actions" apps -PaiFixtureRoute quickActions
     ipad_screen "$side-weather" apps -PaiFixtureRoute weather
   }
+
+  if want ipad-start; then
+    if ipad_turn portrait; then start_home portrait-; fi
+    if ipad_turn landscape; then
+      start_home landscape-
+      start_pressed
+    fi
+  fi
 
   if want ipad-landscape && ipad_turn landscape; then
     ipad_screens landscape

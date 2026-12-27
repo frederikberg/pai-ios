@@ -923,7 +923,7 @@ extension PaiFixtures {
     /// `GET /api/me` for a guest.
     public static let meGuest: String = #"""
         { "identity": "guest@pai.local", "role": "guest", "user_id": "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
-          "display_name": "Guest", "allowed_session_ids": [] }
+          "display_name": "Anna Rivers", "allowed_session_ids": [] }
         """#
 
     /// `GET /api/sign-ins?everyone=true`: the owner's phone and browsers, a guest's phone, and one
