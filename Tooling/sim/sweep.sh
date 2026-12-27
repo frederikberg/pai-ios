@@ -1385,6 +1385,9 @@ if [ "$SIM_FAMILY" = ipad ]; then
     if ipad_turn landscape; then
       start_home landscape-
       start_pressed
+      for pressed in ask-typing ask-speaking session-opened; do
+        cp artifacts/window-landscape-start-guest-light.json "artifacts/window-start-$pressed.json" || true
+      done
     fi
   fi
 
