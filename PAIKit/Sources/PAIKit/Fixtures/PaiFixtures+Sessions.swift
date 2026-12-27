@@ -127,6 +127,42 @@ extension PaiFixtures {
         }
         """#
 
+    /// `GET /api/session-models` under `-PaiFixtureModelPicker`: the same catalogue with payers
+    /// and a Public Preview model on the Mistral API, whose training note the picker draws once
+    /// under its group rather than under every row.
+    public static let sessionModelsWithPreview: String = #"""
+        {
+          "models": [
+            { "id": "sonnet", "label": "Sonnet", "engine": "claude", "effort_levels": ["low", "medium", "high"],
+              "model_id": "claude-sonnet-5-6", "version_label": "Sonnet 5.6" },
+            { "id": "opus", "label": "Opus", "engine": "claude", "effort_levels": ["low", "medium", "high", "xhigh", "max"],
+              "model_id": "claude-opus-5-6", "version_label": "Opus 5.6" },
+            { "id": "hermes:kimi", "label": "Hermes · Kimi", "engine": "hermes", "effort_levels": [] }
+          ],
+          "default_model": "opus",
+          "fast_default_model": "sonnet",
+          "fast_default_thinking": "low",
+          "ultrafast": {
+            "default_model": "claude-haiku-5-5", "default_thinking": "none",
+            "groups": [
+              { "payer": "anthropic", "label": "Anthropic" },
+              { "payer": "infomaniak", "label": "Infomaniak" },
+              { "payer": "mistral_api", "label": "Mistral API" }
+            ],
+            "models": [
+              { "id": "claude-haiku-5-5", "provider": "anthropic", "effort_levels": ["none", "low"],
+                "label": "Haiku 5.5", "hint": "fast", "payer": "anthropic", "payer_label": "Anthropic" },
+              { "id": "google/gemma-4-31B-it", "provider": "infomaniak", "effort_levels": [],
+                "label": "Gemma 4", "hint": "simple", "payer": "infomaniak", "payer_label": "Infomaniak" },
+              { "id": "mistral/magistral-small-3-2", "provider": "mistral", "effort_levels": [],
+                "label": "Magistral Small 3.2 (Preview)", "payer": "mistral_api", "payer_label": "Mistral API",
+                "preview": true,
+                "preview_note": "On the Mistral API, Mistral may train on what is sent to a Preview model, whatever your privacy setting." }
+            ]
+          }
+        }
+        """#
+
     // MARK: - Identity and health
 
     /// `GET /api/me`. `identity` is a synthetic value, not a real one — nothing about

@@ -757,6 +757,13 @@ if want guest-ultrafast; then
   fact_assert guest-new-ultrafast creditBadge "Ultra-fast: 83% used this month"
   fact_assert guest-new-ultrafast newSessionType ultrafast
   guest_done
+  # The ultra-fast model picker with a Preview model on the Mistral API: its training note
+  # stands once under the group, not under every row that carries it.
+  guest_screen guest-ultrafast-picker -PaiFixtureRoute createSession -PaiFixtureNewSessionType ultrafast \
+    -PaiFixtureModelPicker
+  fact_assert guest-ultrafast-picker modelPreviewNotes \
+    "On the Mistral API, Mistral may train on what is sent to a Preview model, whatever your privacy setting."
+  guest_done
   guest_screen guest-new-chat -PaiFixtureRoute createSession -PaiFixtureNewSessionType ultrafast -PaiFixtureUltrafastOff
   fact_assert guest-new-chat newSessionType ns-anna
   guest_done

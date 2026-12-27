@@ -264,6 +264,10 @@
                     return Data()
                 }
             }
+            // The model picker's screenshot reads a catalogue with a Preview model on it.
+            if method == "GET", path == "/api/session-models", PaiFixtureLaunch.modelPicker(arguments: arguments) {
+                return Match(status: 200) { PaiFixtures.data(PaiFixtures.sessionModelsWithPreview) }
+            }
             guard let fixture = routes.first(where: { $0.method == method && $0.matches(path) }) else {
                 let detail = "no fixture route for \(method) \(path)"
                 return Match(status: 404) { Data("{\"detail\":\"\(detail)\"}".utf8) }

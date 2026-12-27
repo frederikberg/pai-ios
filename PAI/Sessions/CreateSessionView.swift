@@ -121,6 +121,12 @@ struct CreateSessionView: View {
             .onChange(of: vibeAccount.signInRevision) { Task { await createSession?.reloadModels() } }
             #if DEBUG
                 .task { await autoCreate() }
+                .task {
+                    // `-PaiFixtureModelPicker`: the picker open over this screen, for its
+                    // screenshot; the catalogue it reads carries a Preview model.
+                    guard PaiFixtureLaunch.isEnabled(), PaiFixtureLaunch.modelPicker() else { return }
+                    isPresentingModelPicker = true
+                }
             #endif
     }
 
