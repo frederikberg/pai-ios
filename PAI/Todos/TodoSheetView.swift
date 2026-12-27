@@ -193,7 +193,7 @@ struct TodoScreen: View {
         guard let todo else { return "" }
         let fields = editing(todo)
         let set = TodoAddChip.setBlockFields(fields.values, today: today, listName: nil)
-        let chips = TodoAddChip.fields(fields.values, today: today, listName: nil).filter { $0.kind != "desk" }
+        let chips = TodoAddChip.blockChips(fields.values, today: today, listName: nil).filter { $0.kind != "desk" }
         let names = set.map(\.rawValue).sorted().joined(separator: ",")
         return "set=\(names) chips=\(chips.count) canEdit=\(fields.canEdit)"
     }
@@ -206,9 +206,9 @@ struct TodoScreen: View {
         return store.todos[parentId]?.title ?? parentTitle
     }
 
-    /// The bar names the todo's list with its number small beside it, as the web prints the pair;
-    /// the number is no longer the bold title. A tap on the list's name opens the list and desk
-    /// picker while the todo may be edited; the number stays copyable from the More menu.
+    /// The bar names the todo's list with its number small beside it, as the web prints the pair.
+    /// A tap on the list's name opens the list and desk picker while the todo may be edited; the
+    /// number stays copyable from the More menu.
     private var heading: some View {
         VStack(spacing: 0) {
             HStack(spacing: 5) {
@@ -408,9 +408,9 @@ struct TodoScreen: View {
     /// The add sheet's block, holding this todo.
     private func block(_ todo: Todo) -> some View {
         let fields = editing(todo)
-        let chips = TodoAddChip.fields(fields.values, today: today, listName: nil).filter { $0.kind != "desk" }
+        let chips = TodoAddChip.blockChips(fields.values, today: today, listName: nil).filter { $0.kind != "desk" }
         // A set field stands as its chip and keeps no rail button; an empty one keeps its button.
-        // Both rows read the one set TodoAddChip.setBlockFields derives from the chips themselves.
+        // Both rows read the one set TodoAddChip.setBlockFields derives from the block's chips.
         let hiddenPickers = Set(
             TodoAddChip.setBlockFields(fields.values, today: today, listName: nil).map {
                 TodoPicker(blockField: $0)

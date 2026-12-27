@@ -107,7 +107,6 @@ struct TodoFieldChip: View {
     /// the field's picker and a VoiceOver name of field and value. Off for the add sheet's chips.
     var asFieldLabel = false
     let onTap: () -> Void
-
     private var label: String { chip.kind == "tag" ? "#" + TodoIdentity.tagLeaf(chip.label) : chip.label }
 
     private var color: TodoColor? { chip.color ?? (chip.kind == "tag" ? tagColor(chip.label) : nil) }
@@ -140,15 +139,28 @@ struct TodoFieldChip: View {
 
     var body: some View {
         if asFieldLabel {
-            face
-                .accessibilityHidden(true)
-                .overlay(alignment: .top) { fieldLabelTarget }
+            // The face itself is the button's label, padded out to a 44-point target with a
+            // content shape that hit-tests the padding; the same padding, negative, outside the
+            // button keeps the flow layout measuring the face alone, so the row keeps its look.
+            Button(action: onTap) {
+                face
+                    .padding(.vertical, Self.labelTargetPadding)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, -Self.labelTargetPadding)
+            .accessibilityLabel(fieldAccessibilityText)
+            .accessibilityHint(fieldAccessibilityHint)
         } else {
             Button(action: onTap) { face }
                 .buttonStyle(.plain)
                 .accessibilityLabel(accessibilityText)
         }
     }
+
+    /// How far the face is padded out above and below to reach a 44-point target: the face is
+    /// about 26 points tall, so ten points on each side.
+    private static let labelTargetPadding: CGFloat = 10
 
     /// The chip's look, with no button around it: what the flow layout measures, so a bigger
     /// target never makes the row look taller.
@@ -174,19 +186,6 @@ struct TodoFieldChip: View {
                     PaiPalette.Semantic.borderDefault, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             }
         }
-    }
-
-    /// The target over the small capsule: 44 points tall from the chip's top, overflowing downward
-    /// into the row's own space; where two rows' targets overlap, the lower row is drawn later and
-    /// wins, so a tap lands on the chip under the finger.
-    private var fieldLabelTarget: some View {
-        Button(action: onTap) {
-            Rectangle().fill(Color.clear)
-        }
-        .frame(height: 44)
-        .contentShape(Rectangle())
-        .accessibilityLabel(fieldAccessibilityText)
-        .accessibilityHint(fieldAccessibilityHint)
     }
 
     /// The field a chip stands for, as VoiceOver names it.
