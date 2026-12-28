@@ -296,7 +296,7 @@ final class WorkStepsController: TranscriptListController {
         }
         if edgeFollow.isPinned { stretch = stretch.reachingEnd(of: ids) }
         let newRows = measuredRows()
-        guard newRows != rows else { return fit() }
+        guard newRows != rows || isDrawnWithAnother else { return fit() }
         isApplyingRows = true
         defer { isApplyingRows = false }
         if edgeFollow.isPinned {
