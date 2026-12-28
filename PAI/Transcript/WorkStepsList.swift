@@ -90,7 +90,7 @@ final class WorkStepsController: TranscriptListController {
     private enum Landing {
         case start
         case end
-        case place(TranscriptRowPosition)
+        case place(TranscriptWidthPlace.Row, TranscriptWidthPlace)
         case target(WorkStepsState.Target)
     }
 
@@ -100,7 +100,7 @@ final class WorkStepsController: TranscriptListController {
         if let left = state.place, left.visit == shown?.visit {
             switch left.place {
             case .end: return .end
-            case .at(let position): return .place(position)
+            case .at(let row, let way): return .place(row, way)
             }
         }
         return state.isFollowing ? .end : .start
@@ -112,7 +112,7 @@ final class WorkStepsController: TranscriptListController {
         switch landing {
         case .start: stretch = .atStart(of: ids)
         case .end: stretch = .atEnd(of: ids)
-        case .place(let position): stretch = stretch.showing(abs(position.messageId), of: ids)
+        case .place(let row, _): stretch = stretch.showing(abs(row.id), of: ids)
         case .target(let target):
             stretch = stretch.showing(target.messageId, of: ids)
             if let hit = target.hit { revealed.insert(RevealKey(messageId: hit.messageId, cardIndex: hit.cardIndex)) }
@@ -138,9 +138,9 @@ final class WorkStepsController: TranscriptListController {
         case .end:
             follow(true)
             scrollToEnd()
-        case .place(let position):
+        case .place(let row, let way):
             follow(false)
-            if let top = layout.offsetTop(forRowId: position.messageId) { scrollTo(top - CGFloat(position.offset)) }
+            comeTo((row, way))
         case .target(let target):
             follow(false)
             held = target
@@ -148,6 +148,7 @@ final class WorkStepsController: TranscriptListController {
             if target.isLink { beginDeepLinkHighlight(for: target.messageId) }
         }
         hasLanded = true
+        noteSize()
         notePlace()
         fit()
     }
@@ -367,14 +368,12 @@ final class WorkStepsController: TranscriptListController {
     // MARK: - The reader
 
     private func notePlace() {
-        guard hasLanded, let visit = shown?.visit else { return }
+        // A list on its way out gets other sizes too, and where those move it is no place to come back to.
+        guard hasLanded, isSettled, let visit = shown?.visit else { return }
         if edgeFollow.isPinned {
             state.place = (visit, .end)
-        } else if let top = topVisibleRowId(), let offset = layout.offsetTop(forRowId: top) {
-            state.place = (
-                visit,
-                .at(TranscriptRowPosition(messageId: top, offset: Double(offset - collectionView.contentOffset.y)))
-            )
+        } else if let kept = placeToKeep(among: Set(rows.map(\.id))) {
+            state.place = (visit, .at(kept.row, kept.way))
         }
     }
 

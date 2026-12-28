@@ -77,7 +77,8 @@ public final class WorkStepsState {
     /// Where a reader is in a list of steps.
     public enum Place: Equatable, Sendable {
         case end
-        case at(TranscriptRowPosition)
+        /// At this row, and what leads back to where it was at another width.
+        case at(TranscriptWidthPlace.Row, TranscriptWidthPlace)
     }
 
     /// The steps shown; `nil` while none are open.
