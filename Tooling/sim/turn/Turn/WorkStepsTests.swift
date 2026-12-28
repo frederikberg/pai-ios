@@ -197,7 +197,7 @@ final class WorkStepsTests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         XCTAssertTrue(eventually { lines.count == 0 })
         shot("pressed-look")
-        app.collectionViews.firstMatch.swipeDown()
+        app.collectionViews["transcript-list"].firstMatch.swipeDown()
         back.tap()
         XCTAssertTrue(
             app.collectionViews["work-steps-list"].waitForExistence(timeout: 5), "the steps did not come back")
