@@ -11,6 +11,7 @@ struct NoteEditorScreen: View {
     @Environment(NotesBrowseStore.self) private var browse
     @Environment(ToastCenter.self) private var toasts
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isListBeside) private var isListBeside: Bool
 
     /// How many tabs have this note open, for the header. Created with the screen so its client id
     /// stays one per open editor.
@@ -22,7 +23,7 @@ struct NoteEditorScreen: View {
     /// that comes from and why only the toggle below writes it back.
     @State private var isPreviewing: Bool
     /// Also gate the editor's own focus while either is presented — see
-    /// `NoteEditorSurface/isCoveredBySheet`. Neither sheet resigns the editor on its own, and a
+    /// `isCoveredBySheet`. Neither sheet resigns the editor on its own, and a
     /// store update the sheet triggers (its own reload, most commonly) rebuilds this screen and
     /// would otherwise hand the editor its first-responder status straight back.
     @State private var isShowingTools = false
@@ -202,7 +203,7 @@ struct NoteEditorScreen: View {
                     noteID: noteID, text: { [notes, noteID] in notes.text(for: noteID) ?? "" },
                     revision: notes.externalRevision(for: noteID),
                     handle: editorHandle, jump: jump,
-                    highlight: highlight, isCoveredBySheet: isShowingTools || isShowingActions,
+                    highlight: highlight, isCoveredBySheet: isCoveredBySheet,
                     onChange: { notes.write(id: noteID, text: $0) })
             }
         } else if notes.unavailableOffline.contains(noteID) {
@@ -263,6 +264,11 @@ struct NoteEditorScreen: View {
                 },
                 onDiscard: { confirmingDiscard = true })
         }
+        // The marks before it come and go; the buttons from here on keep their places. The text needs
+        // no saving first: leaving the screen flushes it.
+        if !isListBeside {
+            ToolbarItem(placement: .topBarTrailing) { AppsButton() }
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Button {
                 // Flushed first, so what the preview renders is what was actually typed rather
@@ -296,6 +302,11 @@ struct NoteEditorScreen: View {
             .accessibilityLabel("Note actions")
             .accessibilityIdentifier("open-note-actions")
         }
+    }
+
+    /// A sheet of this screen's own, or the Apps list, stands over the editor.
+    private var isCoveredBySheet: Bool {
+        isShowingTools || isShowingActions || environment.appPlaces.isShowingApps
     }
 
     /// Hand the store whatever the text view holds, then save it.

@@ -38,7 +38,8 @@ public enum TranscriptRowMetrics {
     /// Time is a separator between stretches of a session rather than a column beside every row: a
     /// fixed gutter costs its width on every single row, on the narrowest screen, to answer a
     /// question a reader asks a few times a session. One line every several minutes costs almost
-    /// nothing and reads better, and what it gives back is the width itself.
+    /// nothing and reads better, and what it gives back is the width itself. A prompt and a reply
+    /// carry their own time in room they have anyway, which is no part of a row's height.
     public static let timeSeparatorPadding: Double = 6
 
     // MARK: - A line of folded work

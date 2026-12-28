@@ -1,13 +1,16 @@
 import PAIKit
 import SwiftUI
 
-/// The control under every assistant reply that reads it aloud. Always drawn for a reply with
+/// The control under every assistant reply that reads it aloud, with the time the reply was written
+/// beside it. Always drawn for a reply with
 /// something to read (its height is part of the measured row, so switching playback on never moves
 /// a row), and fixed in height: `TranscriptRowMetrics.listenChipHeight`.
 struct ListenChip: View {
     let sessionId: String
     let messageId: Int
     let content: String
+
+    @Environment(\.transcriptMessageTime) private var time: String?
 
     private var controller: PlaybackController { .shared }
 
@@ -40,6 +43,14 @@ struct ListenChip: View {
             .buttonStyle(.plain)
             .accessibilityLabel(accessibilityLabel(current: current))
             .accessibilityIdentifier("listen-chip")
+            if let time {
+                Text(time)
+                    .font(PaiTypography.caption.font)
+                    .monospacedDigit()
+                    .foregroundStyle(PaiPalette.Semantic.textFaint)
+                    .lineLimit(1)
+                    .accessibilityLabel("Written at \(time)")
+            }
             Spacer(minLength: 0)
         }
         .frame(height: TranscriptRowMetrics.listenChipHeight)
