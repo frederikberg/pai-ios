@@ -166,19 +166,33 @@ struct WorkStepsPanel: View {
         }
     }
 
+    /// At the accessibility sizes the word would cover a third of the steps: the arrow alone, as on the
+    /// conversation's own way to its end.
+    @ViewBuilder
+    private var latestFace: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            Image(systemName: "arrow.down")
+                .font(.system(size: 16, weight: .semibold))
+                .frame(width: 36, height: 36)
+        } else {
+            Label("Latest", systemImage: "arrow.down")
+                .font(PaiTypography.captionEmphasized.font)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+        }
+    }
+
     private var latestButton: some View {
         Button {
             state.followLatest()
         } label: {
-            Label("Latest", systemImage: "arrow.down")
-                .font(PaiTypography.captionEmphasized.font)
+            latestFace
                 .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
                 .background(PaiPalette.primary500, in: Capsule())
                 .shadow(radius: 3)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Latest")
         .padding(.trailing, 16)
         .padding(.bottom, 8)
         .accessibilityHint("Goes to the newest step and follows along")
