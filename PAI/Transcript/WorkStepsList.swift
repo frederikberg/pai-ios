@@ -156,7 +156,7 @@ final class WorkStepsController: TranscriptListController {
     private var pendingLanding: Landing?
 
     override func widthChanged() {
-        if let landing = pendingLanding { land(at: landing) } else { remeasure() }
+        if let landing = pendingLanding { land(at: landing) } else { remeasure(atNewWidth: true) }
     }
 
     /// As the conversation lands on a hit: a third of the way down.
@@ -283,14 +283,16 @@ final class WorkStepsController: TranscriptListController {
 
     override var holdsAnchorThroughReload: Bool { true }
 
-    override func remeasure() {
+    override func remeasure() { remeasure(atNewWidth: false) }
+
+    private func remeasure(atNewWidth isNewWidth: Bool) {
         guard shown != nil, measurementWidth() > 0, hasLanded else { return }
         guard !isApplyingRows else {
             hasPendingRecompute = true
             Task { [weak self] in
                 guard let self, self.hasPendingRecompute else { return }
                 self.hasPendingRecompute = false
-                self.remeasure()
+                self.remeasure(atNewWidth: isNewWidth)
             }
             return
         }
@@ -311,6 +313,11 @@ final class WorkStepsController: TranscriptListController {
                 self.scrollToBottom(animated: true)
                 self.fit()
             }
+        } else if isNewWidth {
+            applyAtNewWidth(newRows)
+            if let held { scroll(to: held) }
+            notePlace()
+            fit()
         } else {
             let staying = firstVisibleRowId(among: Set(newRows.map(\.id)))
             let anchor = staying.flatMap { id in layout.offsetTop(forRowId: id).map { (id: id, offsetTop: $0) } }
@@ -372,6 +379,7 @@ final class WorkStepsController: TranscriptListController {
     }
 
     override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        noteStanding()
         guard hasLanded, !isApplyingRows else { return }
         let reachesEnd = stretch.extent(in: ids).upperBound == ids.count
         edgeFollow.recordDistanceFromBottom(

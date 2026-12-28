@@ -130,8 +130,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
     private var beforeWidthChange: Standing?
     /// Where a change of view put the reader, and the offset that made: put there again when the width
     /// that goes with the view comes after it. Gone once they move.
-    private var placed: (landing: TranscriptViewLanding, offset: CGFloat)?
-    private var laidOutHeight: CGFloat = 0
+    private var placed: (landing: TranscriptViewLanding, offset: CGFloat, window: CGSize?)?
     /// What a change to the full view cut off the loaded window, for the conversation to have back.
     private var setAside: TranscriptStretch?
     /// What the session's turn is doing, which the line nothing follows yet says; `nil` while nobody knows.
@@ -441,22 +440,21 @@ final class TranscriptCollectionViewController: TranscriptListController {
             beforeWidthChange = standing()
             Task { [weak self] in self?.beforeWidthChange = nil }
         }
-        if let landing = placedLanding {
+        if let landing = placedLanding, placed?.window == view.window?.bounds.size {
             recomputeRows(applying: .viewChange(landing))
         } else {
-            // A width change re-wraps every block; the whole window is re-measured and the
-            // reader's own position is corrected by the anchor delta rather than lost.
-            recomputeRows(applying: .compensateFromTopVisibleRow)
+            // The device was turned, or the window took another size: that is no part of the change of view.
+            placed = nil
+            recomputeRows(applying: .newWidth)
         }
     }
 
-    /// After a change of view that takes another width the composer wraps its words anew, a moment later: a
-    /// reader who came to the end stays there while the list takes the height that is left.
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        guard view.bounds.height != laidOutHeight else { return }
-        laidOutHeight = view.bounds.height
-        if holdController.isActive, case .following? = placedLanding { reassertHoldIfNeeded() }
+    /// The keyboard comes or goes, the composer grows or wraps its words anew: a reader at the end stays
+    /// there while the list takes the height that is left. Not under a finger, which moves the list itself.
+    override func heightChanged() {
+        guard !rows.isEmpty, edgeFollow.isPinned, !collectionView.isTracking, !collectionView.isDecelerating
+        else { return }
+        if !reassertHoldIfNeeded() { keepEnd() }
     }
 
     /// The reader's position is what is on screen as the screen starts to leave. The transition
@@ -805,9 +803,11 @@ final class TranscriptCollectionViewController: TranscriptListController {
     // MARK: - Row measurement
 
     private enum UpdateIntent {
-        /// A prepend, an expand/collapse, or a width/Dynamic-Type change — anything that can move
+        /// A prepend, an expand/collapse, or a Dynamic-Type change — anything that can move
         /// content above the reader. Corrected by the delta the current top-visible row moved.
         case compensateFromTopVisibleRow
+        /// The list took another width, so every row wraps anew — see ``applyAtNewWidth(_:)``.
+        case newWidth
         /// New content arrived (SSE). Sticks to the bottom only if the latch says the reader was
         /// already following; otherwise nothing above the fold moves, so nothing is corrected.
         case stickToBottomIfPinned
@@ -1519,6 +1519,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
                     holdController.begin(.bottom)
                 }
             }
+            noteSize()
             // The restore is written; from here a scroll is the reader's position.
             Self.positions.finishLanding(sessionId: sessionID)
             updateJumpToLatestVisibility()
@@ -1526,6 +1527,14 @@ final class TranscriptCollectionViewController: TranscriptListController {
 
         case .viewChange(let landing):
             applyViewChange(newRows, landing: landing)
+            onSettled?()
+
+        case .newWidth:
+            applyAtNewWidth(newRows)
+            UIView.performWithoutAnimation {
+                if reassertHoldIfNeeded() { noteHeldPlace() }
+            }
+            updateJumpToLatestVisibility()
             onSettled?()
 
         case .compensateFromTopVisibleRow:
@@ -1695,7 +1704,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
             scrollToBottom(animated: false)
             holdController.begin(.bottom)
         }
-        placed = (landing, collectionView.contentOffset.y)
+        placed = (landing, collectionView.contentOffset.y, view.window?.bounds.size)
         if let landedLine { beginDeepLinkHighlight(for: landedLine) } else { clearDeepLinkHighlight() }
         updateJumpToLatestVisibility()
     }
@@ -1834,6 +1843,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
     // MARK: - UIScrollViewDelegate (via UICollectionViewDelegate)
 
     override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        noteStanding()
         recordCurrentAnchor()
         let distance = maxContentOffsetY() - scrollView.contentOffset.y
         edgeFollow.recordDistanceFromBottom(
