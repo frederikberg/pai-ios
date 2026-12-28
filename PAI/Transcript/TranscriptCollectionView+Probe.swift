@@ -147,7 +147,7 @@
                     ScreenSwitch(
                         from: from, there: there, back: place(), width: width, widthThere: widthThere,
                         widthBack: measurementWidth(), keptMessage: kept?.messageId, keptMoved: keptMoved,
-                        backMoved: from.isFollowing ? nil : moved ?? .greatestFiniteMagnitude,
+                        backMoved: from.isFollowing ? nil : moved ?? Double.greatestFiniteMagnitude,
                         endDistance: Double(maxContentOffsetY() - collectionView.contentOffset.y)))
                 if looking { steps.close() }
                 await settle()

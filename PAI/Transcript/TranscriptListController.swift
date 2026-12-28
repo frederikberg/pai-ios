@@ -62,6 +62,22 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
 
     var rows: [TranscriptRow] = []
 
+    /// What cells are drawn with beside the row itself. Another one of these draws every cell again.
+    struct DrawnWith: Equatable {
+        let width: Double
+        let environment: MeasurementEnvironment
+        let revealed: Set<RevealKey>
+    }
+    /// What the rows as they are now were applied with.
+    private var drawnWith: DrawnWith?
+    /// Whether the rows are to be drawn again even where they stayed the same.
+    var isDrawnWithAnother: Bool { drawnWith != currentlyDrawnWith }
+    private var currentlyDrawnWith: DrawnWith {
+        DrawnWith(width: measurementWidth(), environment: currentEnvironment(), revealed: revealed)
+    }
+    /// How many rows beyond the screen the list may keep cells ready for.
+    private static let rowsKeptReady = 60
+
     /// One card the reader has opened, identified the same way a search hit identifies itself.
     struct RevealKey: Hashable {
         let messageId: Int
@@ -261,13 +277,47 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
         reconfigureVisibleCells()
     }
 
-    /// Forces every visible cell to redraw with whatever it should show right now — search
+    /// Forces every cell to redraw with whatever it should show right now — search
     /// highlighting turning on or off, or the deep-link ring beginning or fading. Shared by both
     /// rather than each keeping its own copy, since a cell's `UIHostingConfiguration` closure
     /// (`cellForItemAt`) already reads every one of these flags fresh on every call.
     func reconfigureVisibleCells() {
-        let visible = collectionView.indexPathsForVisibleItems
-        if !visible.isEmpty { collectionView.reconfigureItems(at: visible) }
+        let cells = existingCells()
+        if !cells.isEmpty { collectionView.reconfigureItems(at: cells) }
+    }
+
+    /// The cells on screen and those kept ready around it: made ahead of a scroll, or scrolled off and
+    /// brought back without being asked for again.
+    private func existingCells() -> [IndexPath] {
+        let visible = collectionView.indexPathsForVisibleItems.map(\.item)
+        guard let first = visible.min(), let last = visible.max() else { return [] }
+        let from = max(0, first - Self.rowsKeptReady)
+        let to = min(rows.count, last + 1 + Self.rowsKeptReady)
+        guard from < to else { return [] }
+        return (from..<to).map { IndexPath(item: $0, section: 0) }
+            .filter { collectionView.cellForItem(at: $0) != nil }
+    }
+
+    /// The cells that show something else than their row says now. `before` finds the row a cell was drawn
+    /// from, or `nil` for a row that is new and whose cell was just made.
+    private func outdatedCells(isRedrawn: Bool, before: (Int) -> TranscriptRow?) -> [IndexPath] {
+        existingCells().filter { path in
+            guard let drawn = before(path.item) else { return false }
+            return isRedrawn || drawn != rows[path.item]
+        }
+    }
+
+    /// Draws the cells whose rows changed under an update that moved, added or removed others: the update
+    /// itself asks only for the new ones. Straight into the cells, as an update of its own would run into
+    /// the animation of the one before.
+    private func drawOutdatedCells(isRedrawn: Bool, before: (Int) -> TranscriptRow?) {
+        for path in outdatedCells(isRedrawn: isRedrawn, before: before) {
+            guard let cell = collectionView.cellForItem(at: path) else { continue }
+            draw(rows[path.item], in: cell)
+            #if DEBUG
+                passCost.redrawn += 1
+            #endif
+        }
     }
 
     // MARK: - Row measurement
@@ -520,7 +570,9 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
     /// block is the documented contract and makes the arithmetic true whether or not the cache was
     /// fresh.
     func applyDelta(_ newRows: [TranscriptRow], completion: (() -> Void)?) {
-        let oldCount = rows.count
+        let oldRows = rows
+        let oldCount = oldRows.count
+        let isRedrawn = isDrawnWithAnother
         let delta = RowDelta.compute(old: rows.map(\.id), new: newRows.map(\.id))
         // `oldCount` is this controller's own bookkeeping (`rows.count` before the update it
         // describes) — not UIKit's, which tracks its own item count from the data source at its
@@ -556,8 +608,8 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
             // Row ids are unchanged — an id-based diff cannot distinguish "same rows, new
             // heights or content" (an expand/collapse toggle, a width or Dynamic Type change, a
             // streamed edit to the last loaded message) from a true no-op, so this branch always
-            // runs for those. `reconfigureItems(at:)` re-runs `cellForItemAt` for the cells
-            // currently mounted, which is what actually redraws a card's content —
+            // runs for those. `reconfigureItems(at:)` re-runs `cellForItemAt` for the cells whose
+            // rows changed, which is what actually redraws a card's content —
             // `invalidateLayout()` alone only re-applies frames, since `UIHostingConfiguration`
             // rebuilds on assignment, not on a size change.
             //
@@ -569,12 +621,12 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
             // exceptions. `layoutIfNeeded()` forces the new layout's `prepare()` to run
             // synchronously, in the same run-loop turn, so the anchor's new offset can be read and
             // the same delta correction applied directly.
-            let visible = collectionView.indexPathsForVisibleItems
-            if !visible.isEmpty {
-                collectionView.reconfigureItems(at: visible)
+            let outdated = outdatedCells(isRedrawn: isRedrawn) { oldRows[$0] }
+            if !outdated.isEmpty {
+                collectionView.reconfigureItems(at: outdated)
             }
             #if DEBUG
-                passCost.redrawn += visible.count
+                passCost.redrawn += outdated.count
             #endif
             let anchor = layout.pendingAnchor
             layout.pendingAnchor = nil
@@ -594,6 +646,7 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
                 self.commitRows(newRows)
                 collectionView.insertItems(at: indexPaths)
             }) { _ in completion?() }
+            drawOutdatedCells(isRedrawn: isRedrawn) { $0 < oldCount ? oldRows[$0] : nil }
 
         case .prepended(let count):
             let indexPaths = (0..<count).map { IndexPath(item: $0, section: 0) }
@@ -601,6 +654,7 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
                 self.commitRows(newRows)
                 collectionView.insertItems(at: indexPaths)
             }) { _ in completion?() }
+            drawOutdatedCells(isRedrawn: isRedrawn) { $0 >= count ? oldRows[$0 - count] : nil }
 
         case .headRemoved(let count):
             let indexPaths = (0..<count).map { IndexPath(item: $0, section: 0) }
@@ -608,6 +662,7 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
                 self.commitRows(newRows)
                 collectionView.deleteItems(at: indexPaths)
             }) { _ in completion?() }
+            drawOutdatedCells(isRedrawn: isRedrawn) { oldRows[$0 + count] }
 
         case .tailReplaced(let commonPrefix, let removed, let inserted):
             // Deletes index into the OLD list and inserts into the NEW one, which is exactly
@@ -622,6 +677,7 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
                 if !deletes.isEmpty { collectionView.deleteItems(at: deletes) }
                 if !inserts.isEmpty { collectionView.insertItems(at: inserts) }
             }) { _ in completion?() }
+            drawOutdatedCells(isRedrawn: isRedrawn) { $0 < commonPrefix ? oldRows[$0] : nil }
 
         case .replaced:
             // Same reasoning as the count-mismatch fallback above: this reload discards whatever
@@ -656,6 +712,7 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
     func commitRows(_ newRows: [TranscriptRow]) {
         rows = newRows
         layout.rows = newRows.map { TranscriptLayout.Row(id: $0.id, height: $0.height) }
+        drawnWith = currentlyDrawnWith
     }
 
     /// One immediate write by the app itself, within what there is to scroll.
@@ -783,13 +840,17 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
         cell.contentView.clipsToBounds = true
         cell.clipsToBounds = true
         guard indexPath.item < rows.count else { return cell }
-        let row = rows[indexPath.item]
+        draw(rows[indexPath.item], in: cell)
+        return cell
+    }
+
+    private func draw(_ row: TranscriptRow, in cell: UICollectionViewCell) {
         #if DEBUG
             drawnRows[ObjectIdentifier(cell)] = row
         #endif
         if case .work = row.content {
             configure(cell, asLine: row)
-            return cell
+            return
         }
         // Weak throughout: `contentConfiguration` is retained by the cell, which the collection
         // view pools and keeps around off-screen — a strong `self` here would keep this
@@ -817,10 +878,9 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
             }
         }
         .margins(.all, 0)
-        return cell
     }
 
-    func configure(_ cell: UICollectionViewCell, asLine row: TranscriptRow) {
+    private func configure(_ cell: UICollectionViewCell, asLine row: TranscriptRow) {
         cell.contentConfiguration = UIHostingConfiguration { [weak self] in
             if let self, let line = self.workLine(row) {
                 // Its own identity: a line keeps how long its words have stood, and a pooled cell goes
