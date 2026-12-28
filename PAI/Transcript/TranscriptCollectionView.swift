@@ -79,8 +79,14 @@ final class TranscriptCollectionViewController: TranscriptListController {
     private let onPullBackIntoComposer: () -> Void
     /// Opens "From this message" for a message; `nil` while the session does not offer it. Set
     /// again by the screen's `updateUIViewController`, since the session may only get its
-    /// conversation after the transcript opens; rows already drawn keep what they had.
-    var onForkMessage: ((Int) -> Void)?
+    /// conversation after the transcript opens; the cells then draw it too, once the screen that sets it
+    /// is updated.
+    var onForkMessage: ((Int) -> Void)? {
+        didSet {
+            guard (onForkMessage == nil) != (oldValue == nil), isViewLoaded else { return }
+            Task { [weak self] in self?.reconfigureVisibleCells() }
+        }
+    }
     /// Owns the same `Authorization` header every other transport applies, per
     /// `PaiRequestFactory`'s own doc comment. `PaiApiClient` keeps its own copy private, so the
     /// stream needs one passed in rather than reached for through the client.
@@ -110,6 +116,21 @@ final class TranscriptCollectionViewController: TranscriptListController {
     /// id, and what the next fold goes on from.
     private var folded: Conversation?
     private var viewSwitch = TranscriptViewSwitch()
+    /// Where the reader stands, read off the rows on screen.
+    private struct Standing {
+        let isFollowing: Bool
+        let top: TranscriptRowPosition?
+        let readable: [TranscriptRowPosition]
+    }
+    /// Where the reader stood when the view was asked to change, which it does a moment later.
+    private var leaving: Standing?
+    /// Where they stood before the list took another width, for a change of view asked for in the same
+    /// turn of the run loop: on a wide iPad the two come together, in either order, and rows wrapped anew
+    /// can push the row at the top off the screen.
+    private var beforeWidthChange: Standing?
+    /// Where a change of view put the reader, and the offset that made: put there again when the width
+    /// that goes with the view comes after it. Gone once they move.
+    private var placed: (landing: TranscriptViewLanding, offset: CGFloat)?
     /// What a change to the full view cut off the loaded window, for the conversation to have back.
     private var setAside: TranscriptStretch?
     /// What the session's turn is doing, which the line nothing follows yet says; `nil` while nobody knows.
@@ -413,6 +434,14 @@ final class TranscriptCollectionViewController: TranscriptListController {
             // The bootstrap already resolved a restore target before this ever ran — see
             // `pendingInitialLoad`'s doc comment.
             recomputeRows(applying: .initialLoad(target))
+            return
+        }
+        if beforeWidthChange == nil {
+            beforeWidthChange = standing()
+            Task { [weak self] in self?.beforeWidthChange = nil }
+        }
+        if let landing = placedLanding {
+            recomputeRows(applying: .viewChange(landing))
         } else {
             // A width change re-wraps every block; the whole window is re-measured and the
             // reader's own position is corrected by the anchor delta rather than lost.
@@ -825,6 +854,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
         let environment = MeasurementEnvironment(
             sizeCategoryToken: traitCollection.preferredContentSizeCategory.rawValue)
         let metrics = Self.layoutMetrics(for: environment)
+        let hasRoomChanged = makeRoomForJumpButton()
         let revealedByMessage = revealedCardsByMessage()
         let calendar = Calendar.current
 
@@ -902,13 +932,23 @@ final class TranscriptCollectionViewController: TranscriptListController {
         #if DEBUG
             let applyBegan = CACurrentMediaTime()
         #endif
-        apply(newRows, intent: intent, onSettled: onSettled)
+        apply(newRows, intent: intent, hasRoomChanged: hasRoomChanged, onSettled: onSettled)
         #if DEBUG
             passCost.passes += 1
             passCost.buildMs += (applyBegan - passBegan) * 1000
             passCost.applyMs += (CACurrentMediaTime() - applyBegan) * 1000
         #endif
         continuePagingIfFolded()
+    }
+
+    /// Where newer messages are not loaded the button that leads to them stays, also at the end of what is:
+    /// in the conversation that end is often a line, whose time and arrow the button would stand on. Returns
+    /// whether the list is to be laid out anew.
+    private func makeRoomForJumpButton() -> Bool {
+        let room: CGFloat = conversation != nil && store.window(for: sessionID).hasNewer ? 60 : 12
+        guard room != layout.bottomInset else { return false }
+        layout.bottomInset = room
+        return true
     }
 
     private func workRow(_ row: ConversationRow, at index: Int, metrics: MessageLayoutMetrics) -> TranscriptRow {
@@ -1265,7 +1305,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
     @discardableResult
     private func beginJump() -> Int {
         jumpToken += 1
-        viewSwitch.forget()
+        forgetPlace()
         holdController.release()
         edgeFollow = EdgeFollowLatch(isPinned: false)
         return jumpToken
@@ -1411,7 +1451,9 @@ final class TranscriptCollectionViewController: TranscriptListController {
 
     // MARK: - Applying a new row list
 
-    private func apply(_ newRows: [TranscriptRow], intent: UpdateIntent, onSettled: (() -> Void)? = nil) {
+    private func apply(
+        _ newRows: [TranscriptRow], intent: UpdateIntent, hasRoomChanged: Bool, onSettled: (() -> Void)?
+    ) {
         switch intent {
         case .initialLoad(let target):
             pendingInitialLoad = nil
@@ -1511,7 +1553,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
             // A pass that changed nothing — a status event, or the second pass the pending-bubble
             // observation makes for a batch already applied — has nothing to redraw. Going on
             // would reconfigure every visible cell for it.
-            guard newRows != rows else { return settle() }
+            guard newRows != rows || hasRoomChanged else { return settle() }
             applyDelta(newRows, completion: settle)
 
         case .trimmedHeadWhileFollowing:
@@ -1532,6 +1574,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
     /// `look` is a message to come to instead, as far below the top of the window: the full view is then
     /// only looked at, and the way back leads to where the reader was, whatever they read in between.
     func show(_ next: TranscriptView, look: TranscriptRowPosition? = nil) {
+        defer { leaving = nil }
         guard next != shownView else { return }
         var landing = leaveView()
         if let look, landing != nil {
@@ -1560,14 +1603,45 @@ final class TranscriptCollectionViewController: TranscriptListController {
         recomputeRows(applying: .viewChange(landing))
     }
 
-    /// Where the reader comes to in the other view, read off what is on screen; `nil` before this
+    /// The view is about to change, and with it perhaps the width: notes where the reader stands now.
+    /// Called while the screen updates, so it reads nothing that is observed.
+    func willLeaveView() {
+        if leaving == nil { leaving = beforeWidthChange ?? standing() }
+    }
+
+    /// `nil` before this open has landed.
+    private func standing() -> Standing? {
+        guard hasLanded, !rows.isEmpty else { return nil }
+        return Standing(
+            isFollowing: edgeFollow.isPinned, top: topVisibleRowId().flatMap(placeOnScreen), readable: readableRows())
+    }
+
+    /// The landing of the last change of view, while the reader is still where it put them.
+    private var placedLanding: TranscriptViewLanding? {
+        guard let placed else { return nil }
+        switch placed.landing {
+        case .following: return edgeFollow.isPinned ? .following : nil
+        case .at(let place, let ring):
+            guard abs(collectionView.contentOffset.y - placed.offset) < 1 else { return nil }
+            // A ring that has faded stays away.
+            return .at(place, ring: ring && highlightedMessageId != nil)
+        }
+    }
+
+    /// The reader moves, or is moved: neither the way back nor the last landing holds them any more.
+    private func forgetPlace() {
+        viewSwitch.forget()
+        placed = nil
+    }
+
+    /// Where the reader comes to in the other view, from where they stood in this one; `nil` before this
     /// open has landed.
     private func leaveView() -> TranscriptViewLanding? {
-        guard hasLanded, !isResolvingLanding, !rows.isEmpty, measurementWidth() > 0 else { return nil }
+        guard !isResolvingLanding, measurementWidth() > 0, let stood = leaving ?? standing() else { return nil }
         let folded = conversation ?? Conversation(of: store.messages[sessionID] ?? [], reading: asRead)
         return viewSwitch.leave(
-            shownView, isFollowing: edgeFollow.isPinned, top: topVisibleRowId().flatMap(placeOnScreen),
-            readable: readableRows(), conversation: folded, isLoaded: { store.isLoaded($0, sessionId: sessionID) })
+            shownView, isFollowing: stood.isFollowing, top: stood.top, readable: stood.readable,
+            conversation: folded, isLoaded: { store.isLoaded($0, sessionId: sessionID) })
     }
 
     /// The rows of which enough shows to be read, top to bottom.
@@ -1610,6 +1684,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
             edgeFollow = EdgeFollowLatch(isPinned: !store.window(for: sessionID).hasNewer)
             scrollToBottom(animated: false)
         }
+        placed = (landing, collectionView.contentOffset.y)
         if let landedLine { beginDeepLinkHighlight(for: landedLine) } else { clearDeepLinkHighlight() }
         updateJumpToLatestVisibility()
     }
@@ -1664,7 +1739,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
     /// scroll it always was.
     func jumpToLatestTapped() {
         edgeFollow = EdgeFollowLatch(isPinned: true)
-        viewSwitch.forget()
+        forgetPlace()
         holdController.release()
         guard store.window(for: sessionID).hasNewer else {
             scrollToBottom(animated: true)
@@ -1762,12 +1837,12 @@ final class TranscriptCollectionViewController: TranscriptListController {
 
     override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         super.scrollViewWillBeginDragging(scrollView)
-        viewSwitch.forget()
+        forgetPlace()
         holdController.release()
     }
 
     override func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
-        viewSwitch.forget()
+        forgetPlace()
         holdController.release()
         return super.scrollViewShouldScrollToTop(scrollView)
     }
@@ -1866,6 +1941,7 @@ struct TranscriptCollectionView: UIViewControllerRepresentable {
         // After this update: both change what the screen around the list is drawn from.
         if turn != uiViewController.turn { Task { [turn] in uiViewController.turn = turn } }
         if view != uiViewController.shownView {
+            uiViewController.willLeaveView()
             Task { [view, look = steps.look] in uiViewController.show(view, look: look) }
         }
     }
