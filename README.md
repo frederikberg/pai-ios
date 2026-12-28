@@ -80,7 +80,7 @@ The pushes are time-sensitive, so the app declares the Time Sensitive Notificati
 
 ## The conversation only
 
-A session can show the conversation only (Session actions, "Conversation only", one setting for every session on the device): what was said stays, and the work between two messages is one line. Pressing a line opens its steps, in a sheet over the lower part of the conversation or, in an iPad window at least 1,000 points wide, beside it. The steps of a running turn follow along, on into the next turn, until the reader scrolls up; "Show in place" looks at one step among everything and comes back. Search and links open the steps they lead to.
+A session can show the conversation only (Session actions, "Conversation only", one setting for every session on the device): what was said stays, and the work between two messages is one line. Pressing a line opens its steps, in a sheet over the lower part of the conversation or, in an iPad window at least 1,000 points wide, beside it, in room the conversation has back once they are closed. The steps of a running turn follow along, on into the next turn, until the reader scrolls up; "Show in place" looks at one step among everything and comes back. Search and links open the steps they lead to.
 
 ## The Trainer
 
