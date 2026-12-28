@@ -102,6 +102,9 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
         /// The last message a deep link landed on, kept after the ring fades — read only by the
         /// debug bridge, so a check can confirm a landing without racing the fade.
         var lastDeepLinkLandingId: Int?
+        /// The row each cell was last drawn from, and what the passes over the rows cost.
+        var drawnRows: [ObjectIdentifier: TranscriptRow] = [:]
+        var passCost = PassCost()
     #endif
 
     init(sessionID: String, store: TranscriptStore, apiClient: PaiApiClient, searchState: TranscriptSearchState) {
@@ -570,6 +573,9 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
             if !visible.isEmpty {
                 collectionView.reconfigureItems(at: visible)
             }
+            #if DEBUG
+                passCost.redrawn += visible.count
+            #endif
             let anchor = layout.pendingAnchor
             layout.pendingAnchor = nil
             collectionView.collectionViewLayout.invalidateLayout()
@@ -778,6 +784,9 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
         cell.clipsToBounds = true
         guard indexPath.item < rows.count else { return cell }
         let row = rows[indexPath.item]
+        #if DEBUG
+            drawnRows[ObjectIdentifier(cell)] = row
+        #endif
         if case .work = row.content {
             configure(cell, asLine: row)
             return cell

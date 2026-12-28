@@ -175,6 +175,11 @@
             isEnabled(arguments: arguments) && arguments.contains("-PaiFixtureLive")
         }
 
+        /// `-PaiFixtureAnswer`: the running turn of the session on screen answers, and nothing follows.
+        public static func deliversAnswer(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+            isEnabled(arguments: arguments) && arguments.contains("-PaiFixtureAnswer")
+        }
+
         /// The words `-PaiFixtureSearchText <words>` opens transcript search with.
         public static func requestedSearchText(arguments: [String] = ProcessInfo.processInfo.arguments) -> String? {
             value(for: "-PaiFixtureSearchText", in: arguments)

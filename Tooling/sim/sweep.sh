@@ -20,7 +20,7 @@ set -o pipefail
 . "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
 SECTIONS="none routes measure note-bench auth-rejected fullscreen-image fullscreen-pdf secret-prompt compact-chip person-settings playback playback-voice
-transcript-views transcript-steps steps-pressed new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
+transcript-views transcript-switch transcript-steps steps-pressed list-pressed today-pressed new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
 camera-import-result me-screens session-filters sessions-waiting todo-page new-session-usage usage-guest guest-ultrafast feedback quick-actions apps settings-owner settings-guest sleep-mode
@@ -558,27 +558,29 @@ if want playback-voice; then
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
+# Asks the bridge about the two views of the transcript, and judges its answer.
+views() {
+  local name=$1 query=$2
+  curl -sS --max-time 70 -X POST "http://127.0.0.1:8765/transcript/views?$query" -o "artifacts/views-$name.json" \
+    || { echo "::error::transcript views: $name did not answer"; fail=1; }
+}
+views_assert() {
+  local name=$1 what=$2 check=$3
+  python3 - "artifacts/views-$name.json" "$check" <<'PY' || { echo "::error::transcript views: $name, $what"; fail=1; }
+import json, sys
+s = json.load(open(sys.argv[1]))
+print(sys.argv[1], json.dumps(s)[:1500])
+def moved(rows, key):
+  return max(abs(r[key]) for r in rows if r.get(key) is not None)
+sys.exit(0 if eval(sys.argv[2]) else 1)
+PY
+}
+
 if want transcript-views; then
   # The conversation view (the talk, with the work between folded into lines) and the full one, on a
   # session as long as a full working day: do lines and bubbles with a microphone draw as tall as
   # measured, does the message being read stay where it is across a change of view, and does nothing
   # freeze or move while history is read back and messages arrive.
-  views() {
-    local name=$1 query=$2
-    curl -sS --max-time 70 -X POST "http://127.0.0.1:8765/transcript/views?$query" -o "artifacts/views-$name.json" \
-      || { echo "::error::transcript-views: $name did not answer"; fail=1; }
-  }
-  views_assert() {
-    local name=$1 what=$2 check=$3
-    python3 - "artifacts/views-$name.json" "$check" <<'PY' || { echo "::error::transcript-views: $name, $what"; fail=1; }
-import json, sys
-s = json.load(open(sys.argv[1]))
-print(sys.argv[1], json.dumps(s)[:1500])
-def moved(rows, key):
-    return max(abs(r[key]) for r in rows if r.get(key) is not None)
-sys.exit(0 if eval(sys.argv[2]) else 1)
-PY
-  }
   row_agreement() {
     curl -sS --max-time 60 "http://127.0.0.1:8765/transcript/row-agreement?limit=400" -o "artifacts/views-$1.json" || true
     views_assert "$1" "every row draws as tall as measured" "len(s) > 10 and $2"
@@ -587,6 +589,7 @@ PY
     curl -sS --max-time 10 "http://127.0.0.1:8765/logs?level=info&limit=400" -o "artifacts/logs-views-$1.json" || true
   }
   day="-PaiFixtureRoute session -PaiFixtureTranscript workday"
+  cells_current="len(s) > 3 and any(c['kind'] == 'line' for c in s) and all(c['isCurrent'] and abs(c['fittedHeight'] - c['cellHeight']) <= 1.5 for c in s)"
 
   xcrun simctl spawn "$udid" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
   xcrun simctl ui "$udid" appearance light || true
@@ -615,10 +618,20 @@ PY
   views_assert conversation-receive-end "following holds" "s['end']['isFollowing'] and abs(s['distanceFromEnd']) <= 13"
   views conversation-receive-middle "do=receive&count=40&at=middle"
   views_assert conversation-receive-middle "nothing moves" "s['worstShift'] <= 1"
+  views_assert conversation-receive-middle "no cell whose row stayed as it was is drawn again" "s['cost']['redrawn'] == 0"
+  views conversation-cells do=cells
+  views_assert conversation-cells "every cell shows its row" "$cells_current"
+  # With the running turn thousands of steps long.
+  views grow "do=grow&count=3000"
+  views long-run-receive "do=receive&count=40&run=1"
+  views_assert long-run-receive "only the running line is drawn again" "s['cost']['redrawn'] <= s['count']"
   views read-back do=read-back
   views_assert read-back "history is read to its start and nothing moves" \
     "s['end']['loadedMessages'] > 10000 and s['worstShift'] <= 1"
   sim_screenshot "$udid" artifacts/screen-conversation-day-start.png || true
+  # Read back, the reader stands at the top while pages join: the first line and the first message change.
+  views read-back-cells do=cells
+  views_assert read-back-cells "every cell shows its row" "$cells_current"
   # A whole day is loaded now: the full view must not lay all of it out.
   views whole-day "do=there-and-back&count=8"
   views_assert whole-day "the full view gets a stretch" "all(r['there']['loadedMessages'] <= 1000 for r in s)"
@@ -649,6 +662,51 @@ PY
   views lines do=lines
   xcrun simctl terminate "$udid" "$bundle" || true
   xcrun simctl ui "$udid" content_size large
+fi
+
+if want transcript-switch; then
+  # The view changed the way the screen changes it, by the setting and by a look from the steps. On a wide
+  # iPad the list takes another width with it: does the message read, the row at the top and the end stay.
+  day="-PaiFixtureRoute session -PaiFixtureTranscript workday"
+  returns="len(s) > 5 and all(abs(r['backMoved']) <= 1 for r in s if r['backMoved'] is not None)"
+  end_holds="s[-1]['from']['isFollowing'] and s[-1]['back']['isFollowing'] and abs(s[-1]['endDistance']) <= 13"
+  xcrun simctl ui "$udid" appearance light || true
+  xcrun simctl ui "$udid" content_size large || true
+  if [ "$SIM_FAMILY" = ipad ]; then
+    sim_turn "$udid" landscape || fail=1
+    xcrun simctl terminate "$udid" "$bundle" || true
+  fi
+  # The setting is switched for real here, so it starts from what a fresh app has.
+  xcrun simctl spawn "$udid" defaults delete "$bundle" conversationOnly > /dev/null 2>&1 || true
+  screenshot switch-full $day
+  for round in 1 2; do
+    views "switch-full-$round" "do=switch&count=8"
+    views_assert "switch-full-$round" "the message read stays" "any(r['keptMoved'] is not None for r in s) and moved(s, 'keptMoved') <= 1"
+    views_assert "switch-full-$round" "there and back is the same place" "$returns"
+    views_assert "switch-full-$round" "the end stays the end" "$end_holds"
+  done
+
+  views switch-setting "do=setting&to=conversation"
+  views_assert switch-setting "the setting shows the conversation" "s['view'] == 'conversation'"
+  sim_screenshot "$udid" artifacts/screen-switch-conversation.png || true
+  for round in 1 2; do
+    views "switch-conversation-$round" "do=switch&count=8"
+    views_assert "switch-conversation-$round" "the message read stays" "any(r['keptMoved'] is not None for r in s) and moved(s, 'keptMoved') <= 1"
+    views_assert "switch-conversation-$round" "there and back is the same place" "$returns"
+    views_assert "switch-conversation-$round" "the end stays the end" "$end_holds"
+    views "look-$round" "do=switch&count=6&look=1&scroll=1"
+    views_assert "look-$round" "the way back leads to the same place" "$returns"
+    views_assert "look-$round" "the way back leads to the end" "$end_holds"
+  done
+  if [ "$SIM_FAMILY" = ipad ]; then
+    views_assert switch-conversation-1 "the list takes another width" "all(abs(r['width'] - r['widthThere']) > 50 for r in s)"
+  fi
+  curl -sS --max-time 10 "http://127.0.0.1:8765/logs?level=info&limit=600" -o artifacts/logs-views-switch.json || true
+  xcrun simctl terminate "$udid" "$bundle" || true
+  xcrun simctl spawn "$udid" defaults delete "$bundle" conversationOnly > /dev/null 2>&1 || true
+  # The same with a finger, by the row in the menu.
+  sim_uitest "$udid" WorkStepsTests/testTheSwitchAndALook 5 || fail=1
+  xcrun simctl terminate "$udid" "$bundle" || true
 fi
 
 if want transcript-steps; then
@@ -798,6 +856,28 @@ if want steps-pressed; then
   xcrun simctl ui "$udid" appearance light || true
   xcrun simctl terminate "$udid" "$bundle" || true
   sim_uitest "$udid" WorkStepsTests || fail=1
+  xcrun simctl terminate "$udid" "$bundle" || true
+fi
+
+if want list-pressed; then
+  # The session's own list with a finger on it while a turn goes on and ends.
+  xcrun simctl spawn "$udid" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
+  xcrun simctl ui "$udid" appearance light || true
+  xcrun simctl ui "$udid" content_size large || true
+  xcrun simctl terminate "$udid" "$bundle" || true
+  sim_uitest "$udid" SessionListTests || fail=1
+  xcrun simctl terminate "$udid" "$bundle" || true
+fi
+
+if want today-pressed; then
+  # The transcript as it is by default under a finger, step by step: what stands where. It judges little by
+  # itself; `compare-today.py` holds the artifacts of two builds against each other, one of which may be
+  # older than the names the test looks for.
+  xcrun simctl spawn "$udid" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
+  xcrun simctl ui "$udid" appearance light || true
+  xcrun simctl ui "$udid" content_size large || true
+  xcrun simctl terminate "$udid" "$bundle" || true
+  sim_uitest "$udid" TodayTests || fail=1
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 

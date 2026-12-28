@@ -140,12 +140,16 @@ sim_turn() {
   return 1
 }
 
-# One UI test of the `Turn` project against the installed app; its pictures land in `artifacts/`.
+# One UI test of the `Turn` project against the installed app, or a class of them, as often as asked; its
+# pictures land in `artifacts/`. Every failed assertion is an error of its own in the log.
 sim_uitest() {
   local udid=$1 test=$2 log=artifacts/uitest-${2//\//-}.log
   TEST_RUNNER_PAI_SHOTS="$PWD/artifacts" xcodebuild test -project "$SIM_DIR/turn/Turn.xcodeproj" -scheme Turn \
-    -destination "id=$udid" -derivedDataPath build/turn -only-testing:"Turn/$test" > "$log" 2>&1 \
-    || { echo "::error::UI test $test failed, see $(basename "$log")" >&2; tail -40 "$log" >&2; return 1; }
+    -destination "id=$udid" -derivedDataPath build/turn -only-testing:"Turn/$test" \
+    ${3:+-test-iterations "$3"} > "$log" 2>&1 \
+    || { echo "::error::UI test $test failed, see $(basename "$log")" >&2
+      grep -E "error: -\[" "$log" | sed 's/^.*error: /::error::/' >&2
+      tail -40 "$log" >&2; return 1; }
 }
 
 sim_find_app() {

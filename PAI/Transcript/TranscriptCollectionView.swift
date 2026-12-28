@@ -70,7 +70,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
     /// long run of work none at all, so there it is the most the server gives.
     private var pageLimit: Int { shownView == .conversation ? 500 : TranscriptStore.olderPageLimit }
 
-    private let settings: SettingsStore
+    let settings: SettingsStore
     /// See ``TranscriptCollectionView/outbox``'s own doc comment — read here only to exclude an
     /// id already drawn as its own bubble from the server-reported pending list this controller
     /// draws inline.
@@ -303,6 +303,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
         #if DEBUG
             Self.current = self
         #endif
+        collectionView.accessibilityIdentifier = "transcript-list"
         collectionView.alwaysBounceVertical = shownView == .conversation
 
         addChild(jumpToLatestHostingController)
@@ -507,6 +508,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
         continuePagingIfFolded()
         #if DEBUG
             deliverLiveTurns()
+            deliverAnswer()
         #endif
         if let queued = queuedJumpMessageID {
             queuedJumpMessageID = nil
@@ -807,6 +809,9 @@ final class TranscriptCollectionViewController: TranscriptListController {
             return
         }
 
+        #if DEBUG
+            let passBegan = CACurrentMediaTime()
+        #endif
         // Sends with no entry of their own yet ride along at the tail as ordinary rows — see
         // `Message.pendingBubble(sessionId:index:text:)` for why they are synthesised messages
         // rather than a row kind of their own.
@@ -894,7 +899,15 @@ final class TranscriptCollectionViewController: TranscriptListController {
 
         isApplyingRows = true
         defer { isApplyingRows = false }
+        #if DEBUG
+            let applyBegan = CACurrentMediaTime()
+        #endif
         apply(newRows, intent: intent, onSettled: onSettled)
+        #if DEBUG
+            passCost.passes += 1
+            passCost.buildMs += (applyBegan - passBegan) * 1000
+            passCost.applyMs += (CACurrentMediaTime() - applyBegan) * 1000
+        #endif
         continuePagingIfFolded()
     }
 

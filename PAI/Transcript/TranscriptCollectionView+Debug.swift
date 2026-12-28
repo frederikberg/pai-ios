@@ -149,6 +149,8 @@
             let worstShift: Double
             let distanceFromEnd: Double
             let end: Place
+            let cost: PassCost
+            let cellsOnScreen: Int
         }
 
         func place() -> Place {
@@ -160,14 +162,14 @@
         }
 
         /// Scrolls as a finger does: through the delegate calls a drag makes.
-        private func readerScroll(to offset: CGFloat) {
+        func readerScroll(to offset: CGFloat) {
             scrollViewWillBeginDragging(collectionView)
             collectionView.setContentOffset(CGPoint(x: 0, y: max(0, min(maxContentOffsetY(), offset))), animated: false)
             scrollViewDidEndDragging(collectionView, willDecelerate: false)
         }
 
         /// Waits until no page is on its way and the list has been drawn since.
-        private func settle() async {
+        func settle() async {
             var quiet = 0
             for _ in 0..<600 where quiet < 6 {
                 _ = await DebugFrames.next()
@@ -176,7 +178,7 @@
             }
         }
 
-        private func milliseconds(_ work: () -> Void) -> Double {
+        func milliseconds(_ work: () -> Void) -> Double {
             let began = CACurrentMediaTime()
             work()
             return (CACurrentMediaTime() - began) * 1000
@@ -244,7 +246,8 @@
         }
 
         /// Delivers `count` messages the way the stream does, to a reader at the end or halfway up.
-        func receive(_ count: Int, atEnd: Bool) async -> Arrivals {
+        /// `oneRun` keeps them all in the running turn's work, with no answer between.
+        func receive(_ count: Int, atEnd: Bool, oneRun: Bool = false) async -> Arrivals {
             if atEnd {
                 jumpToLatestTapped()
             } else {
@@ -255,7 +258,10 @@
             let top = topVisibleRowId().flatMap(placeOnScreen)
             var times: [Double] = []
             var worstShift = 0.0
-            for message in PaiFixtures.workdayArrivals(after: store.maxMessageId(for: sessionID) ?? 0, count: count) {
+            let arrivals = PaiFixtures.workdayArrivals(
+                after: store.maxMessageId(for: sessionID) ?? 0, count: count, answerEvery: oneRun ? count * 4 : 12)
+            passCost = PassCost()
+            for message in arrivals {
                 let event = SseBatchEvent(entries: [message], sessionTokens: nil)
                 times.append(milliseconds { applySseBatch(event) })
                 _ = await DebugFrames.next()
@@ -264,11 +270,12 @@
                     worstShift = max(worstShift, abs(now.offset - top.offset))
                 }
             }
+            let cost = passCost
             try? await Task.sleep(for: .seconds(1))
             return Arrivals(
                 count: times.count, meanMs: times.reduce(0, +) / Double(max(times.count, 1)), worstMs: times.max() ?? 0,
                 worstShift: worstShift, distanceFromEnd: Double(maxContentOffsetY() - collectionView.contentOffset.y),
-                end: place())
+                end: place(), cost: cost, cellsOnScreen: collectionView.indexPathsForVisibleItems.count)
         }
 
         /// Sent bubbles with and without a microphone, measured and drawn at every width a phone or a

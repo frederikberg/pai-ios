@@ -237,6 +237,9 @@ struct PAIApp: App {
                 let count = request.query["count"].flatMap(Int.init) ?? 8
                 let view = request.query["to"].flatMap(TranscriptView.init(rawValue:))
                 let atEnd = request.query["at"] != "middle"
+                let oneRun = request.query["run"] == "1"
+                let looking = request.query["look"] == "1"
+                let scrolling = request.query["scroll"] == "1"
                 let answer = awaitOnMain { () -> DebugRouter.Response in
                     guard let controller = TranscriptCollectionViewController.current else {
                         return .message("no transcript on screen", status: 409)
@@ -247,7 +250,16 @@ struct PAIApp: App {
                         return .encoding(controller.place())
                     case "there-and-back": return .encoding(await controller.thereAndBack(places: count))
                     case "read-back": return .encoding(await controller.readBack())
-                    case "receive": return .encoding(await controller.receive(count, atEnd: atEnd))
+                    case "receive":
+                        return .encoding(await controller.receive(count, atEnd: atEnd, oneRun: oneRun))
+                    case "grow": return .encoding(await controller.grow(by: count))
+                    case "cells": return .encoding(controller.cellReadings())
+                    case "setting":
+                        await controller.setBySetting(view ?? .everything)
+                        return .encoding(controller.place())
+                    case "switch":
+                        return .encoding(
+                            await controller.switchByScreen(places: count, looking: looking, scrolling: scrolling))
                     case "bubbles": return .encoding(controller.bubbleAgreement())
                     case "lines": return .encoding(controller.lineAgreement())
                     default: return .message("unknown step \(step)", status: 400)
