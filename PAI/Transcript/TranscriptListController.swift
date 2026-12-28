@@ -255,7 +255,14 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
             Task { [weak self] in self?.view.setNeedsLayout() }
             return
         }
-        if collectionView.bounds.height != settled.size.height { heightChanged() }
+        if collectionView.bounds.height != settled.size.height {
+            if let id = widthPlace.heldRow, let row = rows.first(where: { $0.id == id }), let stood = asItStood(row),
+                let now = placeOnScreen(ofRow: id)
+            {
+                widthPlace.move(from: stood.offset, to: now.offset)
+            }
+            heightChanged()
+        }
         noteSize()
     }
 
@@ -571,12 +578,11 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
     /// Applies rows measured for another width, in one write: the row being read stays where it is, and a
     /// reader who follows the end stays there.
     ///
-    /// Not through the layout's anchor. A list whose size changed lays itself out as soon as it is asked for
-    /// a cell, which uses that anchor up before the new rows are in place.
+    /// Not through the layout's anchor. A list whose size changed lays itself out as soon as its cells are
+    /// asked to draw again, and that pass uses the anchor up on the old rows: nothing is corrected then.
     func applyAtNewWidth(_ newRows: [TranscriptRow]) {
         let isFollowing = edgeFollow.isPinned
-        let held = isFollowing ? nil : rowToHold(in: newRows)
-        if isFollowing { widthPlace.forget() }
+        let kept = isFollowing ? nil : placeToKeep(among: Set(newRows.map(\.id)))
         layout.pendingAnchor = nil
         #if DEBUG
             let offsetBefore = settled.top
@@ -588,38 +594,47 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
             collectionView.layoutIfNeeded()
             if isFollowing {
                 keepEnd()
-            } else if let held, let row = rows.first(where: { $0.id == held.id }),
-                let now = placeOnScreen(ofRow: row.id)
-            {
-                let offset = widthPlace.offset(
-                    of: held, height: contentHeight(of: row, in: rows), width: measurementWidth())
-                scrollTo(collectionView.contentOffset.y + CGFloat(now.offset - offset))
-                noteHeldPlace()
+                widthPlace.forget()
+            } else if let kept {
+                comeTo(kept)
             }
         }
         noteSize()
         #if DEBUG
             DebugLogBuffer.shared.append(
                 .info, "transcript",
-                "width \(Int(measurementWidth())): held=\(String(describing: held)) following=\(isFollowing) "
+                "width \(Int(measurementWidth())): held=\(String(describing: kept?.row)) following=\(isFollowing) "
                     + "top \(offsetBefore) to \(viewportTop) of \(collectionView.contentSize.height)")
         #endif
     }
 
     /// The row at the top of the screen as it was before the list took another size, or the one held since
-    /// the reader last moved; one that `newRows` still has.
-    private func rowToHold(in newRows: [TranscriptRow]) -> TranscriptWidthPlace.Row? {
-        let ids = Set(newRows.map(\.id))
+    /// the reader last moved, one of `ids`; and what leads back from there.
+    func placeToKeep(among ids: Set<Int>) -> (row: TranscriptWidthPlace.Row, way: TranscriptWidthPlace)? {
         guard let width = drawnWith?.width, let top = topVisibleRowId(at: settled.top),
             let index = rows.firstIndex(where: { $0.id == top }),
             let first = rows[index...].first(where: { ids.contains($0.id) })
                 ?? rows[..<index].last(where: { ids.contains($0.id) }),
             let stood = asItStood(first)
         else { return nil }
-        return widthPlace.leave(width: width, top: stood) { id in
+        var way = widthPlace
+        let row = way.leave(width: width, top: stood) { id in
             guard ids.contains(id) else { return nil }
             return rows.first { $0.id == id }.flatMap(asItStood)
         }
+        return (row, way)
+    }
+
+    /// Puts a place kept at one width where it belongs in the rows of this one.
+    func comeTo(_ kept: (row: TranscriptWidthPlace.Row, way: TranscriptWidthPlace)) {
+        widthPlace = kept.way
+        guard let row = rows.first(where: { $0.id == kept.row.id }), let now = placeOnScreen(ofRow: row.id) else {
+            return
+        }
+        let offset = widthPlace.offset(
+            of: kept.row, height: contentHeight(of: row, in: rows), width: measurementWidth())
+        scrollTo(collectionView.contentOffset.y + CGFloat(now.offset - offset))
+        noteHeldPlace()
     }
 
     /// A row's content as it stood on screen before the list took another size.
@@ -650,9 +665,11 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
         noteStanding()
     }
 
+    var isSettled: Bool { collectionView.bounds.size == settled.size }
+
     /// Called on every scroll. One that comes with another size is not the reader's.
     func noteStanding() {
-        guard collectionView.bounds.size == settled.size else { return }
+        guard isSettled else { return }
         settled.top = viewportTop
         settled.distanceToEnd = maxContentOffsetY() - collectionView.contentOffset.y
     }

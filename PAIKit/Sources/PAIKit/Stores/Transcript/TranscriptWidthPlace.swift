@@ -7,7 +7,7 @@ import Foundation
 /// width, so the part of it that is above the screen changes with it: held by points, a long message would
 /// be scrolled past. And the way back is exact: the place first left is remembered with its width, and coming
 /// to that width again leads to it for as long as the reader has not moved in between.
-public struct TranscriptWidthPlace: Sendable {
+public struct TranscriptWidthPlace: Equatable, Sendable {
 
     /// A row's content on screen: how far below the top it begins, and how tall it is.
     public struct Row: Equatable, Sendable {
@@ -22,7 +22,7 @@ public struct TranscriptWidthPlace: Sendable {
         }
     }
 
-    private struct Left {
+    private struct Left: Equatable {
         let row: Row
         let width: Double
         /// Where the row was put at the other width, which is where it still is unless the reader moved.
@@ -52,6 +52,12 @@ public struct TranscriptWidthPlace: Sendable {
 
     /// Where the row held came to, which the ends of the list can make another place than the one asked for.
     public mutating func put(at offset: Double) { left?.offset = offset }
+
+    /// The list moved by itself, as one at its end does when it becomes taller: a row that was where it was
+    /// put is still held, where it is now.
+    public mutating func move(from offset: Double, to next: Double) {
+        if let left, abs(offset - left.offset) < 1 { put(at: next) }
+    }
 
     /// Nothing is held: the reader follows the end.
     public mutating func forget() { left = nil }

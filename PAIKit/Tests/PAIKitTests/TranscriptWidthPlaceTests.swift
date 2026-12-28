@@ -36,6 +36,21 @@ final class TranscriptWidthPlaceTests: XCTestCase {
         XCTAssertEqual(turn(&place, from: 370, to: 718, there, heights: [7: 60]), [before])
     }
 
+    func testAListThatMovedItselfStillLeadsBack() {
+        var place = TranscriptWidthPlace()
+        let before = Row(id: 7, offset: -11, height: 45)
+        var there = turn(&place, from: 590, to: 660, [before], heights: [7: 45], lowest: 277)
+        // The composer gives back a line, and a list at its end goes down with it.
+        place.move(from: 277, to: 288.5)
+        there = [Row(id: 7, offset: 288.5, height: 45)]
+        XCTAssertEqual(turn(&place, from: 660, to: 590, there, heights: [7: 45]), [before])
+
+        // Not so where the reader had moved before.
+        place.move(from: 100, to: 288.5)
+        let moved = [Row(id: 7, offset: 288.5, height: 45)]
+        XCTAssertEqual(turn(&place, from: 590, to: 660, moved, heights: [7: 45]), moved)
+    }
+
     func testReadingOnWhileTurnedIsThePlaceToKeep() {
         var place = TranscriptWidthPlace()
         _ = turn(&place, from: 370, to: 718, [Row(id: 7, offset: -30, height: 72)], heights: [7: 55])
