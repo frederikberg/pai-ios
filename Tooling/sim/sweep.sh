@@ -20,7 +20,7 @@ set -o pipefail
 . "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
 SECTIONS="none routes measure note-bench auth-rejected fullscreen-image fullscreen-pdf secret-prompt compact-chip person-settings playback playback-voice
-transcript-views transcript-switch transcript-steps steps-pressed list-pressed today-pressed new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
+transcript-views transcript-switch transcript-steps steps-pressed list-pressed today-pressed turning new-session-landing notes-filtering notifications-filter scheduler-task-push settings-notes-cache
 note-uncached-online notes-offline jump-landing deep-link-landing warm-jump clamped-landing note-refused
 watch-keys alarm-facts alarm-sheet weather-states location-settings location-launch watch-key-create watch-key-revoke-ask watch-key-revoke
 camera-import-result me-screens session-filters sessions-waiting todo-page new-session-usage usage-guest guest-ultrafast feedback quick-actions apps settings-owner settings-guest sleep-mode
@@ -889,6 +889,19 @@ if want today-pressed; then
   xcrun simctl ui "$udid" content_size large || true
   xcrun simctl terminate "$udid" "$bundle" || true
   sim_uitest "$udid" TodayTests || fail=1
+  xcrun simctl terminate "$udid" "$bundle" || true
+fi
+
+if want turning; then
+  # The device turned and turned back, the keyboard and a growing composer, wherever the reader is.
+  xcrun simctl spawn "$udid" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
+  xcrun simctl ui "$udid" appearance light || true
+  xcrun simctl ui "$udid" content_size large || true
+  xcrun simctl terminate "$udid" "$bundle" || true
+  sim_uitest "$udid" TurningTests || fail=1
+  python3 "$(dirname -- "${BASH_SOURCE[0]}")/check-turned.py" artifacts > artifacts/turned.txt \
+    || { grep FAULT artifacts/turned.txt | sed 's/^FAULT/::error::turning:/'; fail=1; }
+  cat artifacts/turned.txt
   xcrun simctl terminate "$udid" "$bundle" || true
 fi
 

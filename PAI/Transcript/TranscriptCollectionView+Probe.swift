@@ -190,6 +190,47 @@
             await settle()
         }
 
+        // MARK: - Where the list stands
+
+        /// Where the reader is, and where a row they were at earlier is now.
+        struct Stand: Encodable, Sendable {
+            let row: Int?
+            let offset: Double
+            let isFollowing: Bool
+            let endDistance: Double
+            let width: Double
+            let height: Double
+            let contentHeight: Double
+            let rowHeight: Double?
+            let askedOffset: Double?
+        }
+
+        /// Reads on to `at` as a finger does, if there is one: a fraction of what is loaded, `nearEnd` for a
+        /// place just above it, `tallest` for the middle of the tallest row, or `end` by the button.
+        func stand(at: String?, asking asked: Int?) async -> Stand {
+            switch at {
+            case nil: break
+            case "end":
+                jumpToLatestTapped()
+                try? await Task.sleep(for: .seconds(1))
+            case "nearEnd": readerScroll(to: maxContentOffsetY() - 90)
+            case "tallest":
+                let tallest: TranscriptRow? = rows.max { $0.height < $1.height }
+                if let tallest, let top = layout.offsetTop(forRowId: tallest.id) {
+                    readerScroll(to: top + CGFloat(tallest.height * 0.6))
+                }
+            case let part?: readerScroll(to: maxContentOffsetY() * CGFloat(Double(part) ?? 0.5))
+            }
+            await settle()
+            let here = place()
+            return Stand(
+                row: here.row, offset: here.offset, isFollowing: here.isFollowing, endDistance: distanceFromEnd,
+                width: Double(collectionView.bounds.width), height: Double(collectionView.bounds.height),
+                contentHeight: Double(collectionView.contentSize.height),
+                rowHeight: rows.first { $0.id == here.row }?.height,
+                askedOffset: asked.flatMap { placeOnScreen(ofRow: $0)?.offset })
+        }
+
         // MARK: - A turn that ends
 
         /// `-PaiFixtureAnswer`: a few seconds after the session opened, the running turn does some steps
