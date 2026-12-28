@@ -203,7 +203,7 @@ private struct BubbleTime: ViewModifier {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .frame(width: CGFloat(TranscriptRowMetrics.bubbleGutter) - Self.gap, alignment: .trailing)
-                    .alignmentGuide(.leading) { (size: ViewDimensions) in size.width + Self.gap }
+                    .offset(x: -CGFloat(TranscriptRowMetrics.bubbleGutter))
                     .accessibilityLabel("Sent at \(time)")
             }
         }
