@@ -301,10 +301,15 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
     /// The cells that show something else than their row says now. `before` finds the row a cell was drawn
     /// from, or `nil` for a row that is new and whose cell was just made.
     private func outdatedCells(isRedrawn: Bool, before: (Int) -> TranscriptRow?) -> [IndexPath] {
-        existingCells().filter { path in
+        let outdated = existingCells().filter { path in
             guard let drawn = before(path.item) else { return false }
             return isRedrawn || drawn != rows[path.item]
         }
+        #if DEBUG
+            passCost.redrawn += outdated.count
+            passCost.redrawnAsTheyWere += outdated.count { before($0.item) == rows[$0.item] }
+        #endif
+        return outdated
     }
 
     /// Draws the cells whose rows changed under an update that moved, added or removed others: the update
@@ -314,9 +319,6 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
         for path in outdatedCells(isRedrawn: isRedrawn, before: before) {
             guard let cell = collectionView.cellForItem(at: path) else { continue }
             draw(rows[path.item], in: cell)
-            #if DEBUG
-                passCost.redrawn += 1
-            #endif
         }
     }
 
@@ -625,9 +627,6 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
             if !outdated.isEmpty {
                 collectionView.reconfigureItems(at: outdated)
             }
-            #if DEBUG
-                passCost.redrawn += outdated.count
-            #endif
             let anchor = layout.pendingAnchor
             layout.pendingAnchor = nil
             collectionView.collectionViewLayout.invalidateLayout()

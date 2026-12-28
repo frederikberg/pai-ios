@@ -7,12 +7,14 @@
     // MARK: - Debug bridge: the cells on screen, and changes of view as the screen makes them
 
     /// What the passes over a list's rows cost since it was last reset: making and measuring the rows,
-    /// applying them, and how many cells that were there already were drawn again.
+    /// applying them, and how many cells that were there already were drawn again, on screen or kept ready
+    /// beside it, and how many of those although their row had not changed.
     struct PassCost: Encodable, Sendable {
         var passes = 0
         var buildMs = 0.0
         var applyMs = 0.0
         var redrawn = 0
+        var redrawnAsTheyWere = 0
     }
 
     extension TranscriptCollectionViewController {
@@ -85,13 +87,16 @@
             let width: Double
             let widthThere: Double
             let widthBack: Double
-            /// The message the other view is to keep in its place, and how far it moved.
+            /// How tall the list is, which is what the composer leaves it.
+            let height: Double
+            let heightBack: Double
+            /// How far the message moved that the other view is to keep in its place; 0 where it has none.
             let keptMessage: Int?
-            let keptMoved: Double?
-            /// How far the row at the top of the screen is from where it was after there and back; `nil`
-            /// while following, which `endDistance` answers.
-            let backMoved: Double?
-            let endDistance: Double
+            let keptMoved: Double
+            /// How far the row at the top of the screen is from where it was after there and back.
+            let backMoved: Double
+            let endDistanceThere: Double
+            let endDistanceBack: Double
         }
 
         /// Changes the view and back from `count` places spread over what is loaded and from the end:
@@ -116,6 +121,7 @@
                 }
                 let from = place()
                 let width = measurementWidth()
+                let height = Double(collectionView.bounds.height)
                 let folded = conversation ?? Conversation(of: store.messages[sessionID] ?? [])
                 let kept = looking || from.isFollowing ? nil : readableRows().first { folded.isRow($0.messageId) }
 
@@ -127,9 +133,8 @@
                 }
                 let there = place()
                 let widthThere = measurementWidth()
-                let keptMoved = kept.flatMap { kept in
-                    placeOnScreen(ofRow: kept.messageId).map { $0.offset - kept.offset }
-                }
+                let endThere = distanceFromEnd
+                let keptMoved = kept.map { moved($0) } ?? 0
                 // Only a look keeps the way back through the reader's own scrolling.
                 if looking, scrolling {
                     readerScroll(to: collectionView.contentOffset.y - 700)
@@ -142,17 +147,25 @@
                 } else {
                     await setBySetting(first)
                 }
-                let moved = from.row.flatMap { placeOnScreen(ofRow: $0) }.map { $0.offset - from.offset }
+                let backMoved = from.row.map { moved(TranscriptRowPosition(messageId: $0, offset: from.offset)) } ?? 0
                 readings.append(
                     ScreenSwitch(
                         from: from, there: there, back: place(), width: width, widthThere: widthThere,
-                        widthBack: measurementWidth(), keptMessage: kept?.messageId, keptMoved: keptMoved,
-                        backMoved: from.isFollowing ? nil : moved ?? Double.greatestFiniteMagnitude,
-                        endDistance: Double(maxContentOffsetY() - collectionView.contentOffset.y)))
+                        widthBack: measurementWidth(), height: height,
+                        heightBack: Double(collectionView.bounds.height), keptMessage: kept?.messageId,
+                        keptMoved: keptMoved, backMoved: backMoved, endDistanceThere: endThere,
+                        endDistanceBack: distanceFromEnd))
                 if looking { steps.close() }
                 await settle()
             }
             return readings
+        }
+
+        private var distanceFromEnd: Double { Double(maxContentOffsetY() - collectionView.contentOffset.y) }
+
+        /// How far a row's content is from where it stood; far too much for one that is gone.
+        private func moved(_ place: TranscriptRowPosition) -> Double {
+            placeOnScreen(ofRow: place.messageId).map { $0.offset - place.offset } ?? 1_000_000
         }
 
         /// The view switched as the row in the session's menu does it.

@@ -72,6 +72,9 @@ struct ComposerTextEditor: UIViewRepresentable {
             coordinator.refreshSuggestions(in: uiView)
         }
         (uiView as? PasteAwareTextView)?.onPasteImages = { images in onPasteImages(images) }
+        (uiView as? PasteAwareTextView)?.onWidthChange = { [weak uiView] in
+            if let uiView { recalculateHeight(uiView) }
+        }
         if coordinator.focusRequest != focusRequest {
             coordinator.focusRequest = focusRequest
             DispatchQueue.main.async {
@@ -269,6 +272,18 @@ struct PastedImage {
 /// which is not a file the send path can upload.
 class PasteAwareTextView: UITextView {
     var onPasteImages: (([PastedImage]) -> String?)?
+    /// The field became wider or narrower, which wraps its words anew: it is laid out after the update that
+    /// measured them, and nothing else measures them again until the next one.
+    var onWidthChange: (() -> Void)?
+    private var laidOutWidth: CGFloat = 0
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0, bounds.width != laidOutWidth else { return }
+        let isFirst = laidOutWidth == 0
+        laidOutWidth = bounds.width
+        if !isFirst { onWidthChange?() }
+    }
 
     /// Ordered by preference, not by likelihood: the first type an item actually carries wins, so
     /// a screenshot that offers both PNG and JPEG is taken in the losslessly-encoded one.
