@@ -65,17 +65,6 @@ jobs:
             xcode-${{ runner.os }}-${{ hashFiles('PAIKit/Package.swift', 'PAI.xcodeproj/project.pbxproj') }}-
             xcode-${{ runner.os }}-
 
-      # A boot is minutes of waiting, not of work, so it overlaps the build.
-      - name: Start a simulator
-        id: sim
-        if: inputs.run_app != false
-        env:
-          SIM_FAMILY: ${{ inputs.device || 'iphone' }}
-        run: |
-          udid=$(Tooling/sim/boot.sh start) || exit 1
-          [ -n "$udid" ] || exit 1
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-
       # Everything else in the package is already green from free-checks, so this builds only the
       # app target — the part that needs an iOS SDK.
       - name: Build the app
@@ -99,6 +88,18 @@ jobs:
         if: failure()
         run: |
           grep -E "error:" /tmp/build.log | head -40 || echo "no compiler errors in the log"
+
+      # After the build, never beside it: a booting simulator takes the cores the compiler needs and makes
+      # the build several times longer. It boots while the bundle is checked.
+      - name: Start a simulator
+        id: sim
+        if: inputs.run_app != false
+        env:
+          SIM_FAMILY: ${{ inputs.device || 'iphone' }}
+        run: |
+          udid=$(Tooling/sim/boot.sh start) || exit 1
+          [ -n "$udid" ] || exit 1
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
       # 🚨 The one property of this app that cannot be seen in a screenshot, cannot be tested in a
       # simulator, and fails as "iOS suspended us" rather than as an error: whether the built
