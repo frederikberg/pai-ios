@@ -268,6 +268,19 @@ struct PAIApp: App {
                 return answer ?? .message("did not finish", status: 504)
             }
 
+            // Where the session's list stands, after reading on to `at`; `row` asks for a row by its id too.
+            router.register("POST", "/transcript/stand") { request in
+                let at = request.query["at"]
+                let row = request.query["row"].flatMap(Int.init)
+                let answer = awaitOnMain { () -> DebugRouter.Response in
+                    guard let controller = TranscriptCollectionViewController.current else {
+                        return .message("no transcript on screen", status: 409)
+                    }
+                    return .encoding(await controller.stand(at: at, asking: row))
+                }
+                return answer ?? .message("did not finish", status: 504)
+            }
+
             // The steps of folded work: `press` a line (counted from the end, or `longest`), `scroll`,
             // `walk`, `receive` messages and a `next-turn` with them open, `in-place` and `back`, `latest`,
             // `turn` for the session's state, `rows` for measured against drawn, `close`. Every answer
