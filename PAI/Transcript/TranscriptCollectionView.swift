@@ -131,6 +131,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
     /// Where a change of view put the reader, and the offset that made: put there again when the width
     /// that goes with the view comes after it. Gone once they move.
     private var placed: (landing: TranscriptViewLanding, offset: CGFloat)?
+    private var laidOutHeight: CGFloat = 0
     /// What a change to the full view cut off the loaded window, for the conversation to have back.
     private var setAside: TranscriptStretch?
     /// What the session's turn is doing, which the line nothing follows yet says; `nil` while nobody knows.
@@ -447,6 +448,15 @@ final class TranscriptCollectionViewController: TranscriptListController {
             // reader's own position is corrected by the anchor delta rather than lost.
             recomputeRows(applying: .compensateFromTopVisibleRow)
         }
+    }
+
+    /// After a change of view that takes another width the composer wraps its words anew, a moment later: a
+    /// reader who came to the end stays there while the list takes the height that is left.
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard view.bounds.height != laidOutHeight else { return }
+        laidOutHeight = view.bounds.height
+        if holdController.isActive, case .following? = placedLanding { reassertHoldIfNeeded() }
     }
 
     /// The reader's position is what is on screen as the screen starts to leave. The transition
@@ -1683,6 +1693,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
         } else {
             edgeFollow = EdgeFollowLatch(isPinned: !store.window(for: sessionID).hasNewer)
             scrollToBottom(animated: false)
+            holdController.begin(.bottom)
         }
         placed = (landing, collectionView.contentOffset.y)
         if let landedLine { beginDeepLinkHighlight(for: landedLine) } else { clearDeepLinkHighlight() }
