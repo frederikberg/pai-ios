@@ -272,17 +272,21 @@ struct PastedImage {
 /// which is not a file the send path can upload.
 class PasteAwareTextView: UITextView {
     var onPasteImages: (([PastedImage]) -> String?)?
-    /// The field became wider or narrower, which wraps its words anew: it is laid out after the update that
-    /// measured them, and nothing else measures them again until the next one.
+    /// The field became wider or narrower inside of a window that stayed as it was, as where a pane opens
+    /// beside it. That wraps its words anew after the update that measured them, and nothing else measures
+    /// them again until the next one. Not while the device turns: the list above then finds its place anew,
+    /// and another height in the middle of that costs the reader theirs.
     var onWidthChange: (() -> Void)?
     private var laidOutWidth: CGFloat = 0
+    private var laidOutWindow: CGSize?
 
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.width != laidOutWidth else { return }
-        let isFirst = laidOutWidth == 0
+        let isSameWindow = laidOutWidth > 0 && window != nil && window?.bounds.size == laidOutWindow
         laidOutWidth = bounds.width
-        if !isFirst { onWidthChange?() }
+        laidOutWindow = window?.bounds.size
+        if isSameWindow { onWidthChange?() }
     }
 
     /// Ordered by preference, not by likelihood: the first type an item actually carries wins, so
