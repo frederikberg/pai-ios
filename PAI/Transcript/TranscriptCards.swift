@@ -157,6 +157,15 @@ struct TranscriptRowContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // Tells a picture in this row which message draws it, so the viewer steps from there.
         .environment(\.transcriptMessageID, message.id)
+        .environment(\.transcriptMessageTime, sentAt)
+    }
+
+    /// When this message was sent, as a clock time. A bubble right under a separator leaves it out:
+    /// that one names the same minute.
+    private var sentAt: String? {
+        if message.type == .user, timeSeparator != nil { return nil }
+        guard let date = message.timestamp.flatMap(IsoTimestamp.date(from:)) else { return nil }
+        return TranscriptListController.timeOnlyFormatter.string(from: date)
     }
 
     /// Groups this card's own hits by which block they fall in — the shape every rendering
@@ -168,6 +177,36 @@ struct TranscriptRowContent: View {
             result[hit.blockIndex, default: []].append((hit.range, hit == currentHit))
         }
         return result
+    }
+}
+
+extension EnvironmentValues {
+    /// When the message being drawn was sent; `nil` where nothing is to be said about it.
+    @Entry var transcriptMessageTime: String?
+}
+
+/// Draws the message's time beside a bubble, on its last line, in the gutter every bubble leaves
+/// free (``TranscriptRowMetrics/bubbleGutter``). An overlay, so it is no part of the row's measured
+/// height, and never wider than that gutter: a longer time or larger text shrinks to fit.
+private struct BubbleTime: ViewModifier {
+    @Environment(\.transcriptMessageTime) private var time: String?
+
+    private static let gap: CGFloat = 6
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .bottomLeading) {
+            if let time {
+                Text(time)
+                    .font(PaiTypography.caption.font)
+                    .monospacedDigit()
+                    .foregroundStyle(PaiPalette.Semantic.textFaint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .frame(width: CGFloat(TranscriptRowMetrics.bubbleGutter) - Self.gap, alignment: .trailing)
+                    .alignmentGuide(.leading) { (size: ViewDimensions) in size.width + Self.gap }
+                    .accessibilityLabel("Sent at \(time)")
+            }
+        }
     }
 }
 
@@ -993,6 +1032,7 @@ struct UserBubbleView: View {
             }
             SessionAttachmentListView(paths: attachmentPaths, sessionID: sessionID, apiClient: apiClient)
         }
+        .modifier(BubbleTime())
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, TranscriptRowMetrics.bubbleGutter)
         .modifier(OptionalCopyAndExpand(text: text, pullBackAction: pullBackAction, forkAction: forkAction))
@@ -1069,6 +1109,7 @@ struct RelayedBubbleView: View {
             bubbleFill(light: PaiPalette.relay500, dark: PaiPalette.relay600, colorScheme: colorScheme),
             in: .ownBubbleTail
         )
+        .modifier(BubbleTime())
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, TranscriptRowMetrics.bubbleGutter)
         .modifier(OptionalCopyAndExpand(text: text))
@@ -1122,6 +1163,7 @@ struct ResentBubbleView: View {
             }
             SessionAttachmentListView(paths: attachmentPaths, sessionID: sessionID, apiClient: apiClient)
         }
+        .modifier(BubbleTime())
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, TranscriptRowMetrics.bubbleGutter)
         .modifier(OptionalCopyAndExpand(text: text))
@@ -1275,6 +1317,7 @@ struct CommandCardView: View {
             }
             SessionAttachmentListView(paths: attachmentPaths, sessionID: sessionID, apiClient: apiClient)
         }
+        .modifier(BubbleTime())
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, TranscriptRowMetrics.bubbleGutter)
     }

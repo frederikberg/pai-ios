@@ -1,11 +1,10 @@
 import Foundation
 
-/// When the transcript shows a time, now that no row carries one of its own.
+/// When the transcript shows a time between two rows.
 ///
-/// A per-row time gutter costs its width on every row of every screen to answer a question a
-/// reader asks a handful of times a session. A separator answers the same question where it is
-/// actually being asked — at the seam between one stretch of work and the next — and gives the
-/// width back to the content.
+/// A prompt and a reply say when they were sent in room they have anyway, and a row of work says
+/// nothing: a time column would cost its width on every row of every screen. A separator marks the
+/// seam between one stretch of work and the next, and is what names the day.
 ///
 /// The decision is a pure function of two timestamps so it can be proven on Linux, and so that the
 /// same pair always produces the same answer: a row's height depends on it, and a predicate that
