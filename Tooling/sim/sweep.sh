@@ -677,7 +677,7 @@ fi
 
 if want transcript-switch; then
   # The view changed the way the screen changes it, by the setting and by a look from the steps. On a wide
-  # iPad the list takes another width with it: does the message read, the row at the top and the end stay.
+  # iPad the list takes another width with the look: does the message read, the row at the top and the end stay.
   day="-PaiFixtureRoute session -PaiFixtureTranscript workday"
   # The answers leave out what is missing, so a message is asked for with `get`.
   keeps="any(r.get('keptMessage') for r in s) and all(abs(r['keptMoved']) <= 1 for r in s)"
@@ -711,7 +711,7 @@ if want transcript-switch; then
     views_assert "look-$round" "the way back leads to the end" "$end_holds"
   done
   if [ "$SIM_FAMILY" = ipad ]; then
-    views_assert switch-conversation-1 "the list takes another width" "all(abs(r['width'] - r['widthThere']) > 50 for r in s)"
+    views_assert look-1 "the list takes another width" "all(abs(r['width'] - r['widthThere']) > 50 for r in s)"
   fi
   curl -sS --max-time 10 "http://127.0.0.1:8765/logs?level=info&limit=600" -o artifacts/logs-views-switch.json || true
   xcrun simctl terminate "$udid" "$bundle" || true
@@ -737,7 +737,9 @@ import json, sys
 s = json.load(open(sys.argv[1]))
 print(sys.argv[1], json.dumps(s)[:1500])
 def still(reading):
-    return abs(reading["conversationMoved"] or 0) <= 0.5
+    # Absent at the end of a conversation that took another width, which stays at its end.
+    if "conversationMoved" not in reading: return reading["conversation"]["isFollowing"]
+    return abs(reading["conversationMoved"]) <= 0.5
 sys.exit(0 if eval(sys.argv[2]) else 1)
 PY
   }
