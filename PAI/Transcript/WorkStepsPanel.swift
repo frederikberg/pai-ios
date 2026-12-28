@@ -324,16 +324,3 @@ struct WorkStepsHost<Content: View>: View {
 
     var body: some View { content(state.steps) }
 }
-
-/// The room beside the conversation while no steps are open.
-struct NoStepsOpen: View {
-    var body: some View {
-        Text("Press a line to see its steps here")
-            .font(PaiTypography.body.font)
-            .foregroundStyle(PaiPalette.Semantic.textMuted)
-            .multilineTextAlignment(.center)
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityIdentifier("work-steps-none")
-    }
-}

@@ -37,8 +37,15 @@ public struct TranscriptWidthPlace: Equatable, Sendable {
 
     /// The row to hold as the list leaves `width`: the one held before while it is where it was put,
     /// otherwise the one at the top. `row` finds one as it is on screen.
-    public mutating func leave(width: Double, top: Row, row: (Int) -> Row?) -> Row {
-        if let left, let now = row(left.row.id), abs(now.offset - left.offset) < 1 { return now }
+    ///
+    /// `chosen` is a row on screen to hold before any other, as the line whose steps take the width.
+    public mutating func leave(width: Double, top: Row, chosen: Row? = nil, row: (Int) -> Row?) -> Row {
+        let top = chosen ?? top
+        if let left, chosen == nil || chosen?.id == left.row.id, let now = row(left.row.id),
+            abs(now.offset - left.offset) < 1
+        {
+            return now
+        }
         left = Left(row: top, width: width, offset: top.offset)
         return top
     }

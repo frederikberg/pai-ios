@@ -106,7 +106,9 @@
             let isLooking: Bool
             let list: WorkStepsController.Reading?
             let conversation: Place
-            /// How far the conversation moved since before the step.
+            /// How far the conversation moved since before the step: the line of the steps where it is on
+            /// screen, otherwise the row at the top. `nil` at the end of a list that took another width, which
+            /// stays at its end.
             let conversationMoved: Double?
             /// Until two frames after the step, and the longest time without a frame while it settled.
             let ms: Double
@@ -118,6 +120,10 @@
         /// Does `work` and reads both lists before and after.
         func stepsReading(after work: () async -> Void) async -> StepsReading {
             let before = place()
+            let width = measurementWidth()
+            let wasFollowing = edgeFollow.isPinned
+            let linesBefore = steps.openLines
+            let stood = readableRows()
             let gaps = DebugFrames.Gaps()
             let began = CACurrentMediaTime()
             await work()
@@ -125,7 +131,11 @@
             let ms = (CACurrentMediaTime() - began) * 1000
             try? await Task.sleep(for: .milliseconds(700))
             let after = place()
-            let moved = before.row.flatMap { placeOnScreen(ofRow: $0) }.map { $0.offset - before.offset }
+            let lines = steps.openLines.isEmpty ? linesBefore : steps.openLines
+            let held = stood.first { lines.contains($0.messageId) }
+            var moved = (held?.messageId ?? before.row).flatMap { placeOnScreen(ofRow: $0) }
+                .map { $0.offset - (held?.offset ?? before.offset) }
+            if measurementWidth() != width, wasFollowing, edgeFollow.isPinned { moved = nil }
             let shown = steps.steps
             return StepsReading(
                 isOpen: steps.isOpen, lines: shown?.content.lineIds ?? [], steps: shown?.summary.steps ?? 0,
@@ -145,7 +155,7 @@
         func pressLine(_ line: Int, longest: Bool) {
             let lines = lines
             let id = longest ? lines.max { $0.count < $1.count }?.id : lines.dropLast(line).last?.id
-            if let id { steps.press(id) }
+            if let id { press(id) }
         }
 
         /// What arriving messages do to the steps and to the conversation behind them.

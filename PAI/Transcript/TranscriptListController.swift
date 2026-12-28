@@ -608,8 +608,13 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
         #endif
     }
 
+    /// The row to hold at another width before the one at the top of the screen, the first of these that was
+    /// on screen; none here.
+    func rowsToHold() -> [Int] { [] }
+
     /// The row at the top of the screen as it was before the list took another size, or the one held since
-    /// the reader last moved, one of `ids`; and what leads back from there.
+    /// the reader last moved, one of `ids`; and what leads back from there. One of ``rowsToHold()`` goes
+    /// before both.
     func placeToKeep(among ids: Set<Int>) -> (row: TranscriptWidthPlace.Row, way: TranscriptWidthPlace)? {
         guard let width = drawnWith?.width, let top = topVisibleRowId(at: settled.top),
             let index = rows.firstIndex(where: { $0.id == top }),
@@ -617,11 +622,15 @@ class TranscriptListController: UIViewController, UICollectionViewDataSource, UI
                 ?? rows[..<index].last(where: { ids.contains($0.id) }),
             let stood = asItStood(first)
         else { return nil }
-        var way = widthPlace
-        let row = way.leave(width: width, top: stood) { id in
+        let find: (Int) -> TranscriptWidthPlace.Row? = { [self] id in
             guard ids.contains(id) else { return nil }
             return rows.first { $0.id == id }.flatMap(asItStood)
         }
+        let chosen = rowsToHold().lazy.compactMap(find).first { [settled] row in
+            row.offset + row.height > 0 && row.offset < Double(settled.size.height)
+        }
+        var way = widthPlace
+        let row = way.leave(width: width, top: stood, chosen: chosen, row: find)
         return (row, way)
     }
 

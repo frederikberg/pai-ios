@@ -327,14 +327,13 @@ struct SessionDetailView: View {
         .overlay { stepsSheet(connection) }
     }
 
-    /// The screen with the room for the steps, which is there whether or not any are open, so opening
-    /// them moves nothing.
+    /// The screen with the steps beside it, which take their room from the conversation while they are open.
     private func besideSteps(_ column: some View, _ connection: AppEnvironment.Connection) -> some View {
         column
             .padding(.trailing, stepsRoom)
             .overlay(alignment: .trailing) { stepsPane(connection) }
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { fullWidth = $0 }
-            .onChange(of: stepsRoom > 0, initial: true) { _, isBeside in steps.covers = !isBeside }
+            .onChange(of: holdsStepsBeside, initial: true) { _, isBeside in steps.covers = !isBeside }
             .onChange(of: showsConversation) { _, shows in if !shows { steps.close() } }
             .onChange(of: steps.isOpen) { _, isOpen in if !isOpen { stepsAreTall = false } }
     }
@@ -657,10 +656,16 @@ struct SessionDetailView: View {
     /// From this width on an iPad's window holds the steps beside the conversation.
     private static let stepsBesideFrom: CGFloat = 1000
 
+    private var sessionWidth: CGFloat { fullWidth ?? pageWidth ?? 0 }
+
+    /// Whether steps stand beside the conversation here, rather than over it.
+    private var holdsStepsBeside: Bool {
+        DeviceKind.isPad && transcriptView == .conversation && sessionWidth >= Self.stepsBesideFrom
+    }
+
     private var stepsRoom: CGFloat {
-        let width: CGFloat = fullWidth ?? pageWidth ?? 0
-        guard DeviceKind.isPad, transcriptView == .conversation, width >= Self.stepsBesideFrom else { return 0 }
-        return min(width * 0.4, 640).rounded()
+        guard holdsStepsBeside, steps.isOpen else { return 0 }
+        return min(sessionWidth * 0.4, 640).rounded()
     }
 
     private func stepsPanel(_ shown: WorkStepsState.Steps, _ connection: AppEnvironment.Connection) -> WorkStepsPanel {
@@ -673,11 +678,7 @@ struct SessionDetailView: View {
     private func stepsPane(_ connection: AppEnvironment.Connection) -> some View {
         if stepsRoom > 0 {
             WorkStepsHost(state: steps) { (shown: WorkStepsState.Steps?) in
-                if let shown {
-                    besideConversation(stepsPanel(shown, connection), connection)
-                } else {
-                    NoStepsOpen()
-                }
+                if let shown { besideConversation(stepsPanel(shown, connection), connection) }
             }
             .frame(width: stepsRoom)
             .background(PaiPalette.Semantic.panelBackground.ignoresSafeArea(edges: .bottom))
@@ -698,7 +699,7 @@ struct SessionDetailView: View {
     }
 
     private func stepsSheet(_ connection: AppEnvironment.Connection) -> some View {
-        let hasPlace: Bool = stepsRoom == 0 && steps.look == nil
+        let hasPlace: Bool = !holdsStepsBeside && steps.look == nil
         return WorkStepsHost(state: steps) { (shown: WorkStepsState.Steps?) in
             ZStack {
                 if hasPlace, let shown {

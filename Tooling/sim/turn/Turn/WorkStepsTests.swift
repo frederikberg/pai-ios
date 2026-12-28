@@ -17,7 +17,7 @@ final class WorkStepsTests: XCTestCase {
         let steps = app.collectionViews["work-steps-list"]
         XCTAssertTrue(steps.waitForExistence(timeout: 5), "no steps after a press")
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertEqual(line.frame, before, "the conversation moved")
+        assertStays(line, before, "the conversation moved")
         shot("pressed-open")
 
         // Another line in sight takes their place, and the same one closes them.
@@ -25,7 +25,7 @@ final class WorkStepsTests: XCTestCase {
         XCTAssertTrue(title.exists || app.otherElements["work-steps-title"].exists)
         line.tap()
         XCTAssertTrue(eventually { !steps.exists }, "a second press did not close them")
-        XCTAssertEqual(line.frame, before, "the conversation moved on closing")
+        assertStays(line, before, "the conversation moved on closing")
         line.tap()
         XCTAssertTrue(steps.waitForExistence(timeout: 5))
 
@@ -50,6 +50,19 @@ final class WorkStepsTests: XCTestCase {
         } else {
             app.buttons["work-steps-close"].tap()
             XCTAssertTrue(eventually { !steps.exists })
+            assertStays(line, before, "the conversation moved on closing with the cross")
+            XCTAssertEqual(line.frame.width, before.width, accuracy: 1, "the conversation did not get its width back")
+            shot("pressed-closed")
+        }
+    }
+
+    /// Steps beside the conversation take their width from it: the line stays at its height on the screen.
+    @MainActor
+    private func assertStays(_ line: XCUIElement, _ before: CGRect, _ message: String) {
+        if isPad {
+            XCTAssertEqual(line.frame.minY, before.minY, accuracy: 1, message)
+        } else {
+            XCTAssertEqual(line.frame, before, message)
         }
     }
 
@@ -215,6 +228,11 @@ final class WorkStepsTests: XCTestCase {
             NSPredicate(format: "label BEGINSWITH 'Worked'"))
         XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: 60))
         Thread.sleep(forTimeInterval: 2)
+        if isPad {
+            // Away from the end, where a conversation that takes another width stays at its end instead.
+            app.collectionViews["transcript-list"].firstMatch.swipeDown(velocity: .slow)
+            Thread.sleep(forTimeInterval: 1)
+        }
         let index = try XCTUnwrap(
             (0..<lines.count).first { lines.element(boundBy: $0).isHittable }, "no finished line on screen")
         let label = lines.element(boundBy: index).label

@@ -146,6 +146,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
     /// The lines whose steps are shown.
     var openLines: Set<Int> = [] {
         didSet {
+            if !openLines.isEmpty { lastOpenLines = openLines }
             guard openLines != oldValue, shownView == .conversation else { return }
             reconfigureVisibleCells()
             guard openLines.isEmpty, UIAccessibility.isVoiceOverRunning,
@@ -157,6 +158,12 @@ final class TranscriptCollectionViewController: TranscriptListController {
                 argument: collectionView.cellForItem(at: IndexPath(item: line, section: 0)))
         }
     }
+    /// The lines whose steps are shown, or were shown last.
+    private var lastOpenLines: Set<Int> = []
+    /// The line last pressed.
+    private var pressedLine: Int?
+    /// The window the rows were last measured in.
+    private var measuredWindow: CGSize?
     /// The work of each line on screen as counted so far.
     private var workTallies: [Int: GrowingTally] = [:]
 
@@ -429,7 +436,26 @@ final class TranscriptCollectionViewController: TranscriptListController {
         }
     #endif
 
+    /// Opens or closes the steps of a line. The width that takes on a wide iPad is no part of an earlier
+    /// change of view.
+    func press(_ line: Int) {
+        pressedLine = line
+        placed = nil
+        steps.press(line)
+    }
+
+    /// The steps beside the conversation take their width from it and give it back: the line they belong to
+    /// stays where it is. Not so in a window of another size, which has nothing to do with them.
+    override func rowsToHold() -> [Int] {
+        guard shownView == .conversation, measuredWindow == view.window?.bounds.size else { return [] }
+        // Read off the steps: the list can have its width before it is told of the lines.
+        let lines = steps.openLines.isEmpty ? lastOpenLines : steps.openLines
+        let pressed = pressedLine.flatMap { lines.contains($0) ? $0 : nil }
+        return (pressed.map { [$0] } ?? []) + lines.sorted()
+    }
+
     override func widthChanged() {
+        defer { measuredWindow = view.window?.bounds.size }
         if let target = pendingInitialLoad {
             // The bootstrap already resolved a restore target before this ever ran — see
             // `pendingInitialLoad`'s doc comment.
@@ -1882,7 +1908,7 @@ final class TranscriptCollectionViewController: TranscriptListController {
             summary: workSummary(ofLine: row.id, messages), state: state,
             metrics: Self.layoutMetrics(for: currentEnvironment()), isRinged: isRinged(row.id),
             isOpen: openLines.contains(row.id), hits: hits(in: messages, state: state),
-            onOpen: { [weak self] in self?.steps.press(row.id) })
+            onOpen: { [weak self] in self?.press(row.id) })
     }
 }
 
