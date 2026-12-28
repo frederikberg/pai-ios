@@ -232,7 +232,7 @@ final class WorkStepsTests: XCTestCase {
             [
                 "-PaiFixtureMode", "-PaiFixtureRole", "guest", "-PaiFixtureRoute", "session", "-PaiFixtureTranscript",
                 "workday",
-            ] + (conversationOnly ? ["-PaiFixtureConversationOnly"] : []) + arguments
+            ] + (conversationOnly ? ["-PaiFixtureConversationOnly"] : ["-conversationOnly", "NO"]) + arguments
         app.launch()
         return app
     }

@@ -12,7 +12,7 @@ final class TodayTests: XCTestCase {
         continueAfterFailure = true
         XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
         let app = XCUIApplication(bundleIdentifier: "com.frederikberg.pai")
-        app.launchArguments = ["-PaiFixtureMode", "-PaiFixtureRoute", "session"]
+        app.launchArguments = ["-PaiFixtureMode", "-PaiFixtureRoute", "session", "-conversationOnly", "NO"]
         app.launch()
         XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 60), "no transcript")
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30), "no composer")

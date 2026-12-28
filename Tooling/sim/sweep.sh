@@ -576,6 +576,17 @@ sys.exit(0 if eval(sys.argv[2]) else 1)
 PY
 }
 
+# The setting is the app's own and outlives the launch, so a section that switches it for real, or a test that
+# stopped half way, would leave every later section in the other view. `defaults` cannot reach it: the app keeps
+# it in its container.
+back_to_the_full_view() {
+  xcrun simctl terminate "$udid" "$bundle" || true
+  screenshot full-view-again -PaiFixtureRoute session
+  views full-view-again "do=setting&to=everything"
+  views_assert full-view-again "the setting is off again" "s['view'] == 'everything'"
+  xcrun simctl terminate "$udid" "$bundle" || true
+}
+
 if want transcript-views; then
   # The conversation view (the talk, with the work between folded into lines) and the full one, on a
   # session as long as a full working day: do lines and bubbles with a microphone draw as tall as
@@ -618,7 +629,7 @@ if want transcript-views; then
   views_assert conversation-receive-end "following holds" "s['end']['isFollowing'] and abs(s['distanceFromEnd']) <= 13"
   views conversation-receive-middle "do=receive&count=40&at=middle"
   views_assert conversation-receive-middle "nothing moves" "s['worstShift'] <= 1"
-  views_assert conversation-receive-middle "no cell whose row stayed as it was is drawn again" "s['cost']['redrawn'] == 0"
+  views_assert conversation-receive-middle "no cell whose row stayed as it was is drawn again" "s['cost']['redrawnAsTheyWere'] == 0 and s['cost']['redrawn'] <= 3"
   views conversation-cells do=cells
   views_assert conversation-cells "every cell shows its row" "$cells_current"
   # With the running turn thousands of steps long.
@@ -668,22 +679,23 @@ if want transcript-switch; then
   # The view changed the way the screen changes it, by the setting and by a look from the steps. On a wide
   # iPad the list takes another width with it: does the message read, the row at the top and the end stay.
   day="-PaiFixtureRoute session -PaiFixtureTranscript workday"
-  returns="len(s) > 5 and all(abs(r['backMoved']) <= 1 for r in s if r['backMoved'] is not None)"
-  end_holds="s[-1]['from']['isFollowing'] and s[-1]['back']['isFollowing'] and abs(s[-1]['endDistance']) <= 13"
+  # The answers leave out what is missing, so a message is asked for with `get`.
+  keeps="any(r.get('keptMessage') for r in s) and all(abs(r['keptMoved']) <= 1 for r in s)"
+  returns="len(s) > 5 and all(abs(r['backMoved']) <= 1 for r in s)"
+  end_holds="s[-1]['from']['isFollowing'] and s[-1]['back']['isFollowing'] and abs(s[-1]['endDistanceBack']) <= 13"
+  end_there="s[-1]['there']['isFollowing'] and abs(s[-1]['endDistanceThere']) <= 13"
   xcrun simctl ui "$udid" appearance light || true
   xcrun simctl ui "$udid" content_size large || true
   if [ "$SIM_FAMILY" = ipad ]; then
     sim_turn "$udid" landscape || fail=1
     xcrun simctl terminate "$udid" "$bundle" || true
   fi
-  # The setting is switched for real here, so it starts from what a fresh app has.
-  xcrun simctl spawn "$udid" defaults delete "$bundle" conversationOnly > /dev/null 2>&1 || true
   screenshot switch-full $day
   for round in 1 2; do
     views "switch-full-$round" "do=switch&count=8"
-    views_assert "switch-full-$round" "the message read stays" "any(r['keptMoved'] is not None for r in s) and moved(s, 'keptMoved') <= 1"
+    views_assert "switch-full-$round" "the message read stays" "$keeps"
     views_assert "switch-full-$round" "there and back is the same place" "$returns"
-    views_assert "switch-full-$round" "the end stays the end" "$end_holds"
+    views_assert "switch-full-$round" "the end stays the end" "$end_holds and $end_there"
   done
 
   views switch-setting "do=setting&to=conversation"
@@ -691,9 +703,9 @@ if want transcript-switch; then
   sim_screenshot "$udid" artifacts/screen-switch-conversation.png || true
   for round in 1 2; do
     views "switch-conversation-$round" "do=switch&count=8"
-    views_assert "switch-conversation-$round" "the message read stays" "any(r['keptMoved'] is not None for r in s) and moved(s, 'keptMoved') <= 1"
+    views_assert "switch-conversation-$round" "the message read stays" "$keeps"
     views_assert "switch-conversation-$round" "there and back is the same place" "$returns"
-    views_assert "switch-conversation-$round" "the end stays the end" "$end_holds"
+    views_assert "switch-conversation-$round" "the end stays the end" "$end_holds and $end_there"
     views "look-$round" "do=switch&count=6&look=1&scroll=1"
     views_assert "look-$round" "the way back leads to the same place" "$returns"
     views_assert "look-$round" "the way back leads to the end" "$end_holds"
@@ -703,10 +715,9 @@ if want transcript-switch; then
   fi
   curl -sS --max-time 10 "http://127.0.0.1:8765/logs?level=info&limit=600" -o artifacts/logs-views-switch.json || true
   xcrun simctl terminate "$udid" "$bundle" || true
-  xcrun simctl spawn "$udid" defaults delete "$bundle" conversationOnly > /dev/null 2>&1 || true
   # The same with a finger, by the row in the menu.
   sim_uitest "$udid" WorkStepsTests/testTheSwitchAndALook 5 || fail=1
-  xcrun simctl terminate "$udid" "$bundle" || true
+  back_to_the_full_view
 fi
 
 if want transcript-steps; then
@@ -856,7 +867,7 @@ if want steps-pressed; then
   xcrun simctl ui "$udid" appearance light || true
   xcrun simctl terminate "$udid" "$bundle" || true
   sim_uitest "$udid" WorkStepsTests || fail=1
-  xcrun simctl terminate "$udid" "$bundle" || true
+  back_to_the_full_view
 fi
 
 if want list-pressed; then
